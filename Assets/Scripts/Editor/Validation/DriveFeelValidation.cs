@@ -566,12 +566,12 @@ public static class DriveFeelValidation
         ValidationUtil.Near(t.motorLimitedStick, 1f / 3f, 0.005f,
             "the first third of stick travel should be motor-limited, so fine control is real");
 
-        // Braking: the all-omni default, 0.1 of the traction budget — 0.1*2354.4 = 235 over 6
-        // wheels at r 0.37 (0.2 and 29.04 until 2026-11-16, when Connor asked for twice the coast).
+        // Braking: the all-omni default, 0.2 of the traction budget — 0.2*2354.4 = 471 over 6
+        // wheels at r 0.37 (halved 2026-11-16, put back 2026-11-18: Connor meant the rotation).
         // With centre-stick as the brake pedal this is also the deceleration a release commands.
-        ValidationUtil.Near(t.brakeTorque, 14.52f, 0.1f, "per-wheel braking-quadrant torque");
+        ValidationUtil.Near(t.brakeTorque, 29.04f, 0.1f, "per-wheel braking-quadrant torque");
         ValidationUtil.Near(t.tractionG, 0.80f, 0.005f, "the tyres' grip is mu, so the friction cone is 0.8 g");
-        ValidationUtil.Near(t.brakeG, 0.08f, 0.005f, "an all-omni robot should coast at 0.1 of the friction cone");
+        ValidationUtil.Near(t.brakeG, 0.16f, 0.005f, "an all-omni robot should coast at 0.2 of the friction cone");
 
         // One traction limit's worth of torque at this wheel — 2354.4 over 6 wheels at r 0.37, a
         // third of stall — the diagnostic the probes print beside a force limit.
@@ -617,18 +617,17 @@ public static class DriveFeelValidation
 
         // brakeG is exactly mu * fraction, which is what makes this predictable from the constants
         // rather than emergent. Pinned so nobody re-tunes the feel by accident.
-        ValidationUtil.Near(omni.brakeG, 0.08f, 0.005f, "all-omni braking should be 0.1 of the 0.8 g cone");
+        ValidationUtil.Near(omni.brakeG, 0.16f, 0.005f, "all-omni braking should be 0.2 of the 0.8 g cone");
 
-        // The felt number for the reference 240 RPM robot: ~0.55 m of roll (0.28 m until 2026-11-16,
-        // when Connor asked for about double after driving it on the phone).
+        // The felt number for the reference 240 RPM robot: ~0.28 m of roll (doubled 2026-11-16 and
+        // put back 2026-11-18 — the coast Connor wanted was the ROTATION's, see spinCoastSeconds).
         float omniRollout = RolloutUnits(omni);
-        ValidationUtil.Near(omniRollout, 5.508f, 0.04f, "an all-omni robot's roll-out from full speed");
+        ValidationUtil.Near(omniRollout, 2.754f, 0.02f, "an all-omni robot's roll-out from full speed");
 
         // The failure mode of tuning drift by feel: a robot that rolls on and on has stopped being
         // drifty and started ignoring the driver. The old coast-on-release model died of exactly
-        // this. The ceiling was 6 u (0.6 m) while the brake was 0.2; Connor chose the doubled
-        // roll-out on 2026-11-16, so it sits at 8 u (0.8 m) — still a stop, not a glide.
-        ValidationUtil.Assert(omniRollout < 8f,
+        // this. 6 u (0.6 m).
+        ValidationUtil.Assert(omniRollout < 6f,
             $"an all-omni robot rolls {omniRollout:0.0} units ({omniRollout * 0.1f:0.00} m) after the " +
             "sticks are released — past this it reads as 'the brake does nothing', not as drift");
 
@@ -892,11 +891,11 @@ public static class DriveFeelValidation
         ValidationUtil.Near(DrivetrainTuning.MotorStallTorqueNm(66f, 450f), 1.5f * 1.8667f, 0.002f, "watts add");
 
         float radius = 0.349f, mass = 11.84f;
-        DrivetrainTuning.Result v3 = DrivetrainTuning.Compute(mass, radius, 6, 450f, 0.8f, -98.1f, 3f, 0.1f, 44f);
+        DrivetrainTuning.Result v3 = DrivetrainTuning.Compute(mass, radius, 6, 450f, 0.8f, -98.1f, 3f, 0.2f, 44f);
         // 1.867 N*m * 100 / 0.349 u / 11.84 kg = 45.2 u/s^2, 0.46 g.
         ValidationUtil.Near(v3.motorAccel, 45.17f, 0.2f, "654V_v3's straight-line motor acceleration");
         // The force limit is NOT the motors' — see "WHY NOT THE FORCE LIMIT ITSELF" in DrivetrainTuning.
-        DrivetrainTuning.Result legacy = DrivetrainTuning.Compute(mass, radius, 6, 450f, 0.8f, -98.1f, 3f, 0.1f);
+        DrivetrainTuning.Result legacy = DrivetrainTuning.Compute(mass, radius, 6, 450f, 0.8f, -98.1f, 3f, 0.2f);
         ValidationUtil.Near(v3.stallTorque, legacy.stallTorque, 1e-3f, "watts must not change the force limit");
         ValidationUtil.Assert(float.IsPositiveInfinity(legacy.motorAccel), "no watts, no motor limit");
 

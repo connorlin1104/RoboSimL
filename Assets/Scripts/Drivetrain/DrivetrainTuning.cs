@@ -97,21 +97,22 @@ public static class DrivetrainTuning
     // ground: the force builds progressively with the command rather than saturating instantly,
     // and the robot's own inertia is what the driver feels.
     //
-    // ONE NUMBER, the all-omni one (0.1 -> 0.08 g), because that is what almost every robot runs:
+    // ONE NUMBER, the all-omni one (0.2 -> 0.16 g), because that is what almost every robot runs:
     // an omni's rollers give it no sideways grip and a small, hard contact patch forwards, so it
-    // cannot put a hard stop down. Releasing the sticks rolls a 240 RPM robot on for about 0.55 m
-    // (1.24 m on a 360 RPM drive), and one that was mid-turn keeps swinging.
-    //   2026-11-16: HALVED from 0.2 (0.28 m / 0.62 m) on Connor's word after driving 1.2.0 build 1
-    //   on the phone: "the drift could be a bit more, like let the wheels free spin a bit more before
-    //   coming to rest" — he picked "about double" the roll-out. The parking hold's gate is derived
-    //   from brakeG (RobotMotorController.ParkGateSpeed), so it follows on its own. That roll-out IS the
+    // cannot put a hard stop down. Releasing the sticks rolls a 240 RPM robot on for about 0.28 m
+    // (0.62 m on a 360 RPM drive). A released TURN keeps swinging on its own, slower decay — see
+    // RobotMotorController.spinCoastSeconds.
+    //   2026-11-16 halved to 0.1 after 1.2.0 build 1; 2026-11-18 put BACK to 0.2: Connor meant the
+    //   ROTATION coasting, not the straight line ("whatever the coast was before was fine, i was
+    //   mainly talking about rotationary coast"). The parking hold's gate is derived from brakeG
+    //   (RobotMotorController.ParkGateSpeed), so it follows on its own. The straight roll-out IS the
     // drift an all-omni drive has. A robot with a traction pair brakes on the same number: where a
     // traction wheel differs is its SIDEWAYS grip, which is the tyre's business (WheelTyreModel),
     // not the brake's. The old second fraction (0.7, a firm 0.08 m stop) went with the Settings
     // checkbox that picked it — a hardware question a player could not answer and that silently
     // changed the physics. Stays under the 0.8 g cone, so a stop is motor-limited (progressive),
     // never traction-limited (an instant skid).
-    public const float DefaultOmniBrakeFraction = 0.1f;
+    public const float DefaultOmniBrakeFraction = 0.2f;
 
     // THE OMNI TYRE (see WheelTyreModel). Friction across the wheel's rolling direction, as the
     // coefficient a contact drops to once it is moving sideways; the material's 0.8 is what it grips

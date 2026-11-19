@@ -16,14 +16,17 @@ using UnityEngine;
 //   pivot   yaw in 1.5 s of full turn from rest (deg)
 //   arc     yaw in 1.5 s of full throttle + full turn, entered at full speed (deg)
 //   half    the same with half turn (deg)
+//   spin    yaw after letting go of a full pivot (deg), and how long it kept turning (s)
+//   curl    yaw after letting go of a full-throttle full-turn arc (deg), and the distance rolled (u)
 //
 // Each robot as it ships and, where it differs, on the old weight-based motor (driveWatts 0).
 // Env: ROBOSIM_PROBE_ROBOT filters by name; ROBOSIM_PROBE_RPM=<name>:<rpm>[,...] overrides a robot's
-// maxWheelRpm; ROBOSIM_PROBE_WATTS=<name>:<watts>[,...] overrides its driveWatts. Printed, asserted nowhere.
+// maxWheelRpm; ROBOSIM_PROBE_WATTS=<name>:<watts>[,...] overrides its driveWatts; ROBOSIM_PROBE_SPIN=<s>[,...]
+// prints spin/curl once per spinCoastSeconds value. Printed, asserted nowhere.
 public static class DriveCharacterProbe
 {
     private const int SettleSteps = 100;
-    private static float PivotRate = -1f, MovingRate = -1f;
+    private static float PivotRate = -1f, MovingRate = -1f, SpinCoast = -1f;
 
     public static void RunBatchProbe() => ValidationUtil.RunBatch("Drive Character", Run);
 
@@ -53,6 +56,17 @@ public static class DriveCharacterProbe
                 PivotRate = MovingRate = -1f;
                 continue;
             }
+            string spins = Environment.GetEnvironmentVariable("ROBOSIM_PROBE_SPIN");
+            if (!string.IsNullOrEmpty(spins))
+            {
+                foreach (string v in spins.Split(','))
+                {
+                    SpinCoast = float.Parse(v);
+                    lines.AppendLine($"    spinCoast {SpinCoast:0.00}s  {Release(prefab, rpm, watts, 0f)}  {Release(prefab, rpm, watts, 1f)}");
+                }
+                SpinCoast = -1f;
+                continue;
+            }
             lines.AppendLine($"    {(watts > 0f ? $"{watts:0.#} W motors" : "weight-based"),-14} {Measure(prefab, rpm, watts)}");
             if (watts > 0f)
                 lines.AppendLine($"    {"weight-based",-14} {Measure(prefab, rpm, 0f)}");
@@ -79,6 +93,7 @@ public static class DriveCharacterProbe
         motor.driveWatts = watts;
         if (PivotRate >= 0f) motor.pivotTurnRate = PivotRate;
         if (MovingRate >= 0f) motor.turnRate = MovingRate;
+        if (SpinCoast >= 0f) motor.spinCoastSeconds = SpinCoast;
         motor.Initialise();
         Physics.simulationMode = SimulationMode.Script;
         TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
@@ -134,10 +149,40 @@ public static class DriveCharacterProbe
             float pivot = Turn(prefab, rpm, watts, 0f, 1f, 0);
             float arc = Turn(prefab, rpm, watts, 1f, 1f, 300);
             float half = Turn(prefab, rpm, watts, 1f, 0.5f, 300);
+            string released = $"{Release(prefab, rpm, watts, 0f)}  {Release(prefab, rpm, watts, 1f)}";
             float free = motor.Tuning.topSpeed;
             return $"top {top,5:0.00}/{free,5:0.00}  t90 {t90,4:0.00}s  1s {oneSecond,5:0.0}u  rev0 {rev0,4:0.00}s  rev90 {rev90,4:0.00}s  " +
-                   $"peak {peakDecel,4:0.00}g lean {peakLean,3:0.0}  coast {coast,5:0.0}u  pivot {pivot,4:0}  arc {arc,4:0}  half {half,4:0}  " +
+                   $"peak {peakDecel,4:0.00}g lean {peakLean,3:0.0}  coast {coast,5:0.0}u  pivot {pivot,4:0}  arc {arc,4:0}  half {half,4:0}  {released}  " +
                    $"(motors {(float.IsInfinity(motor.Tuning.motorAccel) ? "-" : (motor.Tuning.motorAccel / g).ToString("0.00") + "g")}, ramp {motor.ThrottleRate(motor.throttleRisePerSec):0.0}/s)";
+        }
+        finally { Physics.simulationMode = previous; }
+    }
+
+    // Hold (throttle, full turn) for 1.5 s — after 3 s of straight full throttle if throttle > 0 —
+    // then let go and measure what the robot does on its own: yaw, time still turning, distance.
+    private static string Release(GameObject prefab, float rpm, float watts, float throttle)
+    {
+        SimulationMode previous = Physics.simulationMode;
+        try
+        {
+            RobotMotorController motor = Spawn(prefab, rpm, watts, out ArticulationBody root);
+            if (throttle > 0f) TipOverValidation.StepDriven(motor, throttle, 0f, 300);
+            TipOverValidation.StepDriven(motor, throttle, 1f, 150);
+            Vector3 last = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up), start = root.worldCenterOfMass;
+            float yaw = 0f, turning = 0f;
+            for (int i = 0; i < 400; i++)
+            {
+                TipOverValidation.StepDriven(motor, 0f, 0f, 1);
+                Vector3 now = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up);
+                float d = Vector3.SignedAngle(last, now, Vector3.up);
+                yaw += d;
+                last = now;
+                if (Mathf.Abs(d) / ValidationUtil.StepSeconds > 5f) turning = (i + 1) * ValidationUtil.StepSeconds;
+            }
+            float moved = Vector3.ProjectOnPlane(root.worldCenterOfMass - start, Vector3.up).magnitude;
+            return throttle > 0f
+                ? $"curl {Mathf.Abs(yaw),3:0}deg/{turning:0.00}s/{moved:0.0}u"
+                : $"spin {Mathf.Abs(yaw),3:0}deg/{turning:0.00}s";
         }
         finally { Physics.simulationMode = previous; }
     }

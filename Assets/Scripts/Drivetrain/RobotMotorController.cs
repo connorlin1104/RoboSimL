@@ -21,7 +21,8 @@ using UnityEngine.InputSystem;
 //      feel sluggish.
 //   3. The brake. Centre stick is the brake pedal, like a car: released sticks command ZERO wheel
 //      speed under the coast torque — 0.2 of the tyres' grip, the all-omni number, which rolls a
-//      240 RPM robot on for about 0.28 m (see DrivetrainTuning) — and once a wheel AND THE ROBOT
+//      240 RPM robot on for about 0.28 m (see DrivetrainTuning); a released TURN fades out on its
+//      own time constant instead (SpinCoast, 2026-11-18) — and once a wheel AND THE ROBOT
 //      are ONE BRAKE-STEP from stopped it parks under full Drive authority at target 0. Both,
 //      because a wheel pinned at full motor torque while the chassis is still travelling is not a
 //      parked robot resisting a shove, it is a locked wheel skidding. The gate is derived,
@@ -201,6 +202,12 @@ public class RobotMotorController : MonoBehaviour
              "input is a small input.")]
     public float turnRisePerSec = 3f;
     public float turnFallPerSec = 6f;
+    [Tooltip("Spin coast: after the sticks are let go, a turn keeps swinging, losing about two thirds " +
+             "of its speed every this-many seconds, while the straight-line roll stops on the brake as " +
+             "before. A released arc keeps curving. 0 = the turn stops the way it always did.")]
+    [Range(0f, 2f)]
+    public float spinCoastSeconds = DefaultSpinCoastSeconds;
+    public const float DefaultSpinCoastSeconds = 0.5f;
 
     private Vector2 leftStickInput;
     private Vector2 rightStickInput;
@@ -1081,41 +1088,104 @@ public class RobotMotorController : MonoBehaviour
         // the pull-up to brakeTorque while they spin (the stick throw is zero), and below the moving
         // gate they park under Drive authority at target 0. Centre stick IS the brake pedal — no
         // dwell, no release, nothing for a stick swept through centre to accidentally trigger.
-        throttleCommand = Slew(throttleCommand, throttleTarget,
-            ThrottleRate(throttleRisePerSec), ThrottleRate(throttleFallPerSec), dt);
-        turnCommand = Slew(turnCommand, turnTarget, turnRisePerSec, turnFallPerSec, dt);
+        // How far the driver has thrown EITHER stick — see below, where the authority rule uses it.
+        float stickThrow = Mathf.Max(Mathf.Abs(throttleTarget), Mathf.Abs(turnTarget));
+        bool letGo = stickThrow <= StickCentredThrow;
 
-        // The turn rate blends with the throttle it is mixed against.
-        MixArcade(throttleCommand, turnCommand * TurnRateFor(throttleCommand, pivotTurnRate, turnRate),
-            out float left, out float right);
+        // SPIN COAST (2026-11-18). With BOTH sticks let go mid-turn, the turn command fades on a time
+        // constant at the turn rate it had, and the throttle command follows the robot's own brake
+        // deceleration instead of dropping out — see SpinCoast.
+        float rate;
+        if (letGo && spinCoastSeconds > 0f && turnCommand != 0f)
+        {
+            if (!spinCoasting) { spinCoasting = true; spinCoastRate = TurnRateFor(throttleCommand, pivotTurnRate, turnRate); }
+            throttleCommand = Mathf.MoveTowards(throttleCommand, 0f, BrakeStickPerSec() * dt);
+            turnCommand = SpinCoast(turnCommand, spinCoastSeconds, dt);
+            rate = spinCoastRate;
+        }
+        else
+        {
+            spinCoasting = false;
+            throttleCommand = Slew(throttleCommand, throttleTarget,
+                ThrottleRate(throttleRisePerSec), ThrottleRate(throttleFallPerSec), dt);
+            turnCommand = Slew(turnCommand, turnTarget, turnRisePerSec, turnFallPerSec, dt);
+            // The turn rate blends with the throttle it is mixed against.
+            rate = TurnRateFor(throttleCommand, pivotTurnRate, turnRate);
+        }
+
+        MixArcade(throttleCommand, turnCommand * rate, out float left, out float right);
         LeftCommand = left;
         RightCommand = right;
 
         // Revolute drive target velocities are in DEGREES per second: rpm x 360/60 = rpm x 6.
         float fullStickDegPerSec = maxWheelRpm * 6f;
-        float leftDegPerSec = left * fullStickDegPerSec * (invertLeft ? -1f : 1f);
-        float rightDegPerSec = right * fullStickDegPerSec * (invertRight ? -1f : 1f);
-        ApplySide(leftWheels, leftDegPerSec);
-        ApplySide(rightWheels, rightDegPerSec);
-
         // How far the driver has thrown EITHER stick, from the shaped targets rather than the slewed
         // commands: it is what a back-driven wheel's authority scales with, and it has to follow the
         // hand with no ramp at all. A 0.8 g stop is over in 0.18 s while a full reversal takes
         // 0.375 s to get through the slew, so a limit keyed on the slewed command would arrive after
         // the robot had already stopped. Shape() returns exactly 0 inside the deadzone and manual
         // input is clamped, so "centred" is exactly 0 on both paths, whatever Reverse Drive or the
-        // sensitivity sliders did to the sign and the scale.
-        float stickThrow = Mathf.Max(Mathf.Abs(throttleTarget), Mathf.Abs(turnTarget));
+        // sensitivity sliders did to the sign and the scale. (Computed above, before the slew.)
+
+        float leftDegPerSec = left * fullStickDegPerSec * (invertLeft ? -1f : 1f);
+        float rightDegPerSec = right * fullStickDegPerSec * (invertRight ? -1f : 1f);
+        ApplySide(leftWheels, leftDegPerSec);
+        ApplySide(rightWheels, rightDegPerSec);
 
         // What the world pushed this robot sideways with last step, handed to its tyres for this one.
         WheelTyreModel.PublishExternalLateral(this, DriveRight, dt);
 
-        UpdateBrakingQuadrant(leftDegPerSec, rightDegPerSec, stickThrow, fullStickDegPerSec, dt);
+        // A fading turn is still a turn being held, by that much (see SpinCoast).
+        UpdateBrakingQuadrant(leftDegPerSec, rightDegPerSec,
+            spinCoasting ? Mathf.Max(stickThrow, Mathf.Abs(turnCommand)) : stickThrow, fullStickDegPerSec, dt);
 
         // Reads the robot's motion and applies nothing. Stepped here rather than per frame so the
         // lean is identical at every frame rate, and harmless in an edit-mode harness: nothing is
         // posed until PoseForRender runs, and that only runs while rendering.
         StepLoadTransfer(dt);
+    }
+
+    // --- Spin coast --------------------------------------------------------------------------------
+    //
+    // SPIN COAST (2026-11-18, Connor after 1.2.0 build 1: "if im just turning it should still turn a
+    // bit after fully letting go. and when doing both forward and turning, if let go it will still go
+    // in a curved pattern"). The straight-line roll-out was fine; a released turn died on the spot.
+    //
+    // What killed it was the turn COMMAND, not the brake: it fell at turnFallPerSec (6/s), gone in a
+    // sixth of a second, and once the two rails' targets met, the inner rail of an arc was being
+    // ACCELERATED back up to the outer one at stall torque — the turn was actively cancelled.
+    // Measured on 654V_v3 from a full-throttle arc: 92 deg/s of yaw to 0 in 0.11 s.
+    //
+    // Keeping the rails' targets apart was not enough on its own: from a full-speed arc the inner
+    // rail, on the release brake torque, was dragged straight back up to the outer one by the
+    // robot's momentum (v3: 2026 -> 2350 deg/s in 0.1 s against a target of 1934). On the held arc
+    // that rail had been at near-stall authority. So, once both sticks are let go mid-turn:
+    //   - the turn command decays exponentially with time constant spinCoastSeconds, at the turn
+    //     rate it had at the moment of release (TurnRateFor blends toward the larger pivot rate as
+    //     the throttle falls, which would tighten a released arc into a spin);
+    //   - the authority rule sees the fading turn as a stick still held by that much, so the wheels
+    //     can hold the curl;
+    //   - and because that authority would also stop the robot dead if the throttle command dropped
+    //     out at its usual 8/s, the throttle command instead winds down at exactly the brake's
+    //     deceleration (BrakeStickPerSec, brakeG in stick units): the wheels follow the robot's own
+    //     roll-out, so the straight-line stop is the same brakeG it always was.
+    // A released pivot is a turn command fading out, like easing the stick back. Grabbing either
+    // stick ends it at once (the normal slew takes over from wherever it got to). Below SpinCoastEnd
+    // the command snaps to 0, the old path finishes the stop and the robot parks. A robot let go
+    // while NOT turning never enters it.
+    private bool spinCoasting;
+    private float spinCoastRate;
+    public const float SpinCoastEnd = 0.02f;
+
+    // The brake's deceleration as a rate of throttle command: brakeG over the full-stick top speed.
+    private float BrakeStickPerSec()
+        => tuning.topSpeed > 1e-6f ? tuning.brakeG * Mathf.Abs(Physics.gravity.y) / tuning.topSpeed : 0f;
+
+    public static float SpinCoast(float turnCommand, float seconds, float dt)
+    {
+        if (seconds <= 0f) return 0f;
+        float next = turnCommand * Mathf.Max(0f, 1f - dt / seconds);
+        return Mathf.Abs(next) < SpinCoastEnd ? 0f : next;
     }
 
     // --- Braking quadrant ------------------------------------------------------------------------

@@ -103493,7 +103493,7 @@ MonoBehaviour:
   autoTuneDrive: 1
   driveForceTractionMultiple: 3
   driveWatts: 44
-  omniBrakeFraction: 0.1
+  omniBrakeFraction: 0.2
   tractionPair: 0
   loadTransferPitchDeg: 3.5
   loadTransferFrequency: 12
