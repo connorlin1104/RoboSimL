@@ -48,6 +48,7 @@ public static class DriveFeelValidation
         checks += MixPreservesTurn();
         checks += PivotBlend();
         checks += AuthorityRule();
+        checks += CoastNeverDrives();
         checks += ParkHandoff();
         checks += ShippedTune();
         checks += BrakeRollout();
@@ -492,6 +493,32 @@ public static class DriveFeelValidation
     // rest of the stop already runs at. Written as a deceleration rather than as the gate formula
     // repeated back, so it is a claim about what the driver feels and not the code agreeing with
     // itself.
+    // A let-go robot may only lose speed (CoastTarget, 2026-11-18): every wheel's coast target is
+    // no faster than the wheel and never against it, so every wheel is back-driven or neutral and
+    // never handed stall torque to speed back up. Without it a robot let go into a goal wrapped
+    // round it under power (v3 15.6 -> 18.0 u/s).
+    private static int CoastNeverDrives()
+    {
+        int checks = 0;
+        float[] values = { -2700f, -900f, -1f, 0f, 1f, 450f, 2700f };
+        foreach (float command in values)
+            foreach (float spin in values)
+            {
+                float target = RobotMotorController.CoastTarget(command, spin);
+                ValidationUtil.Assert(Mathf.Abs(target) <= Mathf.Abs(spin) + 1e-4f && target * spin >= 0f,
+                    $"coast target {target} for command {command} at spin {spin} would drive the wheel");
+                ValidationUtil.Assert(Mathf.Abs(target) <= Mathf.Abs(command) + 1e-4f && target * command >= 0f,
+                    $"coast target {target} for command {command} at spin {spin} exceeds the command");
+                ValidationUtil.Assert(RobotMotorController.BackDriven(target, spin) || Mathf.Approximately(target, spin),
+                    $"coast target {target} at spin {spin} must leave the wheel back-driven or neutral");
+                checks += 3;
+            }
+        // Faster than the target: unchanged, so the open-floor coast is exactly the fading command.
+        ValidationUtil.Assert(Mathf.Approximately(RobotMotorController.CoastTarget(900f, 2000f), 900f),
+            "a wheel already faster than its coast target keeps the target");
+        return checks + 1;
+    }
+
     private static int ParkHandoff()
     {
         const float Dt = 0.01f; // the project's 100 Hz step — ValidationUtil.StepSeconds

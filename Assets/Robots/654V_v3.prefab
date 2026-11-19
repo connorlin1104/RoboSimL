@@ -6418,6 +6418,7 @@ MonoBehaviour:
   throttleFallPerSec: 8
   turnRisePerSec: 3
   turnFallPerSec: 6
+  spinCoastSeconds: 0.4
 --- !u!114 &2546226241025630511
 MonoBehaviour:
   m_ObjectHideFlags: 0

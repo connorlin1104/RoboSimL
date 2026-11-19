@@ -22,7 +22,8 @@ using UnityEngine;
 // Each robot as it ships and, where it differs, on the old weight-based motor (driveWatts 0).
 // Env: ROBOSIM_PROBE_ROBOT filters by name; ROBOSIM_PROBE_RPM=<name>:<rpm>[,...] overrides a robot's
 // maxWheelRpm; ROBOSIM_PROBE_WATTS=<name>:<watts>[,...] overrides its driveWatts; ROBOSIM_PROBE_SPIN=<s>[,...]
-// prints spin/curl once per spinCoastSeconds value. Printed, asserted nowhere.
+// prints spin/curl once per spinCoastSeconds value; ROBOSIM_PROBE_WRAP=1 lets go of an arc beside a post
+// (a goal) at nine sideways offsets: speed must never rise after letting go. Printed, asserted nowhere.
 public static class DriveCharacterProbe
 {
     private const int SettleSteps = 100;
@@ -54,6 +55,13 @@ public static class DriveCharacterProbe
                                      $"arc {Turn(prefab, rpm, watts, 1f, 1f, 300),4:0}  half {Turn(prefab, rpm, watts, 1f, 0.5f, 300),4:0}");
                 }
                 PivotRate = MovingRate = -1f;
+                continue;
+            }
+            if (Environment.GetEnvironmentVariable("ROBOSIM_PROBE_WRAP") == "1")
+            {
+                var row = new StringBuilder("    wrap");
+                for (float side = -4f; side <= 4.01f; side += 1f) row.Append($"  [{side:+0;-0}] {Wrap(prefab, rpm, watts, side)}");
+                lines.AppendLine(row.ToString());
                 continue;
             }
             string spins = Environment.GetEnvironmentVariable("ROBOSIM_PROBE_SPIN");
@@ -183,6 +191,35 @@ public static class DriveCharacterProbe
             return throttle > 0f
                 ? $"curl {Mathf.Abs(yaw),3:0}deg/{turning:0.00}s/{moved:0.0}u"
                 : $"spin {Mathf.Abs(yaw),3:0}deg/{turning:0.00}s";
+        }
+        finally { Physics.simulationMode = previous; }
+    }
+
+    // Full speed, a quarter second of arc, let go with a post ahead offset `side` u sideways.
+    // Prints release speed -> peak planar speed and peak yaw rate after letting go.
+    private static string Wrap(GameObject prefab, float rpm, float watts, float side)
+    {
+        SimulationMode previous = Physics.simulationMode;
+        try
+        {
+            RobotMotorController motor = Spawn(prefab, rpm, watts, out ArticulationBody root);
+            TipOverValidation.StepDriven(motor, 1f, 0f, 300);
+            TipOverValidation.StepDriven(motor, 1f, 1f, 25);
+            Vector3 v0 = Vector3.ProjectOnPlane(root.linearVelocity, Vector3.up);
+            Vector3 right = Vector3.Cross(Vector3.up, v0.normalized);
+            var post = new GameObject("Post");
+            post.transform.position = root.worldCenterOfMass + v0.normalized * 4f + right * side;
+            var cap = post.AddComponent<CapsuleCollider>();
+            cap.radius = 0.5f; cap.height = 20f;
+            Physics.SyncTransforms();
+            float peak = 0f, peakYaw = 0f, startYaw = Mathf.Abs(root.angularVelocity.y) * Mathf.Rad2Deg;
+            for (int i = 0; i < 300; i++)
+            {
+                TipOverValidation.StepDriven(motor, 0f, 0f, 1);
+                peak = Mathf.Max(peak, Vector3.ProjectOnPlane(root.linearVelocity, Vector3.up).magnitude);
+                peakYaw = Mathf.Max(peakYaw, Mathf.Abs(root.angularVelocity.y) * Mathf.Rad2Deg);
+            }
+            return $"{v0.magnitude:0.0}->{peak:0.0}u/s {startYaw:0}->{peakYaw:0}d/s";
         }
         finally { Physics.simulationMode = previous; }
     }

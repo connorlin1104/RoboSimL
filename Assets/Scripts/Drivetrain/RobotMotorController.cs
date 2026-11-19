@@ -1188,6 +1188,21 @@ public class RobotMotorController : MonoBehaviour
         return Mathf.Abs(next) < SpinCoastEnd ? 0f : next;
     }
 
+    // NO SELF-PROPULSION WHILE LET GO (2026-11-18, Connor on the first spin-coast build: "if it hits
+    // a goal so that it turns the bot, it curves around it very very fast"). The coast holds the
+    // fading turn at up to stall authority, and a wheel the goal slowed BELOW its fading target was
+    // in the accelerating quadrant: the motors drove it back up, so a let-go robot wrapped itself
+    // round the goal under power. So each wheel's target is clamped to its own measured speed: in
+    // the same direction no faster than it is turning, and never reversed (a wheel turning against
+    // its command is braked to 0, not driven backwards). Every wheel is then back-driven or neutral,
+    // the coast only ever takes energy out, and in the open — where both rails already run above
+    // their targets — nothing changes.
+    public static float CoastTarget(float commandDegPerSec, float spinDegPerSec)
+    {
+        if (commandDegPerSec * spinDegPerSec <= 0f) return 0f;
+        return Mathf.Sign(commandDegPerSec) * Mathf.Min(Mathf.Abs(commandDegPerSec), Mathf.Abs(spinDegPerSec));
+    }
+
     // --- Braking quadrant ------------------------------------------------------------------------
 
     // Which wheel gets how much force this step. The slewed side command decides WHICH quadrant a
@@ -1289,6 +1304,13 @@ public class RobotMotorController : MonoBehaviour
             // jointVelocity is in rad/s (joint state speaks radians); the drive target is deg/s.
             float spinDegPerSec = wheel.jointVelocity.dofCount > 0
                 ? wheel.jointVelocity[0] * Mathf.Rad2Deg : 0f;
+
+            // A spin coast may only slow a wheel down, never speed one up (see CoastTarget).
+            if (spinCoasting)
+            {
+                commandDegPerSec = CoastTarget(commandDegPerSec, spinDegPerSec);
+                wheel.SetDriveTargetVelocity(ArticulationDriveAxis.X, commandDegPerSec);
+            }
 
             SetForceLimit(i, DriveForceLimit(commandDegPerSec, spinDegPerSec, movingDegPerSec,
                 stickThrow, tuning.brakeTorque, tuning.stallTorque, chassisParked, parkHoldLatched));
