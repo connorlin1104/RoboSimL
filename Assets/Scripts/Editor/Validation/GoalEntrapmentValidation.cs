@@ -584,7 +584,7 @@ public static class GoalEntrapmentValidation
     }
 
     // The goal ring nearest the validation spawn, so the robot has a short, clear run at it.
-    private static List<BoxCollider> NearestGoalRing(out string goalName, out Vector3 centre)
+    internal static List<BoxCollider> NearestGoalRing(out string goalName, out Vector3 centre)
     {
         var best = new List<BoxCollider>();
         goalName = null;
