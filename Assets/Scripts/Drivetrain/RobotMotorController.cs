@@ -625,6 +625,7 @@ public class RobotMotorController : MonoBehaviour
         // FIRST: everything after it measures along the driving axis, and until this runs there is
         // no reason to believe the root's +Z is it.
         MeasureDriveAxes();
+        MeasureHalfTrack();
         MeasureLoadTransfer();
         ResolveTractionPair();
         RegisterTyres();
@@ -1096,6 +1097,8 @@ public class RobotMotorController : MonoBehaviour
         // constant at the turn rate it had, and the throttle command follows the robot's own brake
         // deceleration instead of dropping out — see SpinCoast.
         float rate;
+        if (letGo && !wasLetGo && spinCoastSeconds > 0f && turnCommand == 0f) SeedSpinCoastFromMotion();
+        wasLetGo = letGo;
         if (letGo && spinCoastSeconds > 0f && turnCommand != 0f)
         {
             if (!spinCoasting) { spinCoasting = true; spinCoastRate = TurnRateFor(throttleCommand, pivotTurnRate, turnRate); }
@@ -1176,6 +1179,59 @@ public class RobotMotorController : MonoBehaviour
     private bool spinCoasting;
     private float spinCoastRate;
     public const float SpinCoastEnd = 0.02f;
+
+    // A SPIN NOBODY ASKED FOR FADES LIKE ONE THEY DID (2026-11-22, Connor: "when clipping a goal it
+    // keeps moving for sometimes up to 2 seconds after i let go"). The spin coast above starts only
+    // from a turn COMMAND. Driven straight into a goal off-centre, the goal spins the robot with the
+    // turn stick at zero, so letting go found turnCommand == 0 and handed the spin to the plain
+    // centre-stick brake — brakeTorque, a fifth of the grip, sized to stop a straight roll at brakeG.
+    // Measured (GoalWrapTrace, released 0.15 s after the hit): 654V_v3 kept 200-260 deg/s for over a
+    // second and stopped after 1.65-1.76 s, 320-334 deg further round and 11-12 u away, where a
+    // released full PIVOT is done in 0.75 s. So at the moment of letting go, if the robot is turning
+    // and no turn was commanded, the coast is seeded from what the robot is DOING: the turn command
+    // that would ask for the chassis's own yaw rate, and the throttle command for its own forward
+    // speed. From there it is exactly the spin coast a released turn gets — the same fade, the same
+    // authority, and CoastTarget still means no wheel is ever driven, only slowed.
+    public const float SeedTurnMin = 0.1f;   // below this (~30 deg/s on v3) a let-go robot is not turning
+    private bool wasLetGo;
+    private float halfTrack;
+
+    public static float SeedTurnCommand(float yawRadPerSec, float halfTrackWidth, float topSpeed, float rate)
+    {
+        if (topSpeed <= 1e-6f || rate <= 1e-6f) return 0f;
+        // +turn speeds up the LEFT rail, which turns the robot clockwise from above: +y yaw.
+        float turn = Mathf.Clamp(yawRadPerSec * halfTrackWidth / (topSpeed * rate), -1f, 1f);
+        return Mathf.Abs(turn) < SeedTurnMin ? 0f : turn;
+    }
+
+    private void SeedSpinCoastFromMotion()
+    {
+        if (rootBody == null || parkHoldLatched || halfTrack <= 0f || tuning.topSpeed <= 1e-6f) return;
+        float throttle = Mathf.Clamp(Vector3.Dot(rootBody.linearVelocity, DriveForward) / tuning.topSpeed, -1f, 1f);
+        float rate = TurnRateFor(throttle, pivotTurnRate, turnRate);
+        float turn = SeedTurnCommand(Vector3.Dot(rootBody.angularVelocity, Vector3.Cross(DriveForward, DriveRight)),
+            halfTrack, tuning.topSpeed, rate);
+        if (turn == 0f) return;
+        throttleCommand = throttle;
+        turnCommand = turn;
+    }
+
+    // Half the distance between the left and right rails, across the drive axis.
+    private void MeasureHalfTrack()
+    {
+        halfTrack = 0f;
+        if (leftWheelCount == 0 || leftWheelCount == allWheels.Length) return;
+        Vector3 right = DriveRight, l = Vector3.zero, r = Vector3.zero;
+        int nl = 0, nr = 0;
+        for (int i = 0; i < allWheels.Length; i++)
+        {
+            if (allWheels[i] == null) continue;
+            if (i < leftWheelCount) { l += allWheels[i].transform.position; nl++; }
+            else { r += allWheels[i].transform.position; nr++; }
+        }
+        if (nl == 0 || nr == 0) return;
+        halfTrack = 0.5f * Mathf.Abs(Vector3.Dot(r / nr - l / nl, right));
+    }
 
     // The brake's deceleration as a rate of throttle command: brakeG over the full-stick top speed.
     private float BrakeStickPerSec()

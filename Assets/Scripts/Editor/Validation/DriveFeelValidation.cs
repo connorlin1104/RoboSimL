@@ -49,6 +49,7 @@ public static class DriveFeelValidation
         checks += PivotBlend();
         checks += AuthorityRule();
         checks += CoastNeverDrives();
+        checks += SpinSeedMatchesMotion();
         checks += ParkHandoff();
         checks += ShippedTune();
         checks += BrakeRollout();
@@ -517,6 +518,35 @@ public static class DriveFeelValidation
         ValidationUtil.Assert(Mathf.Approximately(RobotMotorController.CoastTarget(900f, 2000f), 900f),
             "a wheel already faster than its coast target keeps the target");
         return checks + 1;
+    }
+
+    // A spin the goal caused, let go of, fades like a released turn (SeedTurnCommand, 2026-11-22):
+    // the seeded turn command, mixed at the rate it is seeded with, asks each rail for exactly the
+    // speed the chassis's yaw already gives it — the left rail the faster one for a clockwise (+y)
+    // spin — so the coast starts from where the robot IS and only slows it from there. A robot
+    // barely turning is not seeded at all (the straight roll-out stays the plain brake), and a spin
+    // faster than full stick asks for full stick, not more.
+    private static int SpinSeedMatchesMotion()
+    {
+        int checks = 0;
+        const float halfTrack = 1.3f, top = 17.4f;
+        foreach (float rate in new[] { 0.35f, 0.42f, 0.65f })
+            foreach (float yawDeg in new[] { -260f, -120f, 120f, 260f })
+            {
+                float yaw = yawDeg * Mathf.Deg2Rad;
+                float turn = RobotMotorController.SeedTurnCommand(yaw, halfTrack, top, rate);
+                RobotMotorController.MixArcade(0f, turn * rate, out float left, out float right);
+                float wantRail = Mathf.Min(Mathf.Abs(yaw) * halfTrack, top * rate);
+                ValidationUtil.Assert(Mathf.Abs((left - right) * 0.5f * top - Mathf.Sign(yaw) * wantRail) < 1e-3f,
+                    $"a {yawDeg} deg/s spin at rate {rate} seeds rails {left:0.000}/{right:0.000} — not the chassis's own rail speed {wantRail:0.00} u/s, left rail faster for +y");
+                ValidationUtil.Assert(Mathf.Abs(turn) <= 1f, $"seeded turn {turn} past full stick");
+                checks += 2;
+            }
+        ValidationUtil.Assert(RobotMotorController.SeedTurnCommand(10f * Mathf.Deg2Rad, halfTrack, top, 0.42f) == 0f,
+            "a robot turning 10 deg/s when let go must not be seeded — that is a straight roll-out");
+        ValidationUtil.Assert(Mathf.Abs(RobotMotorController.SeedTurnCommand(2000f * Mathf.Deg2Rad, halfTrack, top, 0.42f)) == 1f,
+            "a spin faster than full stick seeds full stick");
+        return checks + 2;
     }
 
     private static int ParkHandoff()

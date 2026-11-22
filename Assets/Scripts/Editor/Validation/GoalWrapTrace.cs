@@ -60,10 +60,20 @@ public static class GoalWrapTrace
         var sb = new StringBuilder($"Goal Wrap Trace: {robot}, offset {offset}, wheel r {radius:0.000} u, full {full * Mathf.Deg2Rad * radius:0.00} u/s, mass {links.Sum(l => l.mass):0.00}\n");
         sb.AppendLine("   t   yaw   yawRails  vFwd  vLat |  vL    vR  |  KE    dKE  | dist  goalAng  contacts");
         int contactStep = -1; float peakYaw = 0f, sumYaw = 0f;
+        int release = int.TryParse(System.Environment.GetEnvironmentVariable("ROBOSIM_TRACE_RELEASE"), out int rl) ? rl : -1;
+        int releasedAt = -1, stoppedAt = -1; float travel = 0f, turned = 0f;
         float lastKE = KE();
         for (int i = 0; i < 500; i++)
         {
-            TipOverValidation.StepDriven(motor, 1f, 0f, 1);
+            bool let = release >= 0 && contactStep >= 0 && i - contactStep >= release;
+            if (let && releasedAt < 0) { releasedAt = i; sb.AppendLine($"RELEASE at contact+{release} steps"); }
+            TipOverValidation.StepDriven(motor, let ? 0f : 1f, 0f, 1);
+            if (releasedAt >= 0 && stoppedAt < 0)
+            {
+                travel += Vector3.ProjectOnPlane(root.linearVelocity, Vector3.up).magnitude * ValidationUtil.StepSeconds;
+                turned += Mathf.Abs(root.angularVelocity.y) * Mathf.Rad2Deg * ValidationUtil.StepSeconds;
+                if (Vector3.ProjectOnPlane(root.linearVelocity, Vector3.up).magnitude < 0.3f && Mathf.Abs(root.angularVelocity.y) * Mathf.Rad2Deg < 10f) stoppedAt = i;
+            }
             Vector3 fwd = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up).normalized;
             Vector3 right = Vector3.Cross(Vector3.up, fwd);
             Vector3 com = root.worldCenterOfMass;
@@ -90,11 +100,13 @@ public static class GoalWrapTrace
             }
             if (contactStep < 0 && dist < 0.05f) contactStep = i;
             if (contactStep >= 0 && i - contactStep < 150) { peakYaw = Mathf.Max(peakYaw, Mathf.Abs(yaw)); sumYaw += Mathf.Abs(yaw) * ValidationUtil.StepSeconds; }
-            if (contactStep < 0 ? i % 50 != 0 : (i - contactStep) > 120 || ((i - contactStep) > 40 && (i - contactStep) % 4 != 0)) continue;
+            if (releasedAt >= 0 ? (i - releasedAt) % 10 != 0 || stoppedAt >= 0 && i > stoppedAt + 10
+                : contactStep < 0 ? i % 50 != 0 : (i - contactStep) > 120 || ((i - contactStep) > 40 && (i - contactStep) % 4 != 0)) continue;
             Vector3 rel = Vector3.ProjectOnPlane(at - com, Vector3.up);
             float ang = Vector3.SignedAngle(fwd, rel, Vector3.up);
             sb.AppendLine($"{i * ValidationUtil.StepSeconds,5:0.00} {yaw,5:0} {yawRails,7:0}  {Vector3.Dot(root.linearVelocity, fwd),5:0.0} {Vector3.Dot(root.linearVelocity, right),5:0.0} | {vL,5:0.0} {vR,5:0.0} | {ke,6:0} {dke,6:0.0} | {dist,4:0.00} {ang,5:0}@{rel.magnitude:0.0}  track {track:0.00}");
         }
+        if (releasedAt >= 0) sb.AppendLine($"STOP after release: {(stoppedAt < 0 ? "never (>" + (500 - releasedAt) * ValidationUtil.StepSeconds + " s)" : ((stoppedAt - releasedAt) * ValidationUtil.StepSeconds).ToString("0.00") + " s")}, slid {travel:0.0} u, turned {turned:0} deg");
         sb.AppendLine($"SUMMARY peak yaw {peakYaw:0} deg/s, turned {sumYaw:0} deg in 1.5 s after contact");
         return System.Environment.GetEnvironmentVariable("ROBOSIM_TRACE_SUMMARY") == "1"
             ? sb.ToString().Split('\n')[0] + "\n" + sb.ToString().Split('\n').Last(l => l.StartsWith("SUMMARY"))
