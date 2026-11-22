@@ -6398,7 +6398,7 @@ MonoBehaviour:
   wheelRollingResistance: 0.3
   wheelSpinDamping: 0.5
   turnRate: 0.16
-  pivotTurnRate: 0.35
+  pivotTurnRate: 0.42
   invertLeft: 0
   invertRight: 0
   solverIterations: 16

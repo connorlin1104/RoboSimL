@@ -75,6 +75,8 @@ public class ClawGrab : MonoBehaviour
              "at an awkward angle from wedging through the CAD or shoving the robot around. Off = it " +
              "only ignores the claw itself and stays solid to the field.")]
     public bool passThroughWhileHeld = true;
+    [Tooltip("Once a held piece has settled in the claw, give the robot a solid copy of it (see HeldPieceProxies): it hits goals, walls, other robots and loose pieces, but still passes through this robot.")]
+    public bool solidWhileHeld = true;
 
     [Tooltip("Least gap two held pieces are forced apart along the stack axis, so a cup and a pin can't " +
              "end up frozen inside each other. Added on top of the two pieces' own measured heights; " +
@@ -117,6 +119,8 @@ public class ClawGrab : MonoBehaviour
     {
         public Rigidbody rb;
         public Vector3 localCom;         // pivot -> center offset, in the piece's own frame
+        public Vector3 lagLocal;         // offset from where it should ride, in the hold point's frame
+        public bool lagSet;              //   (see the carry loop); false = measure the piece instead
         public Quaternion holdRot;       // the attitude it rides at, relative to the hold point
         public Vector3 relPos;           // for pieces after the first: pose relative to that piece,
         public Quaternion relRot;        //   so a cup sitting on a pin stays sitting on it
@@ -142,6 +146,8 @@ public class ClawGrab : MonoBehaviour
     private readonly List<Held> held = new List<Held>();
     private readonly List<Held> heldScratch = new List<Held>();
     private readonly HashSet<Rigidbody> inMouth = new HashSet<Rigidbody>();
+    private readonly HeldPieceProxies proxies = new HeldPieceProxies();
+    private readonly List<Rigidbody> exemptScratch = new List<Rigidbody>();
     private readonly List<Rigidbody> mouthScratch = new List<Rigidbody>();
     private readonly List<Collider> clawColliders = new List<Collider>();
     // Refilled each step rather than rebuilt, so balancing the stack costs no allocation.
@@ -284,8 +290,10 @@ public class ClawGrab : MonoBehaviour
 
             // Ease each held piece toward where it should ride and put it there. Doing this every
             // step (rather than parenting) means the piece tracks the claw through the flip and while
-            // driving; recomputing the target from the LIVE hold point each step is what lets the
-            // glide converge even while the robot is moving.
+            // driving. The ease runs in the HOLD POINT's frame (2026-11-22): the piece's offset from
+            // where it should ride is carried along with the hold point and only that offset shrinks at
+            // snapSpeed. Stepping snapSpeed through world space toward a moving target, as it used to,
+            // left the piece trailing in midair whenever the claw moved faster than 20 u/s.
             heldScratch.Clear();
             heldScratch.AddRange(held);
             foreach (Held h in heldScratch)
@@ -315,16 +323,25 @@ public class ClawGrab : MonoBehaviour
                     Quaternion nextRot = snapTurnSpeed > 0f
                         ? Quaternion.RotateTowards(h.rb.rotation, wantRot, snapTurnSpeed * dt)
                         : wantRot;
-                    Vector3 curCenter = h.CenterOf(h.rb.position, h.rb.rotation);
+                    Vector3 curCenter = h.lagSet
+                        ? wantCenter + hold.rotation * h.lagLocal
+                        : h.CenterOf(h.rb.position, h.rb.rotation);
                     Vector3 nextCenter = snapSpeed > 0f
                         ? Vector3.MoveTowards(curCenter, wantCenter, snapSpeed * dt)
                         : wantCenter;
+                    h.lagLocal = Quaternion.Inverse(hold.rotation) * (nextCenter - wantCenter);
+                    h.lagSet = true;
 
                     // Place the pivot so the piece's CENTER lands on the carried pose, using the same
                     // rotation we're about to apply — so turning the piece can't swing its mesh off,
                     // even though the pivot may sit well outside it.
                     h.rb.MovePosition(h.PositionFor(nextCenter, nextRot));
                     h.rb.MoveRotation(nextRot);
+
+                    // Settled (on its pose, done turning): the robot gets a solid copy of it.
+                    if (solidWhileHeld && !proxies.Has(h.rb) && h.lagLocal.sqrMagnitude < 1e-4f
+                        && Quaternion.Angle(nextRot, wantRot) < 0.5f)
+                        proxies.Add(h.rb, hold, h.PositionFor(nextCenter, nextRot), nextRot);
                 }
             }
         }
@@ -335,6 +352,15 @@ public class ClawGrab : MonoBehaviour
 
         // Runs whether or not anything is held: a piece released last step is still in its grace.
         TickReleasing();
+
+        // The solid copies never block a piece entering the mouth or one just let go of.
+        if (proxies.Count > 0)
+        {
+            exemptScratch.Clear();
+            exemptScratch.AddRange(inMouth);
+            foreach (Releasing r in releasing) if (r.rb != null) exemptScratch.Add(r.rb);
+            proxies.Reconcile(exemptScratch);
+        }
 
         if (logEvents && grabbing != wasGrabbing)
             Debug.Log($"ClawGrab: claw {(grabbing ? "closed" : "opened")} — holding {held.Count}.", this);
@@ -474,6 +500,10 @@ public class ClawGrab : MonoBehaviour
         // first. (With pass-through ON, losing detectCollisions raises OnTriggerExit and the set
         // clears itself — then re-enters on release, which is exactly right.) IsHeld() is what
         // prevents double capture either way; inMouth stays pure trigger occupancy.
+        // A new piece moves the stack's balance point, so every carried offset is re-measured from
+        // the pieces themselves rather than dragged along with the jump.
+        foreach (Held other in held) other.lagSet = false;
+        proxies.Clear();   // ...and every solid copy is rebuilt where its piece settles next
         held.Add(h);
         if (logEvents)
             Debug.Log($"ClawGrab: grabbed '{rb.name}' ({held.Count}/{maxHeld}) — it now rides the claw, " +
@@ -488,6 +518,7 @@ public class ClawGrab : MonoBehaviour
 
     private void ReleaseAll()
     {
+        proxies.Clear();
         if (held.Count == 0) return;
         heldScratch.Clear();
         heldScratch.AddRange(held);

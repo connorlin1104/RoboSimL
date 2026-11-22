@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 // (up to maxHeld). The instant it's captured it's made KINEMATIC (so gravity, momentum, and knocks stop
 // affecting it) and its colliders switch off (passThroughWhileHeld, so it passes THROUGH the wheels/
 // frame instead of jamming). Each physics step it's moved in a straight line toward its assigned stack
-// slot at glideSpeed — because it's kinematic it can't overshoot or orbit; it glides in and then STAYS
+// slot at glideSpeed, measured in the bot's own frame so driving fast never leaves it behind — because it's kinematic it can't overshoot or orbit; it glides in and then STAYS
 // exactly on the slot, riding rigidly with the bot no matter how fast you drive. When the intake is
 // full, extra pieces simply aren't captured (they bump the intake's still-solid colliders).
 //
@@ -130,6 +130,8 @@ public class IntakePull : MonoBehaviour
     public bool dropWhenIdle = false;
     [Tooltip("While a piece is held, switch OFF its colliders so it passes through the wheels/frame and can't shove the bot. Restored on release.")]
     public bool passThroughWhileHeld = true;
+    [Tooltip("While a piece is SEATED, give the robot a solid copy of it (see HeldPieceProxies): the stack hits goals, walls, other robots and loose pieces, but still passes through this robot. Off = the stack phases through everything, as before.")]
+    public bool solidWhileHeld = true;
 
     [Header("Glide (all in WORLD units — world is 10x scale)")]
     [Tooltip("How fast a captured piece glides to its slot (world units/sec). It's kinematic, so this can't overshoot; higher = snappier. Reverse-eject reuses this speed to glide pieces back out the mouth.")]
@@ -173,7 +175,10 @@ public class IntakePull : MonoBehaviour
     // attitude relative to the slot anchor — solved once at capture, replayed every step — and when it
     // was taken off another intake (NegativeInfinity for a piece grabbed off the field, so the handoff
     // cooldown only ever applies to a piece that actually arrived by handoff).
-    private class Held { public Rigidbody rb; public int slot; public bool arrived; public bool wasKinematic; public Vector3 localCom; public Quaternion anchorLocalRot; public float takenAt; }
+    private class Held { public Rigidbody rb; public int slot; public bool arrived; public bool wasKinematic; public Vector3 localCom; public Quaternion anchorLocalRot; public float takenAt;
+        // Where the piece sits relative to its slot, in the slot anchor's frame, as of the last glide step
+        // (see CarryTo). lagSet=false means "measure the piece instead" — after a capture or a slot change.
+        public Vector3 lagLocal; public bool lagSet; }
 
     // A piece just handed over can't be handed straight back: two intakes whose mouths overlap would
     // otherwise trade the same piece every physics step for as long as both buttons are held.
@@ -202,6 +207,12 @@ public class IntakePull : MonoBehaviour
 
     // Pieces overlapping the mouth, counted (a cup/pin has several child colliders → several triggers).
     private readonly Dictionary<Rigidbody, int> inMouth = new Dictionary<Rigidbody, int>();
+    private readonly HeldPieceProxies proxies = new HeldPieceProxies();
+    // Pieces this intake let go of, and when: muted against the remaining copies for a moment so a
+    // piece dropped out of the stack is never trapped inside it (see SyncProxies).
+    private readonly Dictionary<Rigidbody, float> releasedAt = new Dictionary<Rigidbody, float>();
+    private readonly List<Rigidbody> exemptScratch = new List<Rigidbody>();
+    private const float ReleasedExemptSeconds = 0.5f;
     private readonly List<Held> held = new List<Held>();
     private readonly List<Ejected> ejected = new List<Ejected>();
     private readonly List<Rigidbody> scratch = new List<Rigidbody>();
@@ -291,6 +302,8 @@ public class IntakePull : MonoBehaviour
         heldScratch.AddRange(held);
         foreach (Held h in heldScratch) Solidify(h);
         held.Clear();
+        proxies.Clear();
+        releasedAt.Clear();
         foreach (Ejected e in ejected) if (e.rb != null) SetPieceColliders(e.rb, true);
         ejected.Clear();
     }
@@ -315,6 +328,9 @@ public class IntakePull : MonoBehaviour
     void FixedUpdate()
     {
         float dt = Time.fixedDeltaTime;
+
+        // Seated pieces are solid to the world through copies on the robot (see HeldPieceProxies).
+        SyncProxies();
 
         // Re-solidify pieces on their way out once they're clear (runs every step, independent of input).
         StepEjected(dt);
@@ -388,8 +404,8 @@ public class IntakePull : MonoBehaviour
         if (held.Count == 0) return;
 
         // Glide each held piece straight to its slot and hold it there. Kinematic → no gravity, no
-        // overshoot, no orbit. Once arrived it snaps to the (bot-relative) slot every step, so it rides
-        // rigidly even when the bot drives faster than glideSpeed.
+        // overshoot, no orbit. The glide is measured in the robot's frame (see CarryTo), so it closes at
+        // glideSpeed however fast the bot drives; once arrived it snaps to the slot every step.
         heldScratch.Clear();
         heldScratch.AddRange(held);
         foreach (Held h in heldScratch)
@@ -417,6 +433,42 @@ public class IntakePull : MonoBehaviour
         }
     }
 
+    // Keep one solid copy per SEATED piece, posed where the piece rides, under the transform its slot
+    // hangs off (so it moves with the right link). A piece gliding in or shifting up a slot has none
+    // until it arrives — it is inside the robot then anyway. Mutes every copy against loose pieces in
+    // this mouth (the stack must never block the next pickup), pieces on their way out, and pieces let
+    // go of in the last ReleasedExemptSeconds.
+    private void SyncProxies()
+    {
+        if (!solidWhileHeld)
+        {
+            if (proxies.Count > 0) proxies.Clear();
+            return;
+        }
+        proxies.Retain(rb => { foreach (Held h in held) if (h.rb == rb) return h.arrived; return false; });
+        foreach (Held h in held)
+        {
+            if (h.rb == null || !h.arrived || proxies.Has(h.rb)) continue;
+            Quaternion pivotRot = SlotAnchorRot(h.slot) * h.anchorLocalRot;
+            Vector3 pivotPos = SlotWorldPos(h.slot) - pivotRot * h.localCom;
+            Transform parent = SlotAnchor(h.slot) != null ? SlotAnchor(h.slot) : HoldTf;
+            proxies.Add(h.rb, parent, pivotPos, pivotRot);
+        }
+        if (proxies.Count == 0 && releasedAt.Count == 0) return;
+
+        exemptScratch.Clear();
+        exemptScratch.AddRange(inMouth.Keys);
+        foreach (Ejected e in ejected) if (e.rb != null) exemptScratch.Add(e.rb);
+        scratch.Clear();
+        foreach (KeyValuePair<Rigidbody, float> kv in releasedAt)
+        {
+            if (kv.Key == null || Time.time - kv.Value > ReleasedExemptSeconds) scratch.Add(kv.Key);
+            else exemptScratch.Add(kv.Key);
+        }
+        foreach (Rigidbody rb in scratch) releasedAt.Remove(rb);
+        proxies.Reconcile(exemptScratch);
+    }
+
     // Carry one held piece toward a target CENTER-OF-MASS position, easing it to its seated
     // orientation — the slot anchor's frame times the attitude solved at capture, so tilting or
     // twisting a slot marker carries the piece with it. Works in center-of-mass space so the
@@ -431,8 +483,24 @@ public class IntakePull : MonoBehaviour
         Quaternion desiredRot = rotateToHold
             ? Quaternion.RotateTowards(rb.rotation, target, rotateSpeed * dt)
             : rb.rotation;
+        // The glide runs in the ROBOT's frame (2026-11-22, Connor: "if the bot is moving very fast while
+        // intaking it like follow behind in midair and it looks bad"). It used to step glideSpeed through
+        // WORLD space toward a slot that was itself moving with the robot, so the piece only closed at
+        // glideSpeed minus the robot's speed — 6 u/s on v3's lift against a 17 u/s drive, so it never
+        // arrived and trailed behind. Now the piece's offset from its slot is carried along with the slot
+        // (position AND rotation of the anchor) and only that offset shrinks at glideSpeed: the pickup
+        // still takes visible time, at any drive speed.
         Vector3 curCom = rb.position + rb.rotation * h.localCom;
-        Vector3 nextCom = glide ? Vector3.MoveTowards(curCom, targetCom, glideSpeed * dt) : targetCom;
+        Vector3 nextCom = targetCom;
+        if (glide)
+        {
+            Quaternion anchor = SlotAnchorRot(h.slot);
+            if (h.lagSet) curCom = targetCom + anchor * h.lagLocal;
+            nextCom = Vector3.MoveTowards(curCom, targetCom, glideSpeed * dt);
+            h.lagLocal = Quaternion.Inverse(anchor) * (nextCom - targetCom);
+            h.lagSet = true;
+        }
+        else h.lagSet = false;
         rb.MovePosition(nextCom - desiredRot * h.localCom);   // pivot placed so the center hits nextCom
         if (rotateToHold) rb.MoveRotation(desiredRot);
         return nextCom;
@@ -632,7 +700,9 @@ public class IntakePull : MonoBehaviour
     {
         Rigidbody rb = h.rb;
         Forget(rb);                      // physical again — no longer a piece anyone is carrying
+        proxies.Remove(rb);              // its solid copy goes the moment the piece itself is solid
         if (rb == null) return;
+        releasedAt[rb] = Time.time;
         rb.isKinematic = h.wasKinematic;
         if (passThroughWhileHeld) SetPieceColliders(rb, true);
     }
@@ -819,7 +889,7 @@ public class IntakePull : MonoBehaviour
     private void ShiftUpBelow(int top)
     {
         foreach (Held h in held)
-            if (h.slot < top) { h.slot += 1; h.arrived = false; }
+            if (h.slot < top) { h.slot += 1; h.arrived = false; h.lagSet = false; }
     }
 
     private static void SetPieceColliders(Rigidbody rb, bool enabled)

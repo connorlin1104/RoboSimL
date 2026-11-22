@@ -72,6 +72,9 @@ public class MatchLoaderController : MonoBehaviour
     public void OnTapeEntered(Collider other)
     {
         if (!IsRobot(other)) return; // ignore game pieces and anything that isn't the robot
+        // A held piece's solid copy is destroyed without an exit event when the piece is let go, and
+        // would then keep the robot "on the tape" forever. The robot's own colliders are enough.
+        if (other.name == HeldPieceProxies.ProxyName) return;
 
         bool wasEmpty = robotColliders.Count == 0;
         robotColliders.Add(other);

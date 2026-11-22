@@ -75,7 +75,7 @@ public static class ControlsOpacitySettings
 public static class DriveFeelSettings
 {
     public const string DriveSensitivityPrefKey = "DriveSensitivity";
-    public const string TurnSensitivityPrefKey = "TurnSensitivity";
+    public const string TurnSensitivityPrefKey = "TurnSensitivity2";
 
     // Scales the throttle command. Below 1 the robot simply never commands full speed — useful on
     // a phone where a small on-screen stick makes fine control hard.
@@ -89,17 +89,18 @@ public static class DriveFeelSettings
     // came down from 1.0/0.5 on 2026-09-06: the numbers had not moved since 08-30 but the tyre
     // underneath them had, and the same command started spinning the robot half as fast again.
     //
-    // ABOVE 1 IS A STICK CURVE, NOT MORE TURN, and the old comment here had that wrong: it said 1.5
-    // let "a driver who wants snappier pivots get back to the full rate", which the code never did —
-    // the command is clamped to ±1 BEFORE the rate applies, so no sensitivity can command more than
-    // a full-stick turn. What 1.5 really does is make full stick arrive at two thirds of the travel,
-    // partly undoing the 0.55 turn expo: the stick answers sooner, the ceiling is unchanged. That is
-    // a real and useful thing for a small on-screen stick, so the ceiling stays — it just isn't what
-    // it claimed to be. 100% is a full-stick turn on its own; what that is worth in degrees per
-    // second is the robot's business, not this slider's.
+    // 100% IS THE SNAPPY STICK, AND THE TOP (2026-11-22, Connor: the max "for some reason is at 150%
+    // which doesn't exactly make sense", and he wanted the default at the max). Above 1 the multiplier
+    // was only ever a stick curve, never more turn: the command is clamped to +-1 before the robot's
+    // rate applies, so 1.5 just made full turn arrive at two thirds of the stick travel, partly undoing
+    // the 0.55 turn expo. The slider now reads 30-100% and RobotMotorController multiplies it by
+    // TurnStickGain, so 100% is that old 150% curve and the ceiling is still one full-stick turn.
+    // The pref key moved from "TurnSensitivity" so every saved value (Connor saw 60% on his) starts
+    // again at the new default rather than meaning something different on the new scale.
     public const float MinTurnSensitivity = 0.3f;
-    public const float MaxTurnSensitivity = 1.5f;
+    public const float MaxTurnSensitivity = 1f;
     public const float DefaultTurnSensitivity = 1f;
+    public const float TurnStickGain = 1.5f;
 
     public static float DriveSensitivity
     {

@@ -1070,10 +1070,10 @@ public class RobotMotorController : MonoBehaviour
         else
         {
             throttleTarget = Shape(leftStickInput.y, inputDeadzone, throttleExpo) * driveSensitivity;
-            // Clamped because Turn Sensitivity may reach 1.5: an unclamped 1.5 target would skew
-            // the slew's notion of "how far from done" and overdrive the mix's turn budget.
-            turnTarget = Mathf.Clamp(
-                Shape(rightStickInput.x, inputDeadzone, turnExpo) * turnSensitivity, -1f, 1f);
+            // Clamped because the slider times TurnStickGain reaches 1.5: an unclamped 1.5 target
+            // would skew the slew's notion of "how far from done" and overdrive the mix's turn budget.
+            turnTarget = Mathf.Clamp(Shape(rightStickInput.x, inputDeadzone, turnExpo)
+                * turnSensitivity * DriveFeelSettings.TurnStickGain, -1f, 1f);
         }
 
         // "Reverse Drive Direction" (Settings): flip which end is "front". That's a 180° rotation of
