@@ -373,11 +373,10 @@ public static class DriveFeelValidation
 
     private static int DriveAppliesTheBlend()
     {
-        // Reverse Drive is a 180-degree control-frame flip, and it is a PlayerPrefs value this
-        // machine may well have set. Read it to orient the expectation — the claim under test is the
-        // blend, not the flip, and pretending the flag cannot be on would make this fail on a device
-        // where a driver had turned it on.
-        float sign = ReverseDriveSettings.Reversed ? -1f : 1f;
+        // No allowance for Reverse Drive, though it is a PlayerPrefs value this machine may well have
+        // set: that flip belongs to the player's sticks, and manual input no longer goes through it
+        // (AiInputIsolationValidation pins that, with the setting ON). This used to read the flag to
+        // orient its expectation.
         const float pivot = RobotMotorController.DefaultPivotTurnRate;
         const float moving = RobotMotorController.DefaultTurnRate;
 
@@ -388,18 +387,18 @@ public static class DriveFeelValidation
 
             // Long enough for the turn slew (3/s) to reach full stick, held so the command settles.
             for (int i = 0; i < 100; i++) { motor.SetManualInput(0f, 1f); motor.ApplyStep(0.01f); }
-            ValidationUtil.Near(motor.LeftCommand, sign * pivot, 1e-3f,
+            ValidationUtil.Near(motor.LeftCommand, pivot, 1e-3f,
                 "a pivot from rest must run the LEFT side at the pivot rate — the drive is not " +
                 "applying it, whatever TurnRateFor computes");
-            ValidationUtil.Near(motor.RightCommand, sign * -pivot, 1e-3f,
+            ValidationUtil.Near(motor.RightCommand, -pivot, 1e-3f,
                 "...and the RIGHT side the same, the other way");
 
             // Full throttle: back to the moving rate, through the proportional mix.
             RobotMotorController.MixArcade(1f, moving, out float el, out float er);
             for (int i = 0; i < 100; i++) { motor.SetManualInput(1f, 1f); motor.ApplyStep(0.01f); }
-            ValidationUtil.Near(motor.LeftCommand, sign * el, 1e-3f,
+            ValidationUtil.Near(motor.LeftCommand, el, 1e-3f,
                 "at full throttle the outer side must hold full speed");
-            ValidationUtil.Near(motor.RightCommand, sign * er, 1e-3f,
+            ValidationUtil.Near(motor.RightCommand, er, 1e-3f,
                 "...and the inner side must keep turning at the mix's scaled command, not stop dead");
             return 4;
         }

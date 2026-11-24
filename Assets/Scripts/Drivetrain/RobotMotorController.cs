@@ -997,11 +997,13 @@ public class RobotMotorController : MonoBehaviour
 
     void OnEnable()
     {
+        // A robot already under manual input (an AI robot — see AiRobot.MakeAi) has no stick
+        // actions on purpose, so their absence is only worth a warning on a robot meant to be driven.
         if (leftJoystickAction != null) leftJoystickAction.action.Enable();
-        else Debug.LogWarning("RobotMotorController: 'Left Joystick Action' is not assigned in the Inspector.", this);
+        else if (!manualInput) Debug.LogWarning("RobotMotorController: 'Left Joystick Action' is not assigned in the Inspector.", this);
 
         if (rightJoystickAction != null) rightJoystickAction.action.Enable();
-        else Debug.LogWarning("RobotMotorController: 'Right Joystick Action' is not assigned in the Inspector.", this);
+        else if (!manualInput) Debug.LogWarning("RobotMotorController: 'Right Joystick Action' is not assigned in the Inspector.", this);
 
         Application.onBeforeRender += PoseForRender;
     }
@@ -1065,6 +1067,10 @@ public class RobotMotorController : MonoBehaviour
             // expo and the player's sensitivity prefs — a scripted routine must not drive
             // differently on a device where someone dropped Turn Sensitivity to 30%. It still
             // goes through the slew and the brake, because that IS the drivetrain.
+            //
+            // It skips Reverse Drive for the same reason: that setting is which end of the robot the
+            // PLAYER's sticks call the front, and a command is already in the robot's own frame. An AI
+            // robot must not start driving backwards because the player flipped their own controls.
             throttleTarget = Mathf.Clamp(manualThrottle, -1f, 1f);
             turnTarget = Mathf.Clamp(manualTurn, -1f, 1f);
         }
@@ -1075,14 +1081,14 @@ public class RobotMotorController : MonoBehaviour
             // would skew the slew's notion of "how far from done" and overdrive the mix's turn budget.
             turnTarget = Mathf.Clamp(Shape(rightStickInput.x, inputDeadzone, turnExpo)
                 * turnSensitivity * DriveFeelSettings.TurnStickGain, -1f, 1f);
-        }
 
-        // "Reverse Drive Direction" (Settings): flip which end is "front". That's a 180° rotation of
-        // the control frame, so BOTH the forward axis and the steering axis invert — negating throttle
-        // alone would mirror-image the steering when driving from the new front. Read live from
-        // PlayerPrefs so no spawner/instance wiring is needed. Applied to the TARGET, before the
-        // slew, so flipping it mid-drive ramps across instead of snapping.
-        if (ReverseDriveSettings.Reversed) { throttleTarget = -throttleTarget; turnTarget = -turnTarget; }
+            // "Reverse Drive Direction" (Settings): flip which end is "front". That's a 180° rotation of
+            // the control frame, so BOTH the forward axis and the steering axis invert — negating throttle
+            // alone would mirror-image the steering when driving from the new front. Read live from
+            // PlayerPrefs so no spawner/instance wiring is needed. Applied to the TARGET, before the
+            // slew, so flipping it mid-drive ramps across instead of snapping. STICKS ONLY (see above).
+            if (ReverseDriveSettings.Reversed) { throttleTarget = -throttleTarget; turnTarget = -turnTarget; }
+        }
 
         // There is deliberately NO special neutral path: centred sticks are just targets of zero.
         // The slew decays the commands, the wheels are commanded 0 deg/s, the authority rule limits
