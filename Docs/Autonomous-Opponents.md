@@ -9,6 +9,25 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - AI robots are 654V_v3 only for now (the one meta robot).
 - The autonomous period is deferred — handled later as its own scripted routine.
 
+## ✅ BUILT
+- ✅ **Slice 1a — a second v3 that only code can drive** (2026-11-23, branch `ai-slice1`).
+  - `AiRobot.Spawn` (`Assets/Scripts/Robot/AiRobot.cs`): instantiates the robot under an INACTIVE parent, cuts it off, then lets it wake.
+    - `AiRobot.MakeAi` removes the ButtonRouter, nulls the stick / score / toggle action references, puts the drive under `SetManualInput(0, 0)`, and removes the "Player" tag.
+    - The cut must come BEFORE the robot wakes. Cut after waking, the player's 12 buttons go dead the moment the AI robot spawns (measured).
+    - The AI robot is untagged, so the follow camera ignores it. So do the match loaders — revisit with alliances.
+  - Reverse Drive now flips the player's STICKS only. A `SetManualInput` command is never flipped.
+  - `AiRobotSpawner` + `RobotSpawner.Watching`: places the AI robot by the field's own rules (floor drop, wall clamp) and gives it fall recovery.
+    - A TEST FIXTURE, not the match spawner. No shipped scene has one.
+    - Add it: Tools > RoboSim > AI > Add Test AI Robot (does not save the scene). Remove it: Remove Test AI Robot.
+    - A field scene must keep exactly ONE `RobotSpawner`: the scene tools and validators look up "the" spawner.
+  - Where the test AI robot stands: X −14.69, Z 3.90, facing +X (into the field). It is the player's spot turned half a turn about the field centre (0, 5.9).
+- ✅ **Two checks for it.**
+  - `AiInputIsolationValidation` (edit mode, 65 checks): no input reference left on any robot after the cut, no robot script reads a device directly, Reverse Drive is sticks-only, the fixture stands clear in both field scenes.
+  - `AiPlaySessionValidation` (a REAL Play session, headless, 22 claims): the Step 0 tests below, run with a virtual gamepad.
+    - Run it in batch mode WITHOUT `-quit` (see the file header). About 90 s.
+    - It ends with a CONTROL: an uncut second robot drives off with the player's stick, and destroying it switches the player's controls off.
+    - This is the starting point for the 🔨 headless self-play runner.
+
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - 🔨 **Score counter.** There is no scoring anywhere. Today "scored" only means
   `GoalStackMagnet.SeatedCount` went up.
@@ -19,26 +38,21 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - 🔨 **Alliances.** There is no red/blue type.
   - `MatchLoaderController.AllianceSign` guesses a side from the transform.
   - Needed: an alliance on every robot, plus which goals/loaders/Toggles belong to which alliance.
-- 🔨 **Multi-robot spawning.** `RobotSpawner` spawns ONE robot.
+- 🔨 **Multi-robot spawning.** `RobotSpawner` spawns ONE robot (plus the one-robot test fixture above).
   - Needed: 4 start poses, alliance per slot, AI vs human per slot.
-  - Reuse `PlaceAndWatch` for footprint placement.
-- 🔨 **Input isolation for AI robots.** Every robot binds the SAME global `<Gamepad>` actions, so a second robot obeys the player.
-  - Shared actions: drive sticks, ButtonRouter's 12 buttons, `IntakePull.scoreAction`, `PneumaticActuator.toggleAction`.
-  - Their OnDisable calls `action.Disable()` on the SHARED action, so disabling an AI robot's input kills the player's controls.
-  - Fix: instantiate the AI robot inactive, strip the action references / ButtonRouter, then activate.
-- 🔨 **Reverse Drive fix.** `ReverseDriveSettings.Reversed` is applied AFTER the manual-input branch (`RobotMotorController.cs` ~:1060), so turning it on flips AI robots too.
-  - Exempt manual input without breaking the 7 existing `SetManualInput` callers (validators).
+  - Reuse `RobotSpawner.Watching` (one watcher per robot) for footprint placement and fall recovery.
 - 🔨 **AI brain** — everything in Layers 1–4 below.
 - 🔨 **Stuck watchdog.** Robots beach on cups and hook on Toggles.
   - Without recovery, an AI robot that snags stays stuck all match.
 - 🔨 **Difficulty knobs + UI** (Communication etc.) and presets on a settings screen.
 - 🔨 **Headless self-play runner** in batch mode, for SPSA and for regression tests.
+  - Proven possible: `AiPlaySessionValidation` already runs a real Play session headless.
 - 🔨 **Autonomous period** (deferred).
 
 ## What already exists (use it, don't rebuild it)
-- Drive: `RobotMotorController.SetManualInput(throttle, turn)` (`Assets/Scripts/Drivetrain/RobotMotorController.cs:1412`).
-  - Skips deadzone/expo/sensitivity but keeps the slew + brake. Centred = brake.
-- Forward direction: `RobotMotorController.DriveForwardWorld` (:252). Root +Z is NOT forward on v3.
+- Drive: `RobotMotorController.SetManualInput(throttle, turn)` (`Assets/Scripts/Drivetrain/RobotMotorController.cs:1639` as of 11-23).
+  - Skips deadzone/expo/sensitivity AND Reverse Drive, but keeps the slew + brake. Centred = brake.
+- Forward direction: `RobotMotorController.DriveForwardWorld` (:266). Root +Z is NOT forward on v3.
 - Mechanisms: `RobotMechanisms.Find(id)`.
   - v3's ids: GroundIntake, ScoringIntake, CascadeLift, Cascade, ArmRotate.
   - `MotorActuator.SetInput(-1..1)`, `PneumaticActuator.Extend/Retract/Toggle`.
@@ -48,9 +62,10 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - There are almost no singletons.
 
 ## Step 0 — Foundations
-- Input isolation + Reverse Drive fix (see STILL TO BUILD).
-  - Test: the player drives and presses every button → the AI robot doesn't move.
-  - Test: the player still works after the AI robot is destroyed.
+- ✅ Input isolation + Reverse Drive fix (see BUILT).
+  - ✅ Test: the player drives and presses every button → the AI robot doesn't move.
+  - ✅ Test: the player still works after the AI robot is destroyed.
+  - Both pass in `AiPlaySessionValidation`. Still worth one drive by hand.
 - Multi-robot spawning, alliances, match clock, score counter.
 - The AI controller runs before `RobotMotorController.FixedUpdate` (`[DefaultExecutionOrder]`), or its commands land one step late.
 - Check: the v3 prefab's robotId is `ryan-cascaderobot`, not `654v-v3` — intended?
@@ -91,6 +106,9 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - Cups cost extra (beaching), but the TARGET cup is excluded.
 - Other robots are moving cost zones.
 - Pure pursuit → throttle/turn → `SetManualInput`. Never set transforms or velocities directly.
+- v3 rolls a long way (measured 11-23, LiteScene, 0.5 s push then 2.5 s to stop):
+  - Full stick: 12.3 units. A 0.6 command: 7.5 units.
+  - So the path follower has to slow down well before its target.
 - 🔨 Stuck watchdog: no progress for N seconds → back up, replan.
 
 ## Layer 3 — Doing the task (per-task controllers — the biggest chunk of work)
@@ -138,7 +156,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 
 ## Build order
 1. **Slice 1 — one AI v3 scores on its own:**
-   1. Input isolation + Reverse Drive fix + spawn a second v3. Test: the player is unaffected.
+   1. ✅ Input isolation + Reverse Drive fix + spawn a second v3. Test: the player is unaffected.
    2. Drive to a fixed point with pure pursuit; then add A*.
    3. Pick up one cup.
    4. Handoff → align → raise → `ScoreDrop`.
