@@ -95,6 +95,10 @@ public class RobotSpawner : MonoBehaviour
     private int consecutiveResets;
     private bool gaveUp;
 
+    // Set only by Watching: this spawner places and watches a robot something else instantiated,
+    // and spawns nothing of its own.
+    private bool watchOnly;
+
     // World Y under which the robot is treated as having fallen off the field.
     public float FallThresholdY => fallThresholdY;
 
@@ -106,6 +110,8 @@ public class RobotSpawner : MonoBehaviour
 
     void Awake()
     {
+        if (watchOnly) return;
+
         if (catalog == null)
         {
             Debug.LogWarning("RobotSpawner: no catalog assigned — no robot spawned.", this);
@@ -164,7 +170,10 @@ public class RobotSpawner : MonoBehaviour
     //
     // Composing is safe for everything that came before: every robot prefab that shipped up to now
     // has an identity root rotation, so this multiplies by one for them.
-    private Quaternion SpawnRotationFor(GameObject prefab) =>
+    private Quaternion SpawnRotationFor(GameObject prefab) => SpawnRotation(spawnEuler, prefab);
+
+    // Static so AiRobotSpawner, which has a heading of its own, composes it by the same rule.
+    public static Quaternion SpawnRotation(Vector3 spawnEuler, GameObject prefab) =>
         Quaternion.Euler(spawnEuler) * (prefab != null ? prefab.transform.rotation : Quaternion.identity);
 
     // Loads a bundled robot and places it. The field is empty for as long as this takes, which on a
@@ -236,6 +245,48 @@ public class RobotSpawner : MonoBehaviour
         consecutiveDeadline = 0f;
         consecutiveResets = 0;
         gaveUp = false;
+    }
+
+    // A spawner that only PLACES AND WATCHES `robot` — one something else instantiated, which today
+    // means an AI robot (AiRobotSpawner has to build those itself, see AiRobot.Spawn) — with its
+    // footprint centred on `position`. It gets the same floor drop, wall clamp and fall recovery the
+    // player's robot gets, and spawns nothing of its own.
+    //
+    // One spawner per robot, because everything a spawner remembers — the restore pose, the fall
+    // line, the give-up count — is about one robot.
+    //
+    // Made at runtime rather than authored into the scene on purpose: the editor tools and the
+    // validators look up "the" RobotSpawner of a field scene and expect exactly one.
+    //
+    // `template` lends its floor, wall and fall numbers, so the robot is placed by the rules of the
+    // field it is on rather than by this class's defaults. Null keeps the defaults.
+    public static RobotSpawner Watching(GameObject robot, Vector3 position, RobotSpawner template,
+        Transform parent)
+    {
+        if (robot == null) return null;
+
+        // Inactive while it is configured: AddComponent on an active object runs Awake on the spot,
+        // before watchOnly could be set, and Awake would go looking for a catalog to spawn from.
+        var host = new GameObject($"RobotWatch ({robot.name})");
+        host.SetActive(false);
+        host.transform.SetParent(parent, false);
+
+        RobotSpawner watch = host.AddComponent<RobotSpawner>();
+        watch.watchOnly = true;
+        watch.spawnPosition = position;
+        if (template != null)
+        {
+            watch.wallClearance = template.wallClearance;
+            watch.floorY = template.floorY;
+            watch.dropClearance = template.dropClearance;
+            watch.autoResetOnFall = template.autoResetOnFall;
+            watch.fallDepth = template.fallDepth;
+            watch.resetCooldown = template.resetCooldown;
+        }
+        host.SetActive(true);
+
+        watch.PlaceAndWatch(robot);
+        return watch;
     }
 
     void FixedUpdate()
@@ -376,32 +427,15 @@ public class RobotSpawner : MonoBehaviour
         Physics.SyncTransforms();
         if (!TryGetWorldFootprint(robot, out Bounds bounds)) return;
 
-        // 1) Center the footprint on the spawn point (X/Z), and set Y so the robot's LOWEST collider
-        //    point starts just above the floor regardless of where the FBX pivot sits — then play-mode
-        //    gravity settles it. The old fixed spawnPosition.y was baked for the original drivetrain's
-        //    pivot and clipped an off-pivot bot into the ground. Move the footprint in-code — the
-        //    colliders aren't re-read before the single apply below, so a pure translation keeps
-        //    bounds.center/extents correct without another SyncTransforms.
-        Vector3 delta = spawnPosition - bounds.center;
-        delta.y = (floorY + dropClearance) - bounds.min.y;
-        bounds.center += delta;
-
-        // 2) Clamp the centered footprint inside the field walls. Uses the actual wall colliders, so
-        //    it tracks the field if it moves, and does nothing if the walls aren't found.
-        Vector3 push = Vector3.zero;
-        if (TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ))
-        {
-            push.x = ClampAxis(bounds.center.x, bounds.extents.x, minX, maxX, wallClearance);
-            push.z = ClampAxis(bounds.center.z, bounds.extents.z, minZ, maxZ, wallClearance);
-        }
-
+        // Steps 1 and 2 — where the robot should go — are PlacementMove, below.
+        //
         // 3) Apply both corrections exactly once, moving the articulation root (not just the
         //    transform). `robot` is the instantiated prefab root and carries the root body, so its
         //    ArticulationBody IS the articulation root — we don't gate on isRoot, which reflects
         //    native state that may not be ready this early after Instantiate (and would silently drop
         //    us back to the transform write that PhysX ignores). Fall back to the transform only when
         //    there's no body at all (a hypothetical non-articulated robot).
-        Vector3 newPos = robot.transform.position + delta + push;
+        Vector3 newPos = robot.transform.position + PlacementMove(bounds, spawnPosition);
 
         // Remember what we placed, so a fall reset restores this exact pose rather than re-running
         // the derivation against a robot that is by then tumbling somewhere under the field.
@@ -415,10 +449,42 @@ public class RobotSpawner : MonoBehaviour
             robot.transform.position = newPos;
     }
 
+    // How far a robot whose collision footprint is `footprint` has to move to stand where this
+    // field's rules put a robot told to spawn at `at` — steps 1 and 2 of the placement.
+    //
+    // Public, and split from the teleport, so the Add Test AI Robot tool can ask where a robot would
+    // END UP before there is one: with only the first step, a spot beside a wall reads as inside it.
+    public Vector3 PlacementMove(Bounds footprint, Vector3 at)
+    {
+        // 1) Center the footprint on the spawn point (X/Z), and set Y so the robot's LOWEST collider
+        //    point starts just above the floor regardless of where the FBX pivot sits — then play-mode
+        //    gravity settles it. The old fixed spawnPosition.y was baked for the original drivetrain's
+        //    pivot and clipped an off-pivot bot into the ground. Move the footprint in-code — the
+        //    colliders aren't re-read before the caller's single apply, so a pure translation keeps
+        //    its center/extents correct without another SyncTransforms.
+        Vector3 delta = at - footprint.center;
+        delta.y = (floorY + dropClearance) - footprint.min.y;
+        footprint.center += delta;
+
+        // 2) Clamp the centered footprint inside the field walls. Uses the actual wall colliders, so
+        //    it tracks the field if it moves, and does nothing if the walls aren't found.
+        Vector3 push = Vector3.zero;
+        if (TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ))
+        {
+            push.x = ClampAxis(footprint.center.x, footprint.extents.x, minX, maxX, wallClearance);
+            push.z = ClampAxis(footprint.center.z, footprint.extents.z, minZ, maxZ, wallClearance);
+        }
+
+        return delta + push;
+    }
+
     // Combined WORLD-space collision footprint. Colliders (not renderers) are what actually contact
     // the wall — a wheel sphere or part box can exceed the visual mesh. Triggers are skipped, and it
     // falls back to renderers only if a bot somehow has no solid colliders yet.
-    private static bool TryGetWorldFootprint(GameObject robot, out Bounds bounds)
+    //
+    // Public so the Add Test AI Robot tool can ask what a robot would be standing in at a spot,
+    // measured the way the spawner will measure it.
+    public static bool TryGetWorldFootprint(GameObject robot, out Bounds bounds)
     {
         bounds = new Bounds();
         bool has = false;
