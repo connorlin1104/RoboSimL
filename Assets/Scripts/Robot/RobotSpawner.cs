@@ -507,7 +507,9 @@ public class RobotSpawner : MonoBehaviour
     // inner face bounds the play area. Returns false unless all four sides are found, so the caller
     // can fall back to the plain recenter. Matches the walls built by RebuildFieldBounds under
     // "Perimeter/WallColliders".
-    private static bool TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ)
+    //
+    // Public because it is also the edge of the floor an AI robot plans its routes on (AiNavGrid).
+    public static bool TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ)
     {
         minX = float.NegativeInfinity; maxX = float.PositiveInfinity;
         minZ = float.NegativeInfinity; maxZ = float.PositiveInfinity;
