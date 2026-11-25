@@ -1,0 +1,383 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+// Drives an AI robot to a point on the field: DriveTo(point), and it finds a way there and goes.
+//
+// Layer 2 of Docs/Autonomous-Opponents.md, and the only part of the AI that touches the drivetrain.
+// Every AI robot has one (AiRobot.MakeAi adds it). The two halves are separate files with nothing
+// of a robot in them — AiNavGrid finds the route round the goals and walls, AiPurePursuit turns
+// "where am I on that route" into a throttle and a turn — and this is what joins them to a real
+// robot: it reads the pose off the articulation, and it hands the answer to
+// RobotMotorController.SetManualInput.
+//
+// SetManualInput IS THE ONLY THING IT DOES TO THE ROBOT. It never writes a transform or a velocity:
+// the robot gets where it is going on its own wheels, through the same drivetrain a player's sticks
+// go through — the slew, the brake, the tyres — so an AI robot is exactly as fast, as heavy and as
+// stoppable as the player's. (AiNavigationValidation holds this file to that.)
+//
+// It runs BEFORE RobotMotorController each physics step (the execution order below), so the command
+// worked out from this step's pose is the one this step's drive uses. After it, every command would
+// be one step stale.
+//
+// It only commands the robot while it is driving somewhere. Idle, it leaves the drivetrain alone,
+// so whatever else is commanding the robot — a test, a task controller lining up on a cup — is not
+// overwritten a hundred times a second with "stop".
+//
+// NOT YET (see the doc): other robots are not obstacles, the route is not re-planned as pieces get
+// knocked about, and a robot that is stuck stays stuck.
+[DefaultExecutionOrder(-10)]
+[DisallowMultipleComponent]
+public class AiDriver : MonoBehaviour
+{
+    public enum DriveState
+    {
+        Idle,       // not going anywhere, and not touching the drivetrain
+        Driving,
+        Arrived,    // at the destination, stopped
+        NoRoute,    // told to go somewhere there is no way to
+    }
+
+    [Tooltip("How the robot follows its route: speed cap, braking, lookahead, cornering.")]
+    public AiPurePursuit.Settings follow = new AiPurePursuit.Settings();
+
+    [Header("Finding the route")]
+    [Tooltip("Plan a route round the goals, the walls and the loose pieces. OFF drives a straight " +
+             "line at the destination through whatever is in the way — for tests that need to show " +
+             "what the planning is for.")]
+    public bool avoidObstacles = true;
+    [Tooltip("Size of the squares the field is cut into for planning, in units.")]
+    public float cellSize = 0.5f;
+    [Tooltip("Room kept between the robot's side and a wall or goal, in units, on top of the robot's own half-width.")]
+    public float clearance = 0.4f;
+    [Tooltip("How much a route avoids loose pieces: floor a piece is on costs this many times extra " +
+             "to drive over, so a route goes round a cup unless round is much further. 0 ignores pieces.")]
+    public float pieceCost = 4f;
+    [Tooltip("Plan again from where the robot is if it ends up this far off its route, in units — shoved, or slid wide.")]
+    public float replanWhenOff = 2.5f;
+
+    [Tooltip("After turning on the spot, plan again from where that left the robot if it is this far " +
+             "off its route, in units. A turn on the spot is not on the spot: this robot swings about " +
+             "a point behind its wheels, and a quarter turn carries it most of a unit.")]
+    public float replanAfterPivotWhenOff = 0.25f;
+
+    [Header("Arriving")]
+    [Tooltip("The robot has arrived once it is at the destination and slower than this, in units/s.")]
+    public float stoppedBelow = 0.5f;
+
+    [Header("Debug")]
+    [Tooltip("Draw the planning grid's blocked squares in the Scene view while this robot is selected.")]
+    public bool drawGrid;
+
+    public DriveState State { get; private set; } = DriveState.Idle;
+
+    // Where the robot is actually going: the point given to DriveTo, or the nearest place to it a
+    // robot can stand.
+    public Vector3 Destination { get; private set; }
+
+    // The route being followed, as corners on the floor (x, z). Empty when there is none.
+    public IReadOnlyList<Vector2> Route => route;
+
+    // The last command sent to the drivetrain, and what the follower was aiming at when it sent it.
+    public AiPurePursuit.Command LastCommand { get; private set; }
+
+    // The planning grid, or null before the first DriveTo and in a scene with no field walls.
+    public AiNavGrid Grid => grid;
+
+    // The robot's own numbers, measured once (see Measure): how far its colliders reach to either
+    // side, ahead and behind, from the middle of its wheels.
+    public float HalfWidth { get; private set; }
+    public float FrontReach { get; private set; }
+    public float RearReach { get; private set; }
+    public AiPurePursuit.Drive Drive => drive;
+
+    private RobotMotorController motor;
+    private ArticulationBody root;
+    private Vector3 centreLocal;        // the middle of the wheels, in the root's frame
+    private float bodyBottom, bodyTop;  // how far below and above the middle of the wheels its colliders reach
+    private float halfTrack;
+    private AiPurePursuit.Drive drive;
+    private bool measured;
+
+    private AiNavGrid grid;
+    private bool gridTried;
+    private readonly List<Vector2> route = new List<Vector2>();
+    private AiPurePursuit.Progress progress;
+    private Vector2 wanted;             // the point DriveTo was given
+    private float nextReplan;
+
+    void Awake()
+    {
+        motor = GetComponentInChildren<RobotMotorController>();
+        if (motor != null) root = motor.GetComponent<ArticulationBody>();
+    }
+
+    // A driver switched off mid-drive must not leave its last command on the drivetrain: the robot
+    // would carry on at that throttle with nothing steering it.
+    void OnDisable()
+    {
+        if (State == DriveState.Driving && motor != null) motor.SetManualInput(0f, 0f);
+        if (State == DriveState.Driving) State = DriveState.Idle;
+        route.Clear();
+    }
+
+    // --- What a caller does ---------------------------------------------------------------------
+
+    // Drive to `point` (its height is ignored) and stop there. False, and State NoRoute, when there
+    // is no way there.
+    //
+    // It arrives pointing the way its route came in, and there is deliberately no "and finish facing
+    // THAT way": a turn on the spot at the end would move the robot off the point it had just reached
+    // (see replanAfterPivotWhenOff). Something that needs a facing should come in along it.
+    public bool DriveTo(Vector3 point)
+    {
+        wanted = new Vector2(point.x, point.z);
+        if (motor == null || root == null)
+        {
+            Debug.LogWarning("AiDriver: this robot has no RobotMotorController on an ArticulationBody, so it cannot be driven.", this);
+            State = DriveState.NoRoute;
+            return false;
+        }
+        Measure();
+        ReadDrive();
+        return Plan();
+    }
+
+    // Stop where it is, braking, and go back to leaving the drivetrain alone.
+    public void Stop()
+    {
+        route.Clear();
+        if (State == DriveState.Driving && motor != null) motor.SetManualInput(0f, 0f);
+        State = DriveState.Idle;
+    }
+
+    // The middle of the robot's wheels on the floor: the point that is "where the robot is" to every
+    // route. NOT the root transform, which on 654V_v3 sits a unit off to one side.
+    public Vector2 Position
+    {
+        get
+        {
+            Measure();
+            Vector3 p = root != null ? root.transform.TransformPoint(centreLocal) : transform.position;
+            return new Vector2(p.x, p.z);
+        }
+    }
+
+    // The way a positive throttle drives this robot, on the floor.
+    public Vector2 Forward
+    {
+        get
+        {
+            Vector3 f = motor != null ? motor.DriveForwardWorld : transform.forward;
+            var flat = new Vector2(f.x, f.z);
+            return flat.sqrMagnitude > 1e-6f ? flat.normalized : Vector2.up;
+        }
+    }
+
+    // --- Planning -------------------------------------------------------------------------------
+
+    private bool Plan()
+    {
+        nextReplan = Time.time + 0.5f;
+        progress = default;
+        route.Clear();
+
+        Vector2 from = Position;
+        bool found = true;
+        if (avoidObstacles && TryGetGrid())
+        {
+            grid.PriceLoosePieces(HalfWidth, pieceCost, BandBottom, BandTop);
+            found = grid.FindPath(from, wanted, route);
+        }
+        else
+        {
+            route.Add(from);
+            route.Add(wanted);
+        }
+
+        if (!found || route.Count == 0)
+        {
+            route.Clear();
+            if (State == DriveState.Driving) motor.SetManualInput(0f, 0f);
+            State = DriveState.NoRoute;
+            return false;
+        }
+
+        Vector2 end = route[route.Count - 1];
+        Destination = new Vector3(end.x, root.transform.TransformPoint(centreLocal).y, end.y);
+        State = DriveState.Driving;
+        return true;
+    }
+
+    // The heights the robot's body spans right now, for asking what on the field it could touch. The
+    // bottom is lifted clear of the floor, where the tape and the tile seams are.
+    private float BandBottom => root.transform.TransformPoint(centreLocal).y + bodyBottom + FloorSkim;
+    private float BandTop => root.transform.TransformPoint(centreLocal).y + bodyTop;
+    private const float FloorSkim = 0.15f;
+
+    private bool TryGetGrid()
+    {
+        if (grid != null) return true;
+        if (gridTried) return false;
+        gridTried = true;
+        grid = AiNavGrid.FromScene(HalfWidth + clearance, cellSize, BandBottom, BandTop);
+        if (grid == null)
+            Debug.LogWarning("AiDriver: this scene has no Perimeter/WallColliders, so there is no field to plan on. Driving straight lines.", this);
+        return grid != null;
+    }
+
+    // The robot's own shape, measured once: where the middle of its wheels is, and how far its
+    // colliders reach from there — in ITS frame, so that a robot standing at an angle is not measured
+    // by the corners of its world-aligned boxes.
+    private void Measure()
+    {
+        if (measured || motor == null || root == null) return;
+        measured = true;
+
+        Transform t = root.transform;
+        Vector3 sum = Vector3.zero, left = Vector3.zero, right = Vector3.zero;
+        int count = 0, lefts = 0, rights = 0;
+        foreach (ArticulationBody wheel in motor.leftWheels)
+            if (wheel != null) { Vector3 p = t.InverseTransformPoint(wheel.transform.position); sum += p; left += p; count++; lefts++; }
+        foreach (ArticulationBody wheel in motor.rightWheels)
+            if (wheel != null) { Vector3 p = t.InverseTransformPoint(wheel.transform.position); sum += p; right += p; count++; rights++; }
+        centreLocal = count > 0 ? sum / count : Vector3.zero;
+
+        Vector3 rightAxis = t.InverseTransformDirection(motor.DriveRightWorld).normalized;
+        Vector3 forwardAxis = t.InverseTransformDirection(motor.DriveForwardWorld).normalized;
+        Vector3 upAxis = t.InverseTransformDirection(Vector3.up).normalized;
+        float track = lefts > 0 && rights > 0 ? Mathf.Abs(Vector3.Dot(right / rights - left / lefts, rightAxis)) : 0f;
+
+        float halfWidth = 0f, front = 0f, rear = 0f, bottom = float.PositiveInfinity, top = float.NegativeInfinity;
+        foreach (Collider c in GetComponentsInChildren<Collider>())
+        {
+            if (c.isTrigger || !TryGetLocalBounds(c, out Bounds b)) continue;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
+                Vector3 p = t.InverseTransformPoint(c.transform.TransformPoint(corner)) - centreLocal;
+                halfWidth = Mathf.Max(halfWidth, Mathf.Abs(Vector3.Dot(p, rightAxis)));
+                front = Mathf.Max(front, Vector3.Dot(p, forwardAxis));
+                rear = Mathf.Max(rear, -Vector3.Dot(p, forwardAxis));
+                float height = Vector3.Dot(p, upAxis);
+                bottom = Mathf.Min(bottom, height);
+                top = Mathf.Max(top, height);
+            }
+        }
+        HalfWidth = halfWidth > 0f ? halfWidth : track * 0.5f;
+        FrontReach = front;
+        RearReach = rear;
+        bodyBottom = float.IsInfinity(bottom) ? 0f : bottom;
+        bodyTop = float.IsInfinity(top) ? 1f : top;
+
+        halfTrack = track * 0.5f;
+    }
+
+    // The drivetrain's numbers, read off RobotMotorController each time the robot is sent somewhere:
+    // it tunes itself when it wakes, and its turn rates are Inspector fields that can change.
+    private void ReadDrive()
+    {
+        drive = new AiPurePursuit.Drive
+        {
+            topSpeed = motor.Tuning.topSpeed,
+            halfTrack = halfTrack,
+            pivotRate = motor.pivotTurnRate,
+            movingRate = motor.turnRate,
+            // The tyres' own: a traction pair holds a corner that six omnis slide through.
+            lateralGrip = Mathf.Abs(Physics.gravity.y) *
+                (motor.tractionPair == RobotMotorController.TractionPair.None ? DrivetrainTuning.OmniLateralFriction : 1f),
+        };
+    }
+
+    // A collider's box in its own transform's frame.
+    private static bool TryGetLocalBounds(Collider c, out Bounds bounds)
+    {
+        switch (c)
+        {
+            case BoxCollider box: bounds = new Bounds(box.center, box.size); return true;
+            case SphereCollider sphere: bounds = new Bounds(sphere.center, Vector3.one * sphere.radius * 2f); return true;
+            case CapsuleCollider capsule:
+                Vector3 size = Vector3.one * capsule.radius * 2f;
+                size[capsule.direction] = Mathf.Max(capsule.height, capsule.radius * 2f);
+                bounds = new Bounds(capsule.center, size);
+                return true;
+            case MeshCollider mesh when mesh.sharedMesh != null: bounds = mesh.sharedMesh.bounds; return true;
+            default: bounds = default; return false;
+        }
+    }
+
+    // --- Driving --------------------------------------------------------------------------------
+
+    void FixedUpdate()
+    {
+        if (State != DriveState.Driving) return;
+
+        Vector2 forward = Forward;
+        Vector3 velocity = root.linearVelocity;
+        var pose = new AiPurePursuit.Pose
+        {
+            position = Position,
+            forward = forward,
+            speed = velocity.x * forward.x + velocity.z * forward.y,
+            yawRate = root.angularVelocity.y,
+        };
+
+        bool wasPivoting = progress.pivoting;
+        AiPurePursuit.Command command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
+
+        // Off the route, with a route that no longer starts where the robot is. Two ways there:
+        // shoved or slid a long way wide of it, when the way back may not be a straight line any
+        // more; and having just turned on the spot, which leaves it pointing down a line it is no
+        // longer standing on.
+        bool farOff = command.offRoute > replanWhenOff && Time.time >= nextReplan;
+        bool turnedOff = wasPivoting && !progress.pivoting && command.offRoute > replanAfterPivotWhenOff;
+        if (!command.arrived && (farOff || turnedOff))
+        {
+            if (!Plan()) return;
+            command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
+        }
+
+        if (command.arrived && new Vector2(velocity.x, velocity.z).magnitude < stoppedBelow)
+        {
+            LastCommand = command;
+            motor.SetManualInput(0f, 0f);
+            State = DriveState.Arrived;
+            return;
+        }
+
+        LastCommand = command;
+        motor.SetManualInput(command.throttle, command.turn);
+    }
+
+    // --- Seeing it ------------------------------------------------------------------------------
+
+    void OnDrawGizmosSelected()
+    {
+        if (root == null) return;
+        float y = root.transform.TransformPoint(centreLocal).y;
+
+        if (drawGrid && grid != null)
+        {
+            Gizmos.color = new Color(1f, 0.2f, 0.2f, 0.35f);
+            var size = new Vector3(grid.CellSize * 0.9f, 0.05f, grid.CellSize * 0.9f);
+            for (int z = 0; z < grid.Height; z++)
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    if (!grid.IsBlocked(x, z)) continue;
+                    Vector2 c = grid.CellCentre(x, z);
+                    Gizmos.DrawCube(new Vector3(c.x, y, c.y), size);
+                }
+        }
+
+        if (route.Count == 0) return;
+        Gizmos.color = Color.cyan;
+        for (int i = 1; i < route.Count; i++)
+            Gizmos.DrawLine(new Vector3(route[i - 1].x, y, route[i - 1].y), new Vector3(route[i].x, y, route[i].y));
+        Gizmos.color = Color.green;
+        Gizmos.DrawWireSphere(Destination, follow.arriveWithin);
+        if (State == DriveState.Driving)
+        {
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawSphere(new Vector3(LastCommand.aim.x, y, LastCommand.aim.y), 0.15f);
+        }
+    }
+}

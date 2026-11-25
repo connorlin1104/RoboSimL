@@ -88,5 +88,9 @@ public class AiRobot : MonoBehaviour
             if (t.CompareTag(PlayerTag)) t.gameObject.tag = "Untagged";
 
         if (robot.GetComponent<AiRobot>() == null) robot.AddComponent<AiRobot>();
+
+        // And what the game drives it WITH. Idle until told to go somewhere, and while idle it
+        // leaves the drivetrain alone (see AiDriver).
+        if (robot.GetComponent<AiDriver>() == null) robot.AddComponent<AiDriver>();
     }
 }
