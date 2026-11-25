@@ -27,6 +27,51 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Run it in batch mode WITHOUT `-quit` (see the file header). About 90 s.
     - It ends with a CONTROL: an uncut second robot drives off with the player's stick, and destroying it switches the player's controls off.
     - This is the starting point for the 🔨 headless self-play runner.
+- ✅ **Slice 1b — it drives to a point, round what is in the way** (2026-11-24, branch `ai-slice1`).
+  - `AiDriver` (`Assets/Scripts/Ai/AiDriver.cs`): `DriveTo(point)`, `Stop()`, `State` (Idle / Driving / Arrived / NoRoute).
+    - Every AI robot has one. `AiRobot.MakeAi` adds it.
+    - Its ONLY output is `SetManualInput`. It never writes a transform or a velocity.
+    - It runs before `RobotMotorController` (execution order −10), so a command is used in the step it was made.
+    - Idle, it leaves the drivetrain alone. A task controller can command the robot directly without being overwritten.
+    - "Where the robot is" = the middle of its wheels (`AiDriver.Position`). NOT the root transform: on v3 they are 1.1 units apart.
+  - `AiNavGrid` (`Assets/Scripts/Ai/AiNavGrid.cs`): the A* half.
+    - Built at runtime from the loaded scene's colliders. 0.5-unit cells between the perimeter walls.
+    - A cell is BLOCKED when something fixed is within the robot's half-width + 0.4 units of its middle.
+      - Fixed = solid and not on a moving body: walls, goals, match loaders.
+      - Not robots. Not pieces, even a carried (kinematic) one.
+      - It errs wide: obstacles are grown a whole cell at a time, so open floor can start up to a cell and a half further out than that.
+      - The 5.16-unit gap between a goal and the wall still stays open (the robot needs 4.38). Checked on both fields.
+    - Loose pieces are a COST, not a wall: floor near one costs 5× to cross. Re-read at every plan.
+    - The route is A* over the cells, then pulled tight.
+  - `AiPurePursuit` (`Assets/Scripts/Ai/AiPurePursuit.cs`): the follower. Plain arithmetic, no scene in it.
+    - Curvature becomes a turn command through the drivetrain's own mix, read backwards.
+    - Brakes on a speed profile: speed allowed = sqrt(2 × 14 × distance left).
+      - 14 units/s² is under the 15.7 the robot coasts at, so letting go is always enough to stop.
+    - Slows for corners, and never drives an arc faster than the tyres can hold (4.9 units/s² sideways).
+    - Turns on the spot first when its route is over 60° off its heading — or over 10° off, from a standstill.
+    - Aims PAST the end, down the line of the last leg, so it arrives pointing the way it came in.
+    - Tops up the turn by however much yaw the robot is short of (see "v3 turns less than it is told to" below).
+  - Measured on v3, LiteScene, 2026-11-24:
+    - 7 units of open floor: 1.5 s, ends 0.11 units off, rolls past by 0.06.
+    - 18 units round the central goal: 3.4 s, its body never closer than 1.00 units.
+    - Round a cup: the cup moved 0.000 units.
+    - It counts as arrived within 0.4 units of the point (0.6 if it comes level a little to one side).
+  - To watch it: Tools > RoboSim > AI > Add Test AI Robot now also makes an "AI Drive Target" under the spawner.
+    - Press Play: the robot drives to it, round the central goal.
+    - Drag the target about in the Scene view: the robot follows.
+    - Select the AI robot to see its route drawn (tick Draw Grid on its `AiDriver` for the blocked cells).
+- ✅ **Two checks for 1b.**
+  - `AiNavigationValidation` (edit mode, 226 checks).
+    - Routes on a hand-built floor: through the one gap in a wall, none when it is shut, never between two corners.
+    - The follower's arithmetic, and a made-up robot that follows a route round a corner and stops at the end.
+    - Both field scenes: 16 routes swept with a robot-wide lane, asked of PhysX — nothing fixed touched.
+    - Both field scenes: open floor starts where it should round every goal, and all 10 goal-to-wall gaps are open.
+  - `AiDriveSessionValidation` (a REAL Play session, headless, 21 claims, about 100 s).
+    - Open floor, the Drive Target, round the central goal, round a cup. The player's robot never moves.
+    - CONTROLS: with pieces unpriced the robot knocks the cup about 6 units; with planning off it drives into the goal.
+  - `HeadlessPlaySession` is now the shared harness under both Play-session validators.
+  - Mutation-tested 11-24: 29 edit-mode mutants and 9 Play-session mutants killed.
+    - One survivor, harmless: "MakeAi adds a second driver" — Unity itself refuses a second `AiDriver`.
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - 🔨 **Score counter.** There is no scoring anywhere. Today "scored" only means
@@ -41,9 +86,10 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - 🔨 **Multi-robot spawning.** `RobotSpawner` spawns ONE robot (plus the one-robot test fixture above).
   - Needed: 4 start poses, alliance per slot, AI vs human per slot.
   - Reuse `RobotSpawner.Watching` (one watcher per robot) for footprint placement and fall recovery.
-- 🔨 **AI brain** — everything in Layers 1–4 below.
+- 🔨 **AI brain** — everything in Layers 1, 3 and 4 below. Layer 2 (getting there) is built, less the list under it.
 - 🔨 **Stuck watchdog.** Robots beach on cups and hook on Toggles.
   - Without recovery, an AI robot that snags stays stuck all match.
+  - Seen 11-24: driven straight at a goal with planning off, the robot sat pushing on it for 20 s.
 - 🔨 **Difficulty knobs + UI** (Communication etc.) and presets on a settings screen.
 - 🔨 **Headless self-play runner** in batch mode, for SPSA and for regression tests.
   - Proven possible: `AiPlaySessionValidation` already runs a real Play session headless.
@@ -67,7 +113,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - ✅ Test: the player still works after the AI robot is destroyed.
   - Both pass in `AiPlaySessionValidation`. Still worth one drive by hand.
 - Multi-robot spawning, alliances, match clock, score counter.
-- The AI controller runs before `RobotMotorController.FixedUpdate` (`[DefaultExecutionOrder]`), or its commands land one step late.
+- ✅ The AI controller runs before `RobotMotorController.FixedUpdate` (`AiDriver`, order −10), or its commands land one step late.
 - Check: the v3 prefab's robotId is `ryan-cascaderobot`, not `654v-v3` — intended?
 
 ## Layer 1 — Assigning tasks (Hungarian)
@@ -100,19 +146,38 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - Open question: are raw knobs shown to players, or only presets?
 
 ## Layer 2 — Getting there (A* + pure pursuit)
-- The grid is built at RUNTIME from the loaded scene's static colliders.
-  - LiteScene is not the real field layout.
-  - Coarse cells. Obstacles inflated by the robot's radius.
-- Cups cost extra (beaching), but the TARGET cup is excluded.
-- Other robots are moving cost zones.
-- Pure pursuit → throttle/turn → `SetManualInput`. Never set transforms or velocities directly.
-- v3 rolls a long way (measured 11-23, LiteScene, 0.5 s push then 2.5 s to stop):
-  - Full stick: 12.3 units. A 0.6 command: 7.5 units.
-  - So the path follower has to slow down well before its target.
-- 🔨 Stuck watchdog: no progress for N seconds → back up, replan.
+- ✅ Built in slice 1b: see BUILT. What it does NOT do yet:
+  - 🔨 Other robots are not obstacles. An AI robot will drive straight into the player's.
+    - Planned: other robots as moving cost zones.
+  - 🔨 The route is not re-planned as pieces get knocked about.
+    - It plans on `DriveTo`, when it is 2.5 units off its route, and after a turn on the spot.
+  - 🔨 The TARGET cup is not excluded from the piece cost (needed for slice 1c).
+  - 🔨 Stuck watchdog: no progress for N seconds → back up, replan.
+  - 🔨 Each AI robot builds its own grid (about 5000 PhysX queries, once). Share one when there are three.
+- Tried and taken out (11-24): an exact answer per cell — ask PhysX whether anything is within the robot's radius of the cell's middle.
+  - Same run, only that changed: the robot passed the central goal 0.69 units clear instead of 1.00. Nothing else moved.
+  - The goal-to-wall gaps were open either way. Not worth the code.
+- Rules that still hold:
+  - The grid is built at RUNTIME. LiteScene is not the real field layout (3 goals, not 9).
+  - Drive through `SetManualInput` only. Never set transforms or velocities.
+- What v3 taught us (measured 11-23 and 11-24):
+  - It rolls a long way: 12.3 units from a 0.5 s full-stick push. A 0.6 command: 7.5 units.
+    - Top speed 17.4 units/s. It coasts at 0.16 g (15.7 units/s²).
+  - It slides in turns: omni wheels hold only 4.9 units/s² sideways.
+    - Launched at 30° to its route it ran 1.8 units wide. Turning to face the route first: 0.3.
+  - **v3 turns less than it is told to.** A gentle turn command gives about HALF the yaw the drivetrain arithmetic says (asked 72°/s, got 36). A hard one gives nearly all of it (asked 200, got 190).
+    - Its six wheels have to scrub to yaw at all.
+    - So the follower measures the yaw rate and tops the command up.
+  - **A turn on the spot is not on the spot.** The robot swings about a point BEHIND its wheels: 0.66 units behind turning left, 0.17 turning right.
+    - A quarter turn left carries the middle of the wheels 0.9 units.
+    - So `DriveTo` has no "finish facing this way". Come in along the line you want to end up on.
+    - And the driver plans again after any turn on the spot.
 
 ## Layer 3 — Doing the task (per-task controllers — the biggest chunk of work)
 - A* gets a robot NEAR a task, not lined up with it. Each task needs its own finishing controller.
+  - `AiDriver` stops within 0.4–0.6 units of its point, pointing along the last leg of its route.
+  - To arrive FACING something, send it to a point short of the thing, on the line through it. Do not turn on the spot at the end (see Layer 2).
+  - Useful pieces: `AiDriver.Position` / `Forward` / `FrontReach` / `HalfWidth`, `AiPurePursuit.SpinFor`.
 - Scoring on v3 is a state machine driven by sensors, not timers:
   1. Intake with the lift DOWN.
      - Aim the IntakeMouth (not the robot's front) at the cup's centre of mass.
@@ -157,7 +222,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 ## Build order
 1. **Slice 1 — one AI v3 scores on its own:**
    1. ✅ Input isolation + Reverse Drive fix + spawn a second v3. Test: the player is unaffected.
-   2. Drive to a fixed point with pure pursuit; then add A*.
+   2. ✅ Drive to a fixed point with pure pursuit; then add A*.
    3. Pick up one cup.
    4. Handoff → align → raise → `ScoreDrop`.
    5. Stuck watchdog.
