@@ -14,6 +14,11 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 // drive. This adds the AiRobotSpawner that makes one at Play, opposite the player's own spawn: the
 // player's spot turned half a turn about the middle of the field, facing the other way.
 //
+// The menu item also gives it somewhere to go: an "AI Drive Target" under the spawner, across the
+// field and past the central goal. Press Play and the robot drives there; drag the target about in
+// the Scene view and it follows. (Add, the call the validators use, makes none unless asked — their
+// robot has to stand still.)
+//
 // It marks the scene dirty and does NOT save it. Whether a field scene ships with an AI robot in it
 // is a decision, not a side effect of trying one out — save the scene to keep it, or run Remove
 // Test AI Robot (or just don't save) to leave the scene as it was.
@@ -22,6 +27,7 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 public static class AddTestAiRobot
 {
     public const string SpawnerName = "AI Robot Spawner";
+    public const string DriveTargetName = "AI Drive Target";
 
     // The robot the AI drives. See AiRobotSpawner's prefab tooltip for why it is this one.
     public const string AiPrefabPath = RoboSimPaths.RobotsFolder + "/654V_v3.prefab";
@@ -36,7 +42,7 @@ public static class AddTestAiRobot
     {
         try
         {
-            AiRobotSpawner spawner = Add(SceneManager.GetActiveScene(), out bool added, out List<string> blockers);
+            AiRobotSpawner spawner = Add(SceneManager.GetActiveScene(), out bool added, out List<string> blockers, true);
             Selection.activeGameObject = spawner.gameObject;
 
             // Where the robot will STAND, which for a spot beside a wall is not the Spawn Position
@@ -47,7 +53,8 @@ public static class AddTestAiRobot
                 so.FindProperty("spawnPosition").vector3Value, euler, FindPlayerSpawner(spawner.gameObject.scene));
             string where = $"standing at X {stands.center.x:F2}, Z {stands.center.z:F2}, heading {euler.y:F0} degrees";
             string what = added
-                ? $"Add Test AI Robot: added '{SpawnerName}' {where}. Press Play to see the robot. The scene is " +
+                ? $"Add Test AI Robot: added '{SpawnerName}' {where}. Press Play and it drives to '{DriveTargetName}' " +
+                  "(a child of the spawner): drag that about in the Scene view and the robot follows. The scene is " +
                   "NOT saved — save it to keep the AI robot, or run Remove Test AI Robot to take it out."
                 : $"Add Test AI Robot: this scene already has '{SpawnerName}' {where}; left as it is.";
 
@@ -78,7 +85,10 @@ public static class AddTestAiRobot
     //
     // `blockers` names everything solid a robot spawned there would start inside — empty when the
     // spot is clear. Reported rather than refused, so the spawner can still be added and then moved.
-    public static AiRobotSpawner Add(Scene scene, out bool added, out List<string> blockers)
+    //
+    // `withDriveTarget` also gives the spawner somewhere to send its robot, if it has nowhere yet.
+    // Off by default: a robot the validators put on the field has to stay where it is put.
+    public static AiRobotSpawner Add(Scene scene, out bool added, out List<string> blockers, bool withDriveTarget = false)
     {
         RobotSpawner playerSpawner = FindPlayerSpawner(scene);
         if (playerSpawner == null)
@@ -122,6 +132,21 @@ public static class AddTestAiRobot
 
         // Asked of whatever robot the spawner holds, which on an existing one need not be the default.
         var placed = new SerializedObject(spawner);
+        if (withDriveTarget && placed.FindProperty("driveTarget").objectReferenceValue == null &&
+            TryGetFieldCentre(scene, out Vector3 middle))
+        {
+            // Straight across the field from the robot and half as far past the middle as it starts
+            // short of it. The straight line there passes too close to the central goal to drive, so
+            // the route the robot takes has to bend round it.
+            Vector3 from = placed.FindProperty("spawnPosition").vector3Value;
+            var target = new GameObject(DriveTargetName);
+            target.transform.SetParent(spawner.transform, false);
+            target.transform.position = new Vector3(middle.x + (middle.x - from.x) * 0.5f, from.y, from.z);
+            Undo.RegisterCreatedObjectUndo(target, "Add Test AI Robot");
+            placed.FindProperty("driveTarget").objectReferenceValue = target.transform;
+            placed.ApplyModifiedPropertiesWithoutUndo();
+            EditorSceneManager.MarkSceneDirty(scene);
+        }
         blockers = Blockers(placed.FindProperty("prefab").objectReferenceValue as GameObject,
             placed.FindProperty("spawnPosition").vector3Value,
             placed.FindProperty("spawnEuler").vector3Value, playerSpawner);
