@@ -10,6 +10,17 @@ using UnityEngine;
 // robot: it reads the pose off the articulation, and it hands the answer to
 // RobotMotorController.SetManualInput.
 //
+// TWO WAYS TO MOVE, for the two halves of getting to something:
+//
+//   DriveTo(point)   across the field, round what is in the way, and stop. Near enough for a route
+//                    (within half a unit), which is not near enough to pick anything up.
+//   Reach(...)       the last few units: roll slowly forward, turning as it goes, until one chosen
+//                    point of the robot — the mouth of its intake — is over one chosen point of the
+//                    floor. No route and no planning: by then there is nothing left to go round.
+//
+// A task controller (AiPickup) strings them together: DriveTo with a stopShort, so the robot arrives
+// standing back from the thing with room to line up on it, then Reach.
+//
 // SetManualInput IS THE ONLY THING IT DOES TO THE ROBOT. It never writes a transform or a velocity:
 // the robot gets where it is going on its own wheels, through the same drivetrain a player's sticks
 // go through — the slew, the brake, the tyres — so an AI robot is exactly as fast, as heavy and as
@@ -70,9 +81,12 @@ public class AiDriver : MonoBehaviour
 
     public DriveState State { get; private set; } = DriveState.Idle;
 
-    // Where the robot is actually going: the point given to DriveTo, or the nearest place to it a
-    // robot can stand.
+    // Where the robot is actually going: the point given to DriveTo (less any stopShort), or the
+    // nearest place to it a robot can stand. While reaching, the point being reached for.
     public Vector3 Destination { get; private set; }
+
+    // True while the robot is on a Reach rather than a route.
+    public bool Reaching { get; private set; }
 
     // The route being followed, as corners on the floor (x, z). Empty when there is none.
     public IReadOnlyList<Vector2> Route => route;
@@ -103,7 +117,11 @@ public class AiDriver : MonoBehaviour
     private readonly List<Vector2> route = new List<Vector2>();
     private AiPurePursuit.Progress progress;
     private Vector2 wanted;             // the point DriveTo was given
+    private float stopShort;            // ...and how far short of it to stop
     private float nextReplan;
+    private Vector2 reachPoint;         // Reach: the point of the robot, (right, ahead) of the middle of its wheels
+    private Vector2 reachTarget;        // ...the point of the floor to bring it over
+    private float reachSpeed;           // ...and how fast, at most
 
     void Awake()
     {
@@ -117,6 +135,7 @@ public class AiDriver : MonoBehaviour
     {
         if (State == DriveState.Driving && motor != null) motor.SetManualInput(0f, 0f);
         if (State == DriveState.Driving) State = DriveState.Idle;
+        Reaching = false;
         route.Clear();
     }
 
@@ -128,26 +147,73 @@ public class AiDriver : MonoBehaviour
     // It arrives pointing the way its route came in, and there is deliberately no "and finish facing
     // THAT way": a turn on the spot at the end would move the robot off the point it had just reached
     // (see replanAfterPivotWhenOff). Something that needs a facing should come in along it.
-    public bool DriveTo(Vector3 point)
+    //
+    // `stopShort` is how to arrive STANDING BACK from the point: the route is planned all the way to
+    // it and then cut off that many units before it. That is what something about to Reach for a
+    // cup asks for. The robot is facing the point only as well as the route's last leg pointed at
+    // it — measured 20 to 30 degrees off when the route's last corner fell inside the part cut off
+    // — and Reach turns the rest.
+    public bool DriveTo(Vector3 point, float stopShort = 0f)
     {
         wanted = new Vector2(point.x, point.z);
-        if (motor == null || root == null)
-        {
-            Debug.LogWarning("AiDriver: this robot has no RobotMotorController on an ArticulationBody, so it cannot be driven.", this);
-            State = DriveState.NoRoute;
-            return false;
-        }
-        Measure();
-        ReadDrive();
+        this.stopShort = Mathf.Max(stopShort, 0f);
+        Reaching = false;
+        if (!Ready()) return false;
         return Plan();
+    }
+
+    // Roll forward, turning as it goes, until `bodyPoint` of the robot is over `target` — no faster
+    // than `speed` units/s, in a straight line, through whatever is there. The last few units onto a
+    // cup; see AiPurePursuit.Reach. State is Driving until that point of the robot is level with the
+    // target, then Arrived.
+    //
+    // `bodyPoint` is where that point of the robot is from the middle of its wheels: x units to the
+    // right, y units ahead (BodyPoint works it out for anything on the robot). Call this again
+    // whenever either end has moved — every physics step is fine, and is how a cup that gets nudged
+    // on the way in is still followed.
+    public bool Reach(Vector2 bodyPoint, Vector3 target, float speed)
+    {
+        if (!Ready()) return false;
+        route.Clear();
+        Reaching = true;
+        reachPoint = bodyPoint;
+        reachTarget = new Vector2(target.x, target.z);
+        reachSpeed = speed;
+        Destination = new Vector3(target.x, root.transform.TransformPoint(centreLocal).y, target.z);
+        State = DriveState.Driving;
+        return true;
+    }
+
+    // Where a point of the world is from the middle of the robot's wheels, on the floor: x units to
+    // its right, y units ahead. What Reach wants for the point of the robot to bring over something.
+    public Vector2 BodyPoint(Vector3 world)
+    {
+        Vector2 forward = Forward, to = new Vector2(world.x, world.z) - Position;
+        return new Vector2(Vector2.Dot(to, new Vector2(forward.y, -forward.x)), Vector2.Dot(to, forward));
     }
 
     // Stop where it is, braking, and go back to leaving the drivetrain alone.
     public void Stop()
     {
         route.Clear();
+        Reaching = false;
         if (State == DriveState.Driving && motor != null) motor.SetManualInput(0f, 0f);
         State = DriveState.Idle;
+    }
+
+    // Has a drivetrain to command, and knows its numbers.
+    private bool Ready()
+    {
+        if (motor == null || root == null)
+        {
+            Debug.LogWarning("AiDriver: this robot has no RobotMotorController on an ArticulationBody, so it cannot be driven.", this);
+            Reaching = false;
+            State = DriveState.NoRoute;
+            return false;
+        }
+        Measure();
+        ReadDrive();
+        return true;
     }
 
     // The middle of the robot's wheels on the floor: the point that is "where the robot is" to every
@@ -202,6 +268,7 @@ public class AiDriver : MonoBehaviour
             return false;
         }
 
+        AiPurePursuit.StopShort(route, wanted, stopShort);
         Vector2 end = route[route.Count - 1];
         Destination = new Vector3(end.x, root.transform.TransformPoint(centreLocal).y, end.y);
         State = DriveState.Driving;
@@ -321,19 +388,24 @@ public class AiDriver : MonoBehaviour
             yawRate = root.angularVelocity.y,
         };
 
-        bool wasPivoting = progress.pivoting;
-        AiPurePursuit.Command command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
-
-        // Off the route, with a route that no longer starts where the robot is. Two ways there:
-        // shoved or slid a long way wide of it, when the way back may not be a straight line any
-        // more; and having just turned on the spot, which leaves it pointing down a line it is no
-        // longer standing on.
-        bool farOff = command.offRoute > replanWhenOff && Time.time >= nextReplan;
-        bool turnedOff = wasPivoting && !progress.pivoting && command.offRoute > replanAfterPivotWhenOff;
-        if (!command.arrived && (farOff || turnedOff))
+        AiPurePursuit.Command command;
+        if (Reaching) command = AiPurePursuit.Reach(pose, reachPoint, reachTarget, reachSpeed, follow, drive);
+        else
         {
-            if (!Plan()) return;
+            bool wasPivoting = progress.pivoting;
             command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
+
+            // Off the route, with a route that no longer starts where the robot is. Two ways there:
+            // shoved or slid a long way wide of it, when the way back may not be a straight line any
+            // more; and having just turned on the spot, which leaves it pointing down a line it is no
+            // longer standing on.
+            bool farOff = command.offRoute > replanWhenOff && Time.time >= nextReplan;
+            bool turnedOff = wasPivoting && !progress.pivoting && command.offRoute > replanAfterPivotWhenOff;
+            if (!command.arrived && (farOff || turnedOff))
+            {
+                if (!Plan()) return;
+                command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
+            }
         }
 
         if (command.arrived && new Vector2(velocity.x, velocity.z).magnitude < stoppedBelow)
@@ -368,6 +440,14 @@ public class AiDriver : MonoBehaviour
                 }
         }
 
+        if (Reaching && State == DriveState.Driving)
+        {
+            Vector3 from = root.transform.TransformPoint(centreLocal);
+            Vector2 f = Forward, r = new Vector2(f.y, -f.x), point = Position + r * reachPoint.x + f * reachPoint.y;
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawLine(new Vector3(point.x, from.y, point.y), Destination);
+            Gizmos.DrawSphere(new Vector3(point.x, from.y, point.y), 0.12f);
+        }
         if (route.Count == 0) return;
         Gizmos.color = Color.cyan;
         for (int i = 1; i < route.Count; i++)

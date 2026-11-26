@@ -43,6 +43,11 @@ using UnityEngine;
 //      the way it came in. So on the last stretch the aim runs on down the line of the last leg,
 //      and the robot arrives ON that line, pointing along it.
 //
+// AND THE LAST FEW UNITS ARE A DIFFERENT JOB (Reach, at the bottom). A route ends NEAR a cup; picking
+// it up means putting one particular point of the robot — the mouth of its intake — over one
+// particular point of the floor. So there is no route in that: the robot rolls slowly forward,
+// turning towards the thing as it goes, until that point of it is level with the thing.
+//
 // Everything here is arithmetic on plain numbers: no scene, no physics, no robot. AiDriver is what
 // reads a real robot's pose into it and hands the answer to SetManualInput, and a validator can run
 // it against a made-up robot at a thousand steps a second.
@@ -108,6 +113,15 @@ public static class AiPurePursuit
         [Range(0f, 0.5f)] public float crawlThrottle = 0.06f;
         [Tooltip("If the robot rolls past the end by no more than this, it backs up to it instead of turning round. Units.")]
         public float backUpWithin = 2f;
+
+        [Header("Reaching (the last few units onto a piece or a goal)")]
+        [Tooltip("How fast the robot turns towards what it is reaching for, in degrees/s per degree " +
+                 "it is off. Higher lines up sooner and wobbles more.")]
+        public float reachGain = 8f;
+        [Tooltip("Reaching for something this many degrees off its heading or more, the robot stops " +
+                 "rolling forward and only turns; closer to straight ahead than that, it rolls " +
+                 "forward faster the straighter ahead the thing is.")]
+        public float reachTurnOnly = 30f;
     }
 
     // What the follower needs to know about the drivetrain, all of it read off RobotMotorController.
@@ -202,6 +216,35 @@ public static class AiPurePursuit
         return Vector2.zero;
     }
 
+    // Cuts the end off a route so that it stops `distance` short of `target`: at the last place
+    // the route is still that far from it. A route that ends at a cup, cut like this, ends with the
+    // robot standing back from the cup. It is FACING the cup only if the leg that is left points at
+    // it, which a route that turned its last corner inside `distance` of the cup does not.
+    //
+    // `target` need not be the route's end (the planner ends a route at the nearest floor a robot
+    // can stand on, which for a cup against a wall is not the cup). A route that never gets
+    // `distance` away from the target at all is cut down to its first point: the robot is already
+    // closer than that, and stays where it is.
+    public static void StopShort(List<Vector2> path, Vector2 target, float distance)
+    {
+        if (path == null || path.Count == 0 || distance <= 0f) return;
+        for (int i = path.Count - 1; i >= 1; i--)
+        {
+            Vector2 a = path[i - 1], b = path[i];
+            if ((b - target).magnitude >= distance) return;         // the route ends far enough away as it is
+            if ((a - target).magnitude < distance) { path.RemoveAt(i); continue; } // this whole leg is too close
+
+            // a is far enough and b is not: the leg crosses the circle of that radius round the
+            // target once on the way in. |a + t (b - a) - target| = distance, for the t in 0..1.
+            Vector2 leg = b - a, from = a - target;
+            float qa = leg.sqrMagnitude, qb = 2f * Vector2.Dot(from, leg), qc = from.sqrMagnitude - distance * distance;
+            float root = Mathf.Sqrt(Mathf.Max(qb * qb - 4f * qa * qc, 0f));
+            float t = qa > 1e-12f ? Mathf.Clamp01((-qb - root) / (2f * qa)) : 0f;
+            path[i] = a + leg * t;
+            return;
+        }
+    }
+
     // --- The drivetrain, read backwards ---------------------------------------------------------
 
     // The turn command that drives a circle of `curvature` (1/units, positive to the right) at this
@@ -223,6 +266,14 @@ public static class AiPurePursuit
     // The turn command that spins the robot on the spot at `yawRate` rad/s.
     public static float TurnForSpin(float yawRate, in Drive drive) =>
         drive.topSpeed > 0f && drive.pivotRate > 0f ? yawRate * drive.halfTrack / (drive.topSpeed * drive.pivotRate) : 0f;
+
+    // The turn command that yaws the robot at `yawRate` rad/s while it is being driven at `throttle`.
+    // The same arithmetic as the spin, at the turn rate the drivetrain uses at that throttle.
+    public static float TurnForYaw(float yawRate, float throttle, in Drive drive)
+    {
+        float rate = RobotMotorController.TurnRateFor(throttle, drive.pivotRate, drive.movingRate);
+        return drive.topSpeed > 0f && rate > 0f ? yawRate * drive.halfTrack / (drive.topSpeed * rate) : 0f;
+    }
 
     // The turn command for turning on the spot towards something `off` radians to the right: a yaw
     // rate in proportion to the angle, up to the most it may spin, topped up by how far short of
@@ -354,6 +405,82 @@ public static class AiPurePursuit
         }
         command.turn = Mathf.Clamp(turn, -1f, 1f);
         command.throttle = backing ? -throttle : throttle;
+        return command;
+    }
+
+    // --- The last few units ---------------------------------------------------------------------
+
+    // One step of bringing a point of the robot over a point of the floor: the command that rolls it
+    // forward, no faster than `speed` units/s, turning towards `target` as it goes, until `bodyPoint`
+    // is level with it.
+    //
+    // `bodyPoint` is where that point of the robot is from the middle of its wheels: x units to its
+    // right, y units ahead. It has to be AHEAD — the robot reaches forwards.
+    //
+    // The robot steers its own centre line at where that line has to pass for the body point to pass
+    // over the target: the target, moved back across by the point's own offset to the side. It turns
+    // towards that at a rate in proportion to how far off it is (Settings.reachGain), topped up for
+    // the yaw this robot fails to deliver, exactly as a route is followed; and the further off it
+    // is, the slower it rolls, down to turning where it stands (Settings.reachTurnOnly). So a robot
+    // that arrives a little to one side of the line, or pointing a little off it, is lined up well
+    // before it gets there, and one that is pointing somewhere else entirely turns round first.
+    //
+    // `speed` holds for the faster SIDE of the robot, so it holds however hard it is turning.
+    //
+    // It brakes for the target like the end of a route, and `arrived` is the body point level with
+    // the target or beyond it. What the caller is really waiting for is usually something else — the
+    // intake reporting that it has the cup — and `arrived` without that is a miss.
+    //
+    // In the command: `aim` is the point being steered at, `offRoute` how far to one side of the
+    // target the body point would pass on the robot's present heading, and `speedLimit` the speed
+    // allowed this step.
+    public static Command Reach(in Pose pose, Vector2 bodyPoint, Vector2 target, float speed, Settings s, in Drive drive)
+    {
+        var command = new Command();
+        if (drive.topSpeed <= 0f)
+        {
+            command.arrived = true;
+            return command;
+        }
+
+        Vector2 right = new Vector2(pose.forward.y, -pose.forward.x);
+        command.aim = target - right * bodyPoint.x;
+        Vector2 toAim = command.aim - pose.position;
+        float ahead = Vector2.Dot(toAim, pose.forward), side = Vector2.Dot(toAim, right);
+        command.offRoute = Mathf.Abs(side);
+
+        // How far off: the angle from the robot's heading to the aim, positive to the right. Measured
+        // from the middle of the wheels, which the body point's distance ahead keeps well back from
+        // the aim, so the angle does not swing wildly as the robot closes in.
+        float off = Mathf.Atan2(side, ahead);
+        float straight = s.reachTurnOnly > 0f ? Mathf.Clamp01(1f - Mathf.Abs(off) * Mathf.Rad2Deg / s.reachTurnOnly) : 1f;
+
+        // Level with the target, or beyond it — but only once the robot is FACING it. Something
+        // behind the robot is also "not ahead of the body point", and that is not having got there:
+        // that is not having turned round yet.
+        float left = ahead - bodyPoint.y; // how far the body point still has to go to be level with the target
+        if (left <= 0f && straight > 0f)
+        {
+            command.arrived = true;
+            return command;
+        }
+
+        float limit = Mathf.Min(Mathf.Max(speed, 0f), Mathf.Sqrt(2f * s.approachDecel * Mathf.Max(left, 0f)));
+        command.speedLimit = limit * straight;
+        float throttle = Mathf.Clamp(Mathf.Max(limit / drive.topSpeed, s.crawlThrottle), 0f, s.maxThrottle) * straight;
+
+        float most = s.pivotMaxRate * Mathf.Deg2Rad;
+        float wanted = Mathf.Clamp(s.reachGain * off, -most, most);
+        float turn = TurnForYaw(wanted + s.steerFeedback * (wanted - pose.yawRate), throttle, drive);
+        command.turn = Mathf.Clamp(turn, -1f, 1f);
+
+        // The speed allowed is the speed of the FASTER side of the robot, not of its middle. A turn
+        // command adds to one side what it takes off the other, and on this robot a gentle one
+        // leaves the slower side rolling along with the floor rather than holding the robot back
+        // (the same thing that makes it yaw less than it is told): it then travels at the faster
+        // side's speed. Measured: told to close at 3 units/s while still turning, it met the cup at
+        // 3.8. So the throttle gives up what the turn will add, at the most the turn can add.
+        command.throttle = Mathf.Max(throttle - Mathf.Abs(command.turn) * drive.pivotRate, 0f);
         return command;
     }
 }
