@@ -14,6 +14,10 @@ using UnityEngine;
 // TO WATCH IT DRIVE: give it a Drive Target (Add Test AI Robot makes one, "AI Drive Target"). The
 // robot drives to it when the game starts and again every time it is moved, so dragging the target
 // about in the Scene view while playing sends the robot after it.
+//
+// TO WATCH IT PICK SOMETHING UP: give it a piece to Pick Up (Add Test AI Robot picks a cup). The
+// robot fetches that first, and only then goes to its Drive Target — carrying it. Drop a different
+// piece into the field while playing and it goes for that one.
 public class AiRobotSpawner : MonoBehaviour
 {
     [Tooltip("The robot the AI drives. 654V_v3 for now: the AI's task controllers are written " +
@@ -33,6 +37,11 @@ public class AiRobotSpawner : MonoBehaviour
              "moved: drag it about in the Scene view while playing. None = the robot waits where it spawned.")]
     [SerializeField] private Transform driveTarget;
 
+    [Tooltip("A cup or pin the AI robot fetches before it goes anywhere else: it drives to it and " +
+             "picks it up, then carries on to its Drive Target with it. Give it a different piece " +
+             "while playing and it goes for that. None = it fetches nothing.")]
+    [SerializeField] private Rigidbody pickUp;
+
     // The AI robot this spawner made, or null if it made none.
     public GameObject SpawnedRobot { get; private set; }
 
@@ -40,6 +49,8 @@ public class AiRobotSpawner : MonoBehaviour
     private const float MovedBy = 0.25f;      // units the target has to move to count as moved
 
     private AiDriver driver;
+    private AiPickup picker;
+    private Rigidbody askedFor;
     private float spawnedAt;
     private bool sent;
     private Vector3 sentTo;
@@ -61,12 +72,25 @@ public class AiRobotSpawner : MonoBehaviour
         SpawnedRobot = AiRobot.Spawn(prefab, spawnPosition, RobotSpawner.SpawnRotation(spawnEuler, prefab));
         RobotSpawner.Watching(SpawnedRobot, spawnPosition, fieldRules, transform);
         driver = SpawnedRobot.GetComponent<AiDriver>();
+        picker = SpawnedRobot.GetComponent<AiPickup>();
         spawnedAt = Time.time;
     }
 
     void Update()
     {
-        if (driveTarget == null || driver == null || Time.time - spawnedAt < SettleSeconds) return;
+        if (driver == null || Time.time - spawnedAt < SettleSeconds) return;
+
+        // The piece first, each time it is given one — and nowhere else until that is over, one way
+        // or the other. Then to the Drive Target afresh, from wherever fetching the piece left it.
+        if (picker != null && pickUp != null && pickUp != askedFor)
+        {
+            askedFor = pickUp;
+            picker.PickUp(pickUp);
+            sent = false;
+        }
+        if (picker != null && (picker.State == AiPickup.PickupState.Approaching || picker.State == AiPickup.PickupState.Closing)) return;
+
+        if (driveTarget == null) return;
         Vector3 to = driveTarget.position;
         if (sent && (to - sentTo).magnitude < MovedBy) return;
         sent = true;

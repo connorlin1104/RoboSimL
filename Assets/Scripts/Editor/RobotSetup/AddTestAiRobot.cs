@@ -14,10 +14,12 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 // drive. This adds the AiRobotSpawner that makes one at Play, opposite the player's own spawn: the
 // player's spot turned half a turn about the middle of the field, facing the other way.
 //
-// The menu item also gives it somewhere to go: an "AI Drive Target" under the spawner, across the
-// field and past the central goal. Press Play and the robot drives there; drag the target about in
-// the Scene view and it follows. (Add, the call the validators use, makes none unless asked — their
-// robot has to stand still.)
+// The menu item also gives it something to do: a cup to pick up (the one standing on the floor
+// nearest the middle of the field), and somewhere to take it — an "AI Drive Target" under the
+// spawner, across the field and past the central goal. Press Play and the robot fetches the cup and
+// carries it there; drag the target about in the Scene view and it follows. (AddFresh, the call
+// the validators use, gives it neither — their robot has to stand still — and takes out first any
+// test robot the scene was SAVED with, so a scene saved after watching one does not turn them red.)
 //
 // It marks the scene dirty and does NOT save it. Whether a field scene ships with an AI robot in it
 // is a decision, not a side effect of trying one out — save the scene to keep it, or run Remove
@@ -42,7 +44,7 @@ public static class AddTestAiRobot
     {
         try
         {
-            AiRobotSpawner spawner = Add(SceneManager.GetActiveScene(), out bool added, out List<string> blockers, true);
+            AiRobotSpawner spawner = Add(SceneManager.GetActiveScene(), out bool added, out List<string> blockers, true, true);
             Selection.activeGameObject = spawner.gameObject;
 
             // Where the robot will STAND, which for a spot beside a wall is not the Spawn Position
@@ -52,8 +54,10 @@ public static class AddTestAiRobot
             Bounds stands = PlacedFootprint(so.FindProperty("prefab").objectReferenceValue as GameObject,
                 so.FindProperty("spawnPosition").vector3Value, euler, FindPlayerSpawner(spawner.gameObject.scene));
             string where = $"standing at X {stands.center.x:F2}, Z {stands.center.z:F2}, heading {euler.y:F0} degrees";
+            var fetches = so.FindProperty("pickUp").objectReferenceValue as Rigidbody;
+            string first = fetches != null ? $"picks up '{fetches.name}', then carries it to" : "drives to";
             string what = added
-                ? $"Add Test AI Robot: added '{SpawnerName}' {where}. Press Play and it drives to '{DriveTargetName}' " +
+                ? $"Add Test AI Robot: added '{SpawnerName}' {where}. Press Play and it {first} '{DriveTargetName}' " +
                   "(a child of the spawner): drag that about in the Scene view and the robot follows. The scene is " +
                   "NOT saved — save it to keep the AI robot, or run Remove Test AI Robot to take it out."
                 : $"Add Test AI Robot: this scene already has '{SpawnerName}' {where}; left as it is.";
@@ -86,9 +90,11 @@ public static class AddTestAiRobot
     // `blockers` names everything solid a robot spawned there would start inside — empty when the
     // spot is clear. Reported rather than refused, so the spawner can still be added and then moved.
     //
-    // `withDriveTarget` also gives the spawner somewhere to send its robot, if it has nowhere yet.
-    // Off by default: a robot the validators put on the field has to stay where it is put.
-    public static AiRobotSpawner Add(Scene scene, out bool added, out List<string> blockers, bool withDriveTarget = false)
+    // `withDriveTarget` also gives the spawner somewhere to send its robot, if it has nowhere yet,
+    // and `withPickUp` a cup for it to fetch first, if it has nothing to fetch yet. Both off by
+    // default: a robot the validators put on the field has to stay where it is put.
+    public static AiRobotSpawner Add(Scene scene, out bool added, out List<string> blockers,
+        bool withDriveTarget = false, bool withPickUp = false)
     {
         RobotSpawner playerSpawner = FindPlayerSpawner(scene);
         if (playerSpawner == null)
@@ -147,11 +153,61 @@ public static class AddTestAiRobot
             placed.ApplyModifiedPropertiesWithoutUndo();
             EditorSceneManager.MarkSceneDirty(scene);
         }
+        if (withPickUp && placed.FindProperty("pickUp").objectReferenceValue == null &&
+            TryGetFieldCentre(scene, out Vector3 fieldMiddle))
+        {
+            Rigidbody cup = CupToFetch(scene, fieldMiddle);
+            if (cup != null)
+            {
+                placed.FindProperty("pickUp").objectReferenceValue = cup;
+                placed.ApplyModifiedPropertiesWithoutUndo();
+                EditorSceneManager.MarkSceneDirty(scene);
+            }
+        }
         blockers = Blockers(placed.FindProperty("prefab").objectReferenceValue as GameObject,
             placed.FindProperty("spawnPosition").vector3Value,
             placed.FindProperty("spawnEuler").vector3Value, playerSpawner);
         return spawner;
     }
+
+    // A test AI robot for a validator: the tool's own default, standing still, with nowhere to go and
+    // nothing to fetch. Whatever AI robot the scene already holds is taken out first — one saved into
+    // it after watching the robot by hand would otherwise be the one found, errands and all, and
+    // every validator whose robot has to stay where it is put would be checking a robot that leaves.
+    // Not saved, like everything else here.
+    public static AiRobotSpawner AddFresh(Scene scene, out List<string> blockers)
+    {
+        Remove(scene);
+        return Add(scene, out _, out blockers);
+    }
+
+    // The cup for the test robot to fetch: of the loose cups standing on the floor, the one nearest
+    // the middle of the field — the likeliest to have clear floor all round it. Not one perched on
+    // a goal or on another piece, which no intake at the floor can reach. Null if there is none.
+    public static Rigidbody CupToFetch(Scene scene, Vector3 middle)
+    {
+        Physics.SyncTransforms();
+        var cups = new List<(Rigidbody body, Bounds bounds)>();
+        foreach (Rigidbody body in scene.GetRootGameObjects().SelectMany(go => go.GetComponentsInChildren<Rigidbody>()))
+        {
+            if (body.isKinematic || !body.name.StartsWith("Cup", StringComparison.Ordinal)) continue;
+            Collider[] solid = body.GetComponentsInChildren<Collider>().Where(c => !c.isTrigger).ToArray();
+            if (solid.Length == 0) continue;
+            Bounds bounds = solid[0].bounds;
+            foreach (Collider c in solid) bounds.Encapsulate(c.bounds);
+            cups.Add((body, bounds));
+        }
+        if (cups.Count == 0) return null;
+
+        // The floor is wherever the lowest cup stands. A cup on something else is its own height up.
+        float floor = cups.Min(c => c.bounds.min.y);
+        return cups.Where(c => c.bounds.min.y < floor + OnTheFloor)
+            .OrderBy(c => new Vector2(c.bounds.center.x - middle.x, c.bounds.center.z - middle.z).sqrMagnitude)
+            .First().body;
+    }
+
+    // How far above the lowest cup's foot a cup's own foot may be and still be standing on the floor.
+    private const float OnTheFloor = 0.3f;
 
     // The field's own spawner — the one that puts the player's robot on it.
     public static RobotSpawner FindPlayerSpawner(Scene scene) =>
