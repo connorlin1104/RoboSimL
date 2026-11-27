@@ -869,6 +869,18 @@ public class IntakePull : MonoBehaviour
     // The middle of the mouth — the zone a loose piece has to be touching to be grabbed — in the world.
     public Vector3 MouthCentre => MouthWorldPos();
 
+    // Every piece this intake is carrying, the bottom of its stack first: the order they leave in
+    // when it is run backwards. `into` is emptied first. For code that has to line the stack up
+    // over something before it lets go — a player just looks.
+    public void HeldPieces(List<Rigidbody> into)
+    {
+        into.Clear();
+        heldScratch.Clear();
+        heldScratch.AddRange(held);
+        heldScratch.Sort((a, b) => a.slot.CompareTo(b.slot));
+        foreach (Held h in heldScratch) if (h.rb != null) into.Add(h.rb);
+    }
+
     // The held piece lowest in the stack (smallest slot index = bottom, nearest the mouth) — the one
     // ejected first. Includes null-rb entries so stale ones get cleaned up rather than blocking the queue.
     private Held LowestSlotHeld()

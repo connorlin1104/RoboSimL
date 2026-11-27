@@ -220,6 +220,29 @@ public class GoalStackMagnet : MonoBehaviour
 
     public int SeatedCount => stack.Count;
 
+    // Where `piece` would be held if it were scored on this goal now: the centre of the next free
+    // place on the stack. False if the goal has no place for it — it is full, or `piece` is not a
+    // kind of piece it stacks. What something scoring from code aims at and judges its height by.
+    public bool TryGetSeat(Rigidbody piece, out Vector3 seat)
+    {
+        seat = default;
+        if (piece == null || stackAnchor == null || stack.Count >= maxStack) return false;
+        PieceProfile profile = MatchProfile(piece.name);
+        if (profile == null) return false;
+        float baseHeight = 0f;
+        foreach (Seated s in stack) baseHeight += s.profile.stackAdvance;
+        seat = stackAnchor.position + stackAnchor.up * (baseHeight + profile.restHeight + stackClearance);
+        return true;
+    }
+
+    // Is `piece` on this goal's stack, IN its place? Not merely caught and still on its way down:
+    // a piece the goal has caught can still be let go of if it never gets there.
+    public bool IsSeated(Rigidbody piece)
+    {
+        foreach (Seated s in stack) if (s.rb == piece) return s.arrived;
+        return false;
+    }
+
     // Human-readable stack contents ("Cup7@0.43, Pin3@1.29"), for diagnostics and the smoke test.
     public string DescribeStack()
     {
