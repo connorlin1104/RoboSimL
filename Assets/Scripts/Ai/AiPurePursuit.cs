@@ -46,7 +46,9 @@ using UnityEngine;
 // AND THE LAST FEW UNITS ARE A DIFFERENT JOB (Reach, at the bottom). A route ends NEAR a cup; picking
 // it up means putting one particular point of the robot — the mouth of its intake — over one
 // particular point of the floor. So there is no route in that: the robot rolls slowly forward,
-// turning towards the thing as it goes, until that point of it is level with the thing.
+// turning towards the thing as it goes, until that point of it is level with the thing. Or slowly
+// BACKWARDS, when the point is behind its wheels: this robot scores from its tail, and the stack
+// it is carrying has to be backed over the goal.
 //
 // Everything here is arithmetic on plain numbers: no scene, no physics, no robot. AiDriver is what
 // reads a real robot's pose into it and hands the answer to SetManualInput, and a validator can run
@@ -114,7 +116,7 @@ public static class AiPurePursuit
         [Tooltip("If the robot rolls past the end by no more than this, it backs up to it instead of turning round. Units.")]
         public float backUpWithin = 2f;
 
-        [Header("Reaching (the last few units onto a piece or a goal)")]
+        [Header("Reaching (the last few units onto a piece or over a goal)")]
         [Tooltip("How fast the robot turns towards what it is reaching for, in degrees/s per degree " +
                  "it is off. Higher lines up sooner and wobbles more.")]
         public float reachGain = 8f;
@@ -415,7 +417,10 @@ public static class AiPurePursuit
     // is level with it.
     //
     // `bodyPoint` is where that point of the robot is from the middle of its wheels: x units to its
-    // right, y units ahead. It has to be AHEAD — the robot reaches forwards.
+    // right, y units ahead. A point AHEAD of the wheels is driven onto the target forwards. A point
+    // BEHIND them (y below zero) is backed onto it: everything below is worked out for the robot
+    // facing the other way, and the throttle that comes out of it is turned round. The turn is not —
+    // a turn to the right is the same turn whichever end of the robot is leading.
     //
     // The robot steers its own centre line at where that line has to pass for the body point to pass
     // over the target: the target, moved back across by the point's own offset to the side. It turns
@@ -436,6 +441,14 @@ public static class AiPurePursuit
     // allowed this step.
     public static Command Reach(in Pose pose, Vector2 bodyPoint, Vector2 target, float speed, Settings s, in Drive drive)
     {
+        if (bodyPoint.y < 0f)
+        {
+            var facingBack = new Pose { position = pose.position, forward = -pose.forward, speed = -pose.speed, yawRate = pose.yawRate };
+            Command backwards = Reach(facingBack, -bodyPoint, target, speed, s, drive);
+            backwards.throttle = -backwards.throttle;
+            return backwards;
+        }
+
         var command = new Command();
         if (drive.topSpeed <= 0f)
         {

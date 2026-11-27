@@ -17,9 +17,11 @@ using UnityEngine;
 //   Reach(...)       the last few units: roll slowly forward, turning as it goes, until one chosen
 //                    point of the robot — the mouth of its intake — is over one chosen point of the
 //                    floor. No route and no planning: by then there is nothing left to go round.
+//                    A point BEHIND the wheels is backed over the floor instead: the stack this
+//                    robot scores hangs off its tail.
 //
-// A task controller (AiPickup) strings them together: DriveTo with a stopShort, so the robot arrives
-// standing back from the thing with room to line up on it, then Reach.
+// A task controller (AiPickup, AiScore) strings them together: DriveTo with a stopShort, so the
+// robot arrives standing back from the thing with room to line up on it, then Reach.
 //
 // SetManualInput IS THE ONLY THING IT DOES TO THE ROBOT. It never writes a transform or a velocity:
 // the robot gets where it is going on its own wheels, through the same drivetrain a player's sticks
@@ -168,7 +170,8 @@ public class AiDriver : MonoBehaviour
     // target, then Arrived.
     //
     // `bodyPoint` is where that point of the robot is from the middle of its wheels: x units to the
-    // right, y units ahead (BodyPoint works it out for anything on the robot). Call this again
+    // right, y units ahead (BodyPoint works it out for anything on the robot). A point behind the
+    // wheels — y below zero — is BACKED over the target, tail first. Call this again
     // whenever either end has moved — every physics step is fine, and is how a cup that gets nudged
     // on the way in is still followed.
     public bool Reach(Vector2 bodyPoint, Vector3 target, float speed)
