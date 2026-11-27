@@ -72,6 +72,83 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - `HeadlessPlaySession` is now the shared harness under both Play-session validators.
   - Mutation-tested 11-24: 29 edit-mode mutants and 9 Play-session mutants killed.
     - One survivor, harmless: "MakeAi adds a second driver" — Unity itself refuses a second `AiDriver`.
+- ✅ **Slice 1c — it picks a cup up off the floor** (2026-11-25, branch `ai-slice1`).
+  - `AiPickup` (`Assets/Scripts/Ai/AiPickup.cs`): `PickUp(piece)`, `Cancel()`, `State`, `Why`.
+    - Every AI robot has one. `AiRobot.MakeAi` adds it.
+    - States: Idle / Approaching / Closing / Holding / Failed.
+    - Two moves, both `AiDriver`'s:
+      - APPROACH: `DriveTo(piece, stopShort)`. It stops with the intake's mouth 3 units short of the piece.
+      - CLOSE: intake on, then `Reach`. It rolls in at up to 3 units/s, steering the MOUTH at the piece.
+        - Re-aimed every physics step at where the piece is now.
+    - It is done when the intake says so (`IntakePull.IsCarrying`). Never on a timer.
+    - It works the intake through its motor only (`MotorActuator.SetInput`), the button a player holds.
+      - The capture is `IntakePull`'s, exactly as for a player.
+      - The intake runs only while closing. Off on the way there, off again after.
+    - Which intake: the one whose mouth is lowest (`AiPickup.FloorIntake`). On v3 that is GroundIntake.
+    - A failure says why: NoIntake, NotAPiece, Full, NoRoute, Missed, Taken, Gone.
+      - Missed = the mouth got level with the piece with nothing in it, or 6 s of closing ran out.
+      - Taken = another intake has it (the player got there first).
+    - If the piece is knocked more than 1 unit while the robot is on its way, it plans again.
+    - `State` is how the last `PickUp` ENDED. For "does it have it now", ask the intake.
+  - `AiDriver` gained the two moves. It is still the only file that calls `SetManualInput`.
+    - `DriveTo(point, stopShort)`: the route is planned to the point, then cut off that far short of it.
+    - `Reach(bodyPoint, target, speed)`: the last few units. No route, no planning.
+      - Brings one point of the robot over one point of the floor.
+      - `AiDriver.BodyPoint(world)` says where a point is from the middle of the wheels: (right, ahead).
+      - Turns toward the target at 8 degrees/s per degree it is off.
+      - The further off, the slower it rolls. 30 degrees or more off: it turns where it stands.
+      - A target behind it: it turns round first.
+      - The speed asked for is the speed of its FASTER side (see "what v3 taught us").
+  - Measured on v3, LiteScene, 2026-11-25:
+    - The floor intake's mouth is 1.86 units wide.
+      - Its middle is 0.10 right of the middle of the wheels and 1.32 ahead.
+      - The robot's front edge is 2.58 ahead. So the mouth is INSIDE the footprint.
+      - A standing cup is not driven into the mouth. The robot's front tips it and it falls in: about 0.1 s and 0.3 units of pushing.
+    - From the spawn, round the central goal, to Cup1 (a pin stands on it): held in 3.1 s.
+      - The pin falls off and is left on the floor.
+      - It reached its stand-off pointing 21 degrees off the cup. The reach lined it up: the cup met the mouth 0.09 units from its middle.
+      - Rolling at 2.5 units/s at first touch. Cup pushed 0.33 units before the intake had it.
+    - Carried 14.6 units across the field: still aboard, still in its slot.
+    - A cup stood 3.6 units BEHIND it: it turned 166 degrees and held it in 1.3 s.
+    - A cup lying on its side: held.
+    - A cup moved 7.2 units while the robot was on its way: it went to the new spot.
+    - 11 trial pickups (4 approach directions, 3 cup spots, behind, beside, toppled, a pin lying down): 11 of 11.
+    - Without the stand-off, it hits the cup at 6.2 units/s and pushes it 18.6 units.
+  - To watch it: Tools > RoboSim > AI > Add Test AI Robot now also gives the spawner a cup to Pick Up.
+    - The cup: the loose one standing on the floor nearest the middle of the field (Cup1 on the lite field).
+    - Press Play: the robot fetches it, then carries it to the "AI Drive Target".
+    - Drop a different piece into Pick Up on the spawner while playing: it goes for that one.
+    - Select the AI robot: a yellow ring on the piece while it goes for it, green when held, red when failed.
+- ✅ **Checks for 1c.**
+  - `AiNavigationValidation` grew to 349 checks (was 226).
+    - The cut that stops a route short of a cup.
+    - The reach's arithmetic, and a made-up robot's mouth ending over a cup from five starts.
+    - What `AiPickup` refuses, and why. Which intake it picks.
+    - The cup the menu gives the test robot, and the route up to it, on both fields.
+  - `AiPickupSessionValidation` (a REAL Play session, headless, 36 claims, about 170 s).
+    - Every run under "Measured" above, plus: nudged as it closes, called off, beaten to it, the piece gone.
+    - "Holding" is never taken from `AiPickup`'s word. It is read from the intakes' own registry.
+    - CONTROL: with the intake deaf to its motor, the same pickup ends Failed/Missed, having pushed the cup 6.8 units.
+  - Mutation-tested 11-25 and 11-26: 29 edit-mode mutants and 17 Play-session mutants killed. None survive.
+    - Three survived first time and were closed with new checks:
+      - The cut measured to the route's END instead of to the cup.
+      - The driver ignoring WHICH point of the robot to bring over the cup.
+        - A pickup cannot tell on v3: its mouth is a tenth of a unit off its centre line, and the intake has the cup before the reach is over.
+        - It took a reach asked for directly, with a point 0.8 units off to one side.
+      - `Cancel` not stopping the driver.
+        - The robot carried on to its stand-off and stopped there. "Called off" only asked that it had stopped.
+        - The claim is now "it stops WHERE IT IS":
+          - the driver says Idle (one left to finish says Arrived);
+          - it rolled less than half of what it still had to go.
+        - Measured: 0.48 units rolled with 10.3 to go. With `Cancel` broken: 10.41.
+  - Re-run green 11-26, after `MakeAi`, `AiDriver` and the test spawner changed:
+    - `AiInputIsolationValidation` (65 checks), `AiPlaySessionValidation` (22 claims), `AiDriveSessionValidation` (21 claims).
+  - A field scene SAVED with the test robot in it does not turn the validators red (11-26).
+    - The trap: `Add` finds the saved spawner, cup and Drive Target and all. A validator's robot has to stand still.
+    - Validators ask for `AddTestAiRobot.AddFresh`: it takes out whatever AI robot the scene holds, then adds the default one.
+      - In memory only. A validator never saves a field scene.
+    - `AiInputIsolationValidation` still uses `Add`, on purpose: it checks the robot that is there.
+    - Saving it is still a decision: a field saved with the spawner SHIPS with an AI robot on it.
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - 🔨 **Score counter.** There is no scoring anywhere. Today "scored" only means
@@ -100,9 +177,10 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - Skips deadzone/expo/sensitivity AND Reverse Drive, but keeps the slew + brake. Centred = brake.
 - Forward direction: `RobotMotorController.DriveForwardWorld` (:266). Root +Z is NOT forward on v3.
 - Mechanisms: `RobotMechanisms.Find(id)`.
-  - v3's ids: GroundIntake, ScoringIntake, CascadeLift, Cascade, ArmRotate.
+  - v3 has four. `Find` takes the id, not the display name (checked in the prefab 11-25):
+    - `intakemech` = GroundIntake, `scoringmech` = ScoringIntake, `cascademotor` = CascadeLift, `outtake-1` = ArmRotate.
   - `MotorActuator.SetInput(-1..1)`, `PneumaticActuator.Extend/Retract/Toggle`.
-  - `IntakePull.ScoreDrop()` / `IsCarrying` / `TryCapture`, `CascadeLift.Progress` (0..1).
+  - `IntakePull.ScoreDrop()` / `IsCarrying` / `HeldCount` / `MouthCentre` / `TryCapture`, `CascadeLift.Progress` (0..1).
 - Goals: `GoalStackMagnet` — `SeatedCount`, `captureRadius = 0.6u`.
 - Robot-vs-robot collision works: self-collision is muted per robot root (`IgnoreRobotSelfCollision`).
 - There are almost no singletons.
@@ -151,7 +229,9 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Planned: other robots as moving cost zones.
   - 🔨 The route is not re-planned as pieces get knocked about.
     - It plans on `DriveTo`, when it is 2.5 units off its route, and after a turn on the spot.
-  - 🔨 The TARGET cup is not excluded from the piece cost (needed for slice 1c).
+  - The TARGET cup is still priced like any other piece. It turned out not to matter (slice 1c):
+    - A route to a priced cup still ends ON the cup. Checked on both fields.
+    - And the robot stops 4.3 units short of it, outside the cup's own 2.2-unit cost ring.
   - 🔨 Stuck watchdog: no progress for N seconds → back up, replan.
   - 🔨 Each AI robot builds its own grid (about 5000 PhysX queries, once). Share one when there are three.
 - Tried and taken out (11-24): an exact answer per cell — ask PhysX whether anything is within the robot's radius of the cell's middle.
@@ -168,6 +248,9 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - **v3 turns less than it is told to.** A gentle turn command gives about HALF the yaw the drivetrain arithmetic says (asked 72°/s, got 36). A hard one gives nearly all of it (asked 200, got 190).
     - Its six wheels have to scrub to yaw at all.
     - So the follower measures the yaw rate and tops the command up.
+  - **A gentle turn speeds it up.** Its slower side rolls along with the floor instead of holding the robot back, so it travels at its FASTER side's speed.
+    - Told to close on a cup at 3 units/s while still turning, it met the cup at 3.8.
+    - The same cause as the missing yaw. So `Reach` holds the faster side to the speed asked: 2.5 at first touch.
   - **A turn on the spot is not on the spot.** The robot swings about a point BEHIND its wheels: 0.66 units behind turning left, 0.17 turning right.
     - A quarter turn left carries the middle of the wheels 0.9 units.
     - So `DriveTo` has no "finish facing this way". Come in along the line you want to end up on.
@@ -176,22 +259,51 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 ## Layer 3 — Doing the task (per-task controllers — the biggest chunk of work)
 - A* gets a robot NEAR a task, not lined up with it. Each task needs its own finishing controller.
   - `AiDriver` stops within 0.4–0.6 units of its point, pointing along the last leg of its route.
-  - To arrive FACING something, send it to a point short of the thing, on the line through it. Do not turn on the spot at the end (see Layer 2).
-  - Useful pieces: `AiDriver.Position` / `Forward` / `FrontReach` / `HalfWidth`, `AiPurePursuit.SpinFor`.
+  - To arrive standing back from something: `AiDriver.DriveTo(point, stopShort)`.
+    - It arrives FACING the thing only if its route's last leg was longer than `stopShort`.
+    - Otherwise the cut leaves a stub of that leg, and it arrives 21 to 31 degrees off (measured).
+  - To finish: `AiDriver.Reach(bodyPoint, target, speed)`. It turns the rest of the way as it rolls in.
+  - Useful pieces: `AiDriver.Position` / `Forward` / `BodyPoint` / `FrontReach` / `HalfWidth`, `AiPurePursuit.SpinFor`.
+- ✅ Pick up a piece off the floor: `AiPickup`, slice 1c. See BUILT. What it does NOT do yet:
+  - 🔨 No second try after a miss. It reports Missed and stops.
+  - 🔨 A piece close beside the robot gets knocked by the turn towards it.
+    - Its front corner swings 3.1 units out from the middle of its wheels.
+    - One trial, cup 2.6 units to its right: knocked 2.2 units, then picked up anyway.
+    - Needs: back off first.
+  - 🔨 A piece against a wall or a goal: untested. The reach drives straight at it through whatever is there.
+    - The lite field has three cups 0.42 units from the west wall.
+  - 🔨 It does not choose a piece. Something has to call `PickUp` with one.
+  - 🔨 Whatever else lies in the last 3 units is driven through, and grabbed too if the intake has room (v3's holds 2).
 - Scoring on v3 is a state machine driven by sensors, not timers:
-  1. Intake with the lift DOWN.
+  1. ✅ Intake with the lift DOWN (slice 1c).
      - Aim the IntakeMouth (not the robot's front) at the cup's centre of mass.
      - Intake is blocked while `lift.Progress > liftRaisedThreshold` (`IntakePull.cs:332`).
+       - NOT ON v3: neither of its intakes has a `lift` assigned (checked in the prefab 11-25). That field is a `Dr4bLift`, and v3's lift is a `CascadeLift`.
   2. Handoff GroundIntake → ScoringIntake.
      - 0.35 s cooldown; wait on held counts.
   3. Align the ScoringIntake hold point over the stake axis.
      - Within 0.6u (`captureRadius`), slow, near-zero turn.
-  4. THEN raise the lift.
+  4. THEN raise the lift, and turn the wrist (ArmRotate) so the ScoringIntake points down.
      - A raised lift rolls in turns — never turn hard with it up.
-  5. `ScoreDrop`.
+  5. Outtake / `ScoreDrop`.
      - No-op unless the lift is raised and something is held.
+       - On v3 the "lift is raised" half does not apply, for the same reason: `ScoreDrop` lets go wherever the lift is. Slice 1d has to check the lift itself.
      - Confirm `SeatedCount` went up.
-- To find out: the exact human button sequence for scoring with v3, and what ArmRotate does.
+  6. Raise the cascade a little more to clear the tower. Then cascade down, wrist back.
+- How Connor scores with v3 by hand (told 11-26). Slice 1d copies this:
+  1. The stack is in the GroundIntake. Make sure it gets to the second intake (ScoringIntake).
+  2. Press Up arrow. ONE key, bound to two mechanisms:
+     - CascadeLift goes up.
+     - ArmRotate turns the ScoringIntake about 90 degrees, so it can put the stack DOWNWARDS.
+  3. Outtake.
+  4. Raise the cascade a little, to clear the tower.
+  5. Cascade down. Reset ArmRotate.
+  - So ArmRotate is the wrist: it points the ScoringIntake down at the goal.
+  - 🔨 Still to measure in 1d (not told, do not guess):
+    - Which control "outtake" is: the ScoringIntake run backwards, or the score button (`ScoreDrop`).
+    - How far up the cascade goes for each goal, and the ArmRotate angle.
+    - Where the stack hangs once the wrist is turned. THAT is the point to bring over the goal, not the hold point measured with the wrist straight.
+    - When the robot backs away: before or after the cascade comes down.
 - Still to design: matchload, Toggle, goal and block controllers.
 
 ## Layer 4 — Tuning the weights (gradient descent, OFFLINE, via SPSA)
@@ -223,7 +335,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 1. **Slice 1 — one AI v3 scores on its own:**
    1. ✅ Input isolation + Reverse Drive fix + spawn a second v3. Test: the player is unaffected.
    2. ✅ Drive to a fixed point with pure pursuit; then add A*.
-   3. Pick up one cup.
+   3. ✅ Pick up one cup.
    4. Handoff → align → raise → `ScoreDrop`.
    5. Stuck watchdog.
    6. Measure 2 robots on the iPhone 13.
