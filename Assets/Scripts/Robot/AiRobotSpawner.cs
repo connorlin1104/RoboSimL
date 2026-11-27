@@ -18,6 +18,9 @@ using UnityEngine;
 // TO WATCH IT PICK SOMETHING UP: give it a piece to Pick Up (Add Test AI Robot picks a cup). The
 // robot fetches that first, and only then goes to its Drive Target — carrying it. Drop a different
 // piece into the field while playing and it goes for that one.
+//
+// TO WATCH IT SCORE: give it a goal to Score On as well (Add Test AI Robot picks the one nearest
+// the cup). Each piece it fetches it takes to that goal and puts on, before it goes anywhere else.
 public class AiRobotSpawner : MonoBehaviour
 {
     [Tooltip("The robot the AI drives. 654V_v3 for now: the AI's task controllers are written " +
@@ -42,6 +45,10 @@ public class AiRobotSpawner : MonoBehaviour
              "while playing and it goes for that. None = it fetches nothing.")]
     [SerializeField] private Rigidbody pickUp;
 
+    [Tooltip("A goal the AI robot scores each piece it fetches on, before it goes on to its Drive " +
+             "Target. None = it keeps what it fetched.")]
+    [SerializeField] private GoalStackMagnet scoreOn;
+
     // The AI robot this spawner made, or null if it made none.
     public GameObject SpawnedRobot { get; private set; }
 
@@ -50,7 +57,9 @@ public class AiRobotSpawner : MonoBehaviour
 
     private AiDriver driver;
     private AiPickup picker;
+    private AiScore scorer;
     private Rigidbody askedFor;
+    private bool fetched;       // a piece has been asked for and not yet taken to the goal
     private float spawnedAt;
     private bool sent;
     private Vector3 sentTo;
@@ -73,6 +82,7 @@ public class AiRobotSpawner : MonoBehaviour
         RobotSpawner.Watching(SpawnedRobot, spawnPosition, fieldRules, transform);
         driver = SpawnedRobot.GetComponent<AiDriver>();
         picker = SpawnedRobot.GetComponent<AiPickup>();
+        scorer = SpawnedRobot.GetComponent<AiScore>();
         spawnedAt = Time.time;
     }
 
@@ -86,9 +96,23 @@ public class AiRobotSpawner : MonoBehaviour
         {
             askedFor = pickUp;
             picker.PickUp(pickUp);
+            fetched = true;
             sent = false;
         }
         if (picker != null && (picker.State == AiPickup.PickupState.Approaching || picker.State == AiPickup.PickupState.Closing)) return;
+
+        // Then to the goal, once for each piece it went for. (If it came away with nothing, the
+        // scorer says so and goes nowhere.)
+        if (fetched)
+        {
+            fetched = false;
+            if (scorer != null && scoreOn != null)
+            {
+                scorer.ScoreOn(scoreOn);
+                sent = false;
+            }
+        }
+        if (scorer != null && scorer.Busy) return;
 
         if (driveTarget == null) return;
         Vector3 to = driveTarget.position;

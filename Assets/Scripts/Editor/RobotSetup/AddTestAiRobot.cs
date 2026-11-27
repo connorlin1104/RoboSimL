@@ -15,10 +15,11 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 // player's spot turned half a turn about the middle of the field, facing the other way.
 //
 // The menu item also gives it something to do: a cup to pick up (the one standing on the floor
-// nearest the middle of the field), and somewhere to take it — an "AI Drive Target" under the
-// spawner, across the field and past the central goal. Press Play and the robot fetches the cup and
-// carries it there; drag the target about in the Scene view and it follows. (AddFresh, the call
-// the validators use, gives it neither — their robot has to stand still — and takes out first any
+// nearest the middle of the field), a goal to score it on (the one nearest that cup), and
+// somewhere to go afterwards — an "AI Drive Target" under the spawner, across the field and past
+// the central goal. Press Play and the robot fetches the cup, puts it on the goal and drives to the
+// target; drag the target about in the Scene view and it follows. (AddFresh, the call the
+// validators use, gives it none of those — their robot has to stand still — and takes out first any
 // test robot the scene was SAVED with, so a scene saved after watching one does not turn them red.)
 //
 // It marks the scene dirty and does NOT save it. Whether a field scene ships with an AI robot in it
@@ -44,7 +45,7 @@ public static class AddTestAiRobot
     {
         try
         {
-            AiRobotSpawner spawner = Add(SceneManager.GetActiveScene(), out bool added, out List<string> blockers, true, true);
+            AiRobotSpawner spawner = Add(SceneManager.GetActiveScene(), out bool added, out List<string> blockers, true, true, true);
             Selection.activeGameObject = spawner.gameObject;
 
             // Where the robot will STAND, which for a spot beside a wall is not the Spawn Position
@@ -55,7 +56,10 @@ public static class AddTestAiRobot
                 so.FindProperty("spawnPosition").vector3Value, euler, FindPlayerSpawner(spawner.gameObject.scene));
             string where = $"standing at X {stands.center.x:F2}, Z {stands.center.z:F2}, heading {euler.y:F0} degrees";
             var fetches = so.FindProperty("pickUp").objectReferenceValue as Rigidbody;
-            string first = fetches != null ? $"picks up '{fetches.name}', then carries it to" : "drives to";
+            var goal = so.FindProperty("scoreOn").objectReferenceValue as GoalStackMagnet;
+            string first = fetches == null ? "drives to"
+                : goal != null ? $"picks up '{fetches.name}', scores it on '{goal.name}', then drives to"
+                : $"picks up '{fetches.name}', then carries it to";
             string what = added
                 ? $"Add Test AI Robot: added '{SpawnerName}' {where}. Press Play and it {first} '{DriveTargetName}' " +
                   "(a child of the spawner): drag that about in the Scene view and the robot follows. The scene is " +
@@ -91,10 +95,11 @@ public static class AddTestAiRobot
     // spot is clear. Reported rather than refused, so the spawner can still be added and then moved.
     //
     // `withDriveTarget` also gives the spawner somewhere to send its robot, if it has nowhere yet,
-    // and `withPickUp` a cup for it to fetch first, if it has nothing to fetch yet. Both off by
-    // default: a robot the validators put on the field has to stay where it is put.
+    // `withPickUp` a cup for it to fetch first, if it has nothing to fetch yet, and `withGoal` a
+    // goal to score what it fetches on, if it has none yet. All off by default: a robot the
+    // validators put on the field has to stay where it is put.
     public static AiRobotSpawner Add(Scene scene, out bool added, out List<string> blockers,
-        bool withDriveTarget = false, bool withPickUp = false)
+        bool withDriveTarget = false, bool withPickUp = false, bool withGoal = false)
     {
         RobotSpawner playerSpawner = FindPlayerSpawner(scene);
         if (playerSpawner == null)
@@ -164,14 +169,39 @@ public static class AddTestAiRobot
                 EditorSceneManager.MarkSceneDirty(scene);
             }
         }
+        if (withGoal && placed.FindProperty("scoreOn").objectReferenceValue == null)
+        {
+            // By where the piece it fetches stands — or, with nothing to fetch, where the robot does.
+            var fetches = placed.FindProperty("pickUp").objectReferenceValue as Rigidbody;
+            Physics.SyncTransforms();
+            GoalStackMagnet goal = GoalToScoreOn(scene,
+                fetches != null ? fetches.worldCenterOfMass : placed.FindProperty("spawnPosition").vector3Value);
+            if (goal != null)
+            {
+                placed.FindProperty("scoreOn").objectReferenceValue = goal;
+                placed.ApplyModifiedPropertiesWithoutUndo();
+                EditorSceneManager.MarkSceneDirty(scene);
+            }
+        }
         blockers = Blockers(placed.FindProperty("prefab").objectReferenceValue as GameObject,
             placed.FindProperty("spawnPosition").vector3Value,
             placed.FindProperty("spawnEuler").vector3Value, playerSpawner);
         return spawner;
     }
 
-    // A test AI robot for a validator: the tool's own default, standing still, with nowhere to go and
-    // nothing to fetch. Whatever AI robot the scene already holds is taken out first — one saved into
+    // The goal for the test robot to score on: the one nearest `from` on the floor. Null if the
+    // scene has no goal.
+    public static GoalStackMagnet GoalToScoreOn(Scene scene, Vector3 from)
+    {
+        return scene.GetRootGameObjects()
+            .SelectMany(go => go.GetComponentsInChildren<GoalStackMagnet>())
+            .Where(goal => goal.stackAnchor != null)
+            .OrderBy(goal => new Vector2(goal.stackAnchor.position.x - from.x, goal.stackAnchor.position.z - from.z).sqrMagnitude)
+            .FirstOrDefault();
+    }
+
+    // A test AI robot for a validator: the tool's own default, standing still, with nowhere to go,
+    // nothing to fetch and no goal to score on. Whatever AI robot the scene already holds is taken out first — one saved into
     // it after watching the robot by hand would otherwise be the one found, errands and all, and
     // every validator whose robot has to stay where it is put would be checking a robot that leaves.
     // Not saved, like everything else here.
