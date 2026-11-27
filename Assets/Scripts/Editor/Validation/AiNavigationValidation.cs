@@ -11,9 +11,9 @@ using Object = UnityEngine.Object;
 using Scene = UnityEngine.SceneManagement.Scene;
 using SceneManager = UnityEngine.SceneManagement.SceneManager;
 
-// Headless checks of how an AI robot finds its way and follows it (slices 1b and 1c of
-// Docs/Autonomous-Opponents.md): AiNavGrid, AiPurePursuit, and the rules AiDriver and AiPickup are
-// held to.
+// Headless checks of how an AI robot finds its way and follows it (slices 1b to 1d of
+// Docs/Autonomous-Opponents.md): AiNavGrid, AiPurePursuit, and the rules AiDriver, AiPickup and
+// AiScore are held to.
 //
 //   - Routes:    on a floor made up here, cell by cell. A route goes through the one gap in a wall,
 //                there is none when the gap is shut, it never squeezes between two corners, and a
@@ -32,14 +32,22 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 //                where it should be; the reach steers the MOUTH at the cup and not the middle of the
 //                robot, turns round first for a cup behind it, brakes for the cup, and a made-up
 //                robot's mouth ends up over the cup from five different starts.
+//   - Backing:   a point of the robot BEHIND its wheels is backed over its target: the throttle
+//                is turned round and the turn is not, and a made-up robot's tail ends up over a
+//                spot from five different starts, never having rolled forwards to get there.
 //   - Driver:    AiDriver runs before the drivetrain, and no file of the AI's driving writes a
 //                transform or a velocity.
 //   - Pickup:    AiPickup runs before AiDriver, picks the intake at the floor, refuses what it
 //                cannot pick up and says why, and never drives the robot or grabs a piece itself.
+//   - Scoring:   AiScore runs before AiDriver, finds the scoring intake, the lift and the wrist,
+//                refuses what it cannot score and says why, and never lets go of a piece itself.
+//                And the two questions it asks of the game: where a piece would sit on a goal,
+//                whether it is sitting there yet, and what an intake holds, bottom first.
 //
-// What this cannot see is a real robot on real tyres. That is AiDriveSessionValidation and
-// AiPickupSessionValidation, both Play sessions: this says the route is right and the arithmetic is
-// right, those say the robot got there and came away holding the cup.
+// What this cannot see is a real robot on real tyres. That is AiDriveSessionValidation,
+// AiPickupSessionValidation and AiScoreSessionValidation, all Play sessions: this says the route is
+// right and the arithmetic is right, those say the robot got there, came away holding the cup, and
+// left it on the goal.
 //
 // Opens the field scenes and never saves them.
 //
@@ -77,9 +85,12 @@ public static class AiNavigationValidation
         AMadeUpRobotFollowsARoute();
         TheLastFewUnits();
         AMadeUpRobotReaches();
+        AMadeUpRobotBacksUp();
         int scenes = OnTheFields(out int routes, out int corridors);
         DriverIsHeldToItsRules(out int files);
         PickupIsHeldToItsRules();
+        WhatScoringAsksOfTheGame();
+        ScoreIsHeldToItsRules();
         ValidationUtil.Assert(corridors > 0, "no goal on either field stands near enough to a wall for the gap between them to be checked");
         return $"{MenuTitle}: PASSED ({checks} checks). {routes} route(s) on {scenes} field scene(s) swept clear of " +
                $"everything fixed, {corridors} goal-to-wall gap(s) open where they should be, and {files} AI driving file(s) write no transform or velocity.";
@@ -437,6 +448,9 @@ public static class AiNavigationValidation
     // and this far ahead. Measured in AiPickupSessionValidation; here it is only a point that is not
     // on the robot's centre line, so that steering the POINT and steering the ROBOT differ.
     private static readonly Vector2 Mouth = new Vector2(0.1f, 1.32f);
+    // Where the piece it is about to score hangs from the middle of the robot's wheels, wrist turned:
+    // behind them (measured on 654V_v3 in a Play session).
+    private static readonly Vector2 Tail = new Vector2(-0.01f, -2.28f);
 
     private static float ToSegment(Vector2 p, Vector2 a, Vector2 b)
     {
@@ -594,6 +608,53 @@ public static class AiNavigationValidation
         Hold(!c.arrived && c.throttle == 0f && c.turn > 0.5f,
             $"a cup 3 units to the right of the mouth, level with it, has not been reached: the robot should turn towards it (arrived {c.arrived}, turn {c.turn:F2})");
 
+        // --- A point BEHIND the wheels is backed over its target. A spot dead astern of the tail:
+        // straight back at it.
+        c = Reach(new Vector2(Tail.x, -7f), Tail);
+        Hold(!c.arrived && c.throttle < -0.05f && Mathf.Abs(c.turn) < 0.01f,
+            $"a spot dead astern of the robot's tail should be backed straight onto (throttle {c.throttle:F2}, turn {c.turn:F3})");
+        Hold((c.aim - (start - along * 7f)).magnitude < 1e-3f && c.offRoute < 1e-3f,
+            "...steering the middle of the wheels at the point the tail's offset to the side puts them");
+        // To swing its TAIL to the right the robot turns its nose LEFT. A turn command is the same
+        // turn whichever end is leading: it is only the throttle that is turned round.
+        c = Reach(new Vector2(Tail.x + 0.8f, -7f), Tail);
+        Hold(!c.arrived && c.throttle <= 0f && c.turn < -0.05f && Mathf.Abs(c.offRoute - 0.8f) < 1e-3f,
+            $"a spot astern and 0.8 to the RIGHT of the tail's line should be backed towards turning LEFT (throttle {c.throttle:F2}, turn {c.turn:F2}, would pass {c.offRoute:F2} wide)");
+        c = Reach(new Vector2(Tail.x - 0.8f, -7f), Tail);
+        Hold(!c.arrived && c.throttle <= 0f && c.turn > 0.05f,
+            $"a spot astern and 0.8 to the LEFT of the tail's line should be backed towards turning RIGHT (throttle {c.throttle:F2}, turn {c.turn:F2})");
+        // It is the POINT that is steered, as it is for the mouth: with a point 0.7 to the right of
+        // its centre line, a spot dead astern of the WHEELS is to that point's left.
+        c = Reach(new Vector2(0f, -7f), new Vector2(0.7f, Tail.y));
+        Hold(!c.arrived && c.turn > 0.05f,
+            $"with the point it is backing in 0.7 to the right of its centre line, a robot with the spot dead astern of its WHEELS should turn right to swing that point left onto it (turn {c.turn:F2})");
+        // And the top-up reads the robot's turning the right way round: one already turning as fast
+        // as it was asked gets less turn than one not turning at all.
+        Vector2 asternLeft = new Vector2(Tail.x - 1f, -7f);
+        float asked = settings.reachGain * Mathf.Atan2(1f, 7f);
+        float idle = Reach(asternLeft, Tail).turn, already = Reach(asternLeft, Tail, 3f, asked).turn;
+        Hold(idle > already + 0.05f && already > 0f,
+            $"backing, a robot not yet turning should be given more turn ({idle:F2}) than one already turning at the rate asked ({already:F2})");
+        // Level with it: there. A little short of it: braking for it.
+        c = Reach(new Vector2(Tail.x, Tail.y + 0.01f), Tail);
+        Hold(c.arrived && c.throttle == 0f && c.turn == 0f, "with its tail level with the spot the robot should be told it has arrived, with the brake on");
+        c = Reach(new Vector2(Tail.x, Tail.y - 0.05f), Tail);
+        Hold(!c.arrived && c.throttle < 0f && Mathf.Abs(c.speedLimit * c.speedLimit / (2f * settings.approachDecel) - 0.05f) < 1e-3f,
+            $"0.05 units short of the spot, backing, the robot is allowed {c.speedLimit:F2} units/s, which at {settings.approachDecel} units/s^2 stops in {c.speedLimit * c.speedLimit / (2f * settings.approachDecel):F3}");
+        foreach (float speed in new[] { 1.5f, 2f, 4f })
+        {
+            c = Reach(new Vector2(Tail.x, -14f), Tail, speed);
+            Hold(Mathf.Abs(c.speedLimit - speed) < 1e-3f && Mathf.Abs(c.throttle * drive.topSpeed + speed) < 0.01f,
+                $"told to back at no more than {speed} units/s onto a spot dead astern, the robot asks for {c.throttle * drive.topSpeed:F2}");
+        }
+        // A spot AHEAD of the robot is not one its tail has passed: it turns round for it, the short way.
+        c = Reach(new Vector2(0.6f, 4f), Tail);
+        Hold(!c.arrived && c.throttle == 0f && c.turn < -0.5f,
+            $"to bring its tail over a spot ahead of it and a little to its right, the robot should turn LEFT on the spot (arrived {c.arrived}, throttle {c.throttle:F2}, turn {c.turn:F2})");
+        c = Reach(new Vector2(-0.6f, 4f), Tail);
+        Hold(!c.arrived && c.throttle == 0f && c.turn > 0.5f,
+            $"to bring its tail over a spot ahead of it and a little to its left, the robot should turn RIGHT on the spot (arrived {c.arrived}, throttle {c.throttle:F2}, turn {c.turn:F2})");
+
         // The top-up: a robot already turning as fast as it was asked gets less turn than one that is not turning.
         Vector2 offRight = new Vector2(Mouth.x + 1f, 5f);
         float wanted = settings.reachGain * Mathf.Atan2(1f, 5f);
@@ -606,11 +667,17 @@ public static class AiNavigationValidation
     {
         public bool arrived;
         public float seconds, wide, beyond, topSpeed, hardest;
+        public float forwards, backwards;   // the fastest it rolled each way
     }
 
     // The made-up robot reaches for a cup that is `at` (to the right, ahead) of where it starts.
     // `wide` and `beyond` are where its MOUTH ended up from the cup: across its heading, and along it.
-    private static Reached ReachMadeUp(Vector2 at, float speed, AiPurePursuit.Settings settings)
+    private static Reached ReachMadeUp(Vector2 at, float speed, AiPurePursuit.Settings settings) =>
+        ReachMadeUp(at, speed, settings, Mouth);
+
+    // ...or with any other `point` of itself: `beyond` is then along the way that point was
+    // travelling, which for a point behind the wheels is backwards.
+    private static Reached ReachMadeUp(Vector2 at, float speed, AiPurePursuit.Settings settings, Vector2 Mouth)
     {
         AiPurePursuit.Drive drive = V3;
         var robot = new MadeUpRobot { position = new Vector2(2.3f, -4.1f), heading = 20f };
@@ -627,6 +694,8 @@ public static class AiNavigationValidation
             AiPurePursuit.Command command = AiPurePursuit.Reach(pose, Mouth, cup, speed, settings, drive);
             reached.hardest = Mathf.Max(reached.hardest, Mathf.Max(Mathf.Abs(command.throttle), Mathf.Abs(command.turn)));
             reached.topSpeed = Mathf.Max(reached.topSpeed, Mathf.Abs(robot.speed));
+            reached.forwards = Mathf.Max(reached.forwards, robot.speed);
+            reached.backwards = Mathf.Max(reached.backwards, -robot.speed);
             if (command.arrived && Mathf.Abs(robot.speed) < 0.2f)
             {
                 reached.arrived = true;
@@ -638,7 +707,7 @@ public static class AiNavigationValidation
         Vector2 forward = Heading(robot.heading), right = new Vector2(forward.y, -forward.x);
         Vector2 off = robot.position + right * Mouth.x + forward * Mouth.y - cup;
         reached.wide = Mathf.Abs(Vector2.Dot(off, right));
-        reached.beyond = Vector2.Dot(off, forward);
+        reached.beyond = Vector2.Dot(off, forward) * (Mouth.y < 0f ? -1f : 1f);
         return reached;
     }
 
@@ -669,6 +738,38 @@ public static class AiNavigationValidation
         Reached missed = ReachMadeUp(new Vector2(2f, 6f), speed, blind);
         Hold(missed.wide > 1f || !missed.arrived,
             $"CONTROL: never turning towards it, the made-up robot should miss a cup 2 units to its right; it ended {missed.wide:F2} wide (arrived: {missed.arrived})");
+    }
+
+    private static void AMadeUpRobotBacksUp()
+    {
+        var settings = new AiPurePursuit.Settings();
+        const float speed = 2f;
+        foreach ((Vector2 at, string where) in new[]
+                 {
+                     (new Vector2(0f, -7f), "dead astern"), (new Vector2(2f, -7f), "astern and 2 units to the right"),
+                     (new Vector2(-2.5f, -6f), "astern and 2.5 units to the left"), (new Vector2(0.5f, 5f), "ahead of it"),
+                     (new Vector2(5f, -1f), "beside it"),
+                 })
+        {
+            Reached r = ReachMadeUp(at, speed, settings, Tail);
+            string how = $"backing its tail onto a spot {where}, the made-up robot";
+            Hold(r.arrived, $"{how} never got its tail level with it (it ended {r.wide:F2} wide and {-r.beyond:F2} short)");
+            Hold(r.wide < 0.2f, $"{how} ended with the spot {r.wide:F2} units to one side of its tail");
+            Hold(r.beyond > -0.05f && r.beyond < 0.4f, $"{how} ended with its tail {r.beyond:F2} units beyond the spot");
+            Hold(r.topSpeed <= speed * 1.1f, $"{how} reached {r.topSpeed:F2} units/s, told to keep to {speed}");
+            Hold(r.hardest <= 1f, $"{how} was sent a command of {r.hardest:F2}, beyond full stick");
+            // BACKED there. Rolling forwards to a spot and ending with the tail over it is not what
+            // was asked, and not something a robot with a goal in the way could do.
+            Hold(r.backwards > 1f && r.forwards < 0.2f,
+                $"{how} should have rolled backwards to get there and never forwards (fastest backwards {r.backwards:F2} units/s, forwards {r.forwards:F2})");
+        }
+
+        // THE CONTROL, as for the mouth: with no turning towards it, a spot astern and off to one
+        // side is missed.
+        var blind = new AiPurePursuit.Settings { reachGain = 0f };
+        Reached missed = ReachMadeUp(new Vector2(2f, -7f), speed, blind, Tail);
+        Hold(missed.wide > 1f || !missed.arrived,
+            $"CONTROL: never turning towards it, the made-up robot should miss a spot astern and 2 units to its right; it ended {missed.wide:F2} wide (arrived: {missed.arrived})");
     }
 
     // --- The real fields ------------------------------------------------------------------------
@@ -750,15 +851,21 @@ public static class AiNavigationValidation
         // it, with a cup to fetch and somewhere to take it, and a validator's robot has to stand
         // still. So that this does not hang on how the scene was last saved, it is given one first.
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
-        AddTestAiRobot.Add(scene, out _, out _, true, true);
+        AiRobotSpawner saved = AddTestAiRobot.Add(scene, out _, out _, true, true, true);
+        var had = new SerializedObject(saved);
+        Hold(had.FindProperty("driveTarget").objectReferenceValue != null && had.FindProperty("pickUp").objectReferenceValue != null &&
+             had.FindProperty("scoreOn").objectReferenceValue != null,
+            $"{name}: asked for all three, the tool should give the test AI robot a drive target, a cup to fetch and a goal to score on");
         AiRobotSpawner spawner = AddTestAiRobot.AddFresh(scene, out _);
         RobotSpawner playerSpawner = AddTestAiRobot.FindPlayerSpawner(scene);
         var so = new SerializedObject(spawner);
         int aiSpawners = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<AiRobotSpawner>(true)).Count();
-        Hold(aiSpawners == 1 && so.FindProperty("driveTarget").objectReferenceValue == null && so.FindProperty("pickUp").objectReferenceValue == null,
-            $"{name}: a fresh test AI robot, asked for on a field that already had one with a drive target and a cup to fetch, should be the only one there and " +
-            $"have neither — a validator's robot has to stand still (AI robot spawners in the scene: {aiSpawners}, " +
-            $"drive target {(so.FindProperty("driveTarget").objectReferenceValue != null ? "set" : "none")}, cup {(so.FindProperty("pickUp").objectReferenceValue != null ? "set" : "none")})");
+        Hold(aiSpawners == 1 && so.FindProperty("driveTarget").objectReferenceValue == null && so.FindProperty("pickUp").objectReferenceValue == null &&
+             so.FindProperty("scoreOn").objectReferenceValue == null,
+            $"{name}: a fresh test AI robot, asked for on a field that already had one with a drive target, a cup to fetch and a goal, should be the only one there and " +
+            $"have none of them — a validator's robot has to stand still (AI robot spawners in the scene: {aiSpawners}, " +
+            $"drive target {(so.FindProperty("driveTarget").objectReferenceValue != null ? "set" : "none")}, cup {(so.FindProperty("pickUp").objectReferenceValue != null ? "set" : "none")}, " +
+            $"goal {(so.FindProperty("scoreOn").objectReferenceValue != null ? "set" : "none")})");
         Bounds stands = AddTestAiRobot.PlacedFootprint(prefab, so.FindProperty("spawnPosition").vector3Value,
             so.FindProperty("spawnEuler").vector3Value, playerSpawner);
         var player = new SerializedObject(playerSpawner);
@@ -917,6 +1024,44 @@ public static class AiNavigationValidation
         AddTestAiRobot.Add(scene, out _, out _, false, true);
         Hold(new SerializedObject(spawner).FindProperty("pickUp").objectReferenceValue == other,
             $"{name}: a test AI robot that already has a piece to fetch ('{other.name}') should keep it when the tool is run again");
+
+        // The goal the menu item gives it to score that cup on is the one nearest the cup — found
+        // here by where the goals' own colliders are, not by the anchors the tool reads — and a goal
+        // somebody has chosen since is kept.
+        fetch.FindProperty("pickUp").objectReferenceValue = cup;
+        fetch.ApplyModifiedPropertiesWithoutUndo();
+        GoalStackMagnet nearest = goals.OrderBy(g => (Flat(SolidBounds(g.gameObject).center) - cupAt).sqrMagnitude).FirstOrDefault();
+        Hold(goals.Length >= 3 && nearest != null, $"{name}: expected at least three goals on the field, found {goals.Length}");
+        AddTestAiRobot.Add(scene, out _, out _, false, false, true);
+        var scores = new SerializedObject(spawner);
+        Hold(scores.FindProperty("scoreOn").objectReferenceValue == nearest,
+            $"{name}: the test AI robot should be given goal '{nearest.name}' to score on, the one nearest cup '{cup.name}'; " +
+            $"it was given '{(scores.FindProperty("scoreOn").objectReferenceValue != null ? scores.FindProperty("scoreOn").objectReferenceValue.name : "nothing")}'");
+        GoalStackMagnet another = goals.First(g => g != nearest);
+        scores.FindProperty("scoreOn").objectReferenceValue = another;
+        scores.ApplyModifiedPropertiesWithoutUndo();
+        AddTestAiRobot.Add(scene, out _, out _, false, false, true);
+        Hold(new SerializedObject(spawner).FindProperty("scoreOn").objectReferenceValue == another,
+            $"{name}: a test AI robot that already has a goal to score on ('{another.name}') should keep it when the tool is run again");
+
+        // The way AiScore goes to it: the route to the goal, cut off short by how far back it
+        // stands to raise its lift plus the room it lines up in. That is somewhere the robot can
+        // stand, that far from the goal, and nothing fixed is touched on the way.
+        var scorer = new GameObject("AiNavigationValidation score") { hideFlags = HideFlags.HideAndDontSave };
+        AiScore numbers = scorer.AddComponent<AiScore>();
+        float standBack = numbers.raiseAt + numbers.lineUpRoom;
+        Object.DestroyImmediate(scorer);
+        Vector2 goalAt = Flat(SolidBounds(nearest.gameObject).center);
+        Hold(grid.FindPath(aiSpot, goalAt, path) && path.Count >= 2,
+            $"{name}: there should be a route from the AI robot's spot towards goal '{nearest.name}'");
+        AiPurePursuit.StopShort(path, goalAt, standBack);
+        Vector2 standsOff = path[path.Count - 1];
+        Hold(path.Count >= 2 && Mathf.Abs((standsOff - goalAt).magnitude - standBack) < 0.01f && !grid.IsBlocked(standsOff),
+            $"{name}: stopped {standBack:F2} short of goal '{nearest.name}', the route should end that far from it on floor a robot can stand on; " +
+            $"it ends {(standsOff - goalAt).magnitude:F2} away (blocked there: {grid.IsBlocked(standsOff)})");
+        string toGoal = LaneTouches(path, halfWidth, bottom, top);
+        Hold(toGoal == null, $"{name}: a robot driving up to where it stands back from goal '{nearest.name}' would touch {toGoal}");
+        routes++;
 
         // The way AiPickup goes to it: the route TO the cup — priced like any other piece, which
         // does not stop a route ending on it — cut off short by the room it lines up in, plus how far
@@ -1142,6 +1287,181 @@ public static class AiNavigationValidation
         finally
         {
             // Let go of everything, so no intake's list of what is being carried outlives its robot.
+            foreach (IntakePull intake in intakes)
+                while (intake != null && intake.EjectOneNow()) { }
+            foreach (GameObject thing in made) Object.DestroyImmediate(thing);
+        }
+    }
+
+    // --- Scoring's rules ------------------------------------------------------------------------
+
+    private static GoalStackMagnet MadeUpGoal(string name, Vector3 at, List<GameObject> made)
+    {
+        var goal = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave };
+        goal.transform.position = at;
+        var anchor = new GameObject("GoalStackAnchor") { hideFlags = HideFlags.HideAndDontSave };
+        anchor.transform.SetParent(goal.transform, false);
+        made.Add(goal);
+        GoalStackMagnet magnet = goal.AddComponent<GoalStackMagnet>();
+        magnet.stackAnchor = anchor.transform;
+        magnet.pieceProfiles = new List<GoalStackMagnet.PieceProfile>
+        {
+            new GoalStackMagnet.PieceProfile { namePrefix = "Cup", restHeight = 0.43f, stackAdvance = 0.86f },
+            new GoalStackMagnet.PieceProfile { namePrefix = "Pin", restHeight = 0.44f, stackAdvance = 0.88f },
+        };
+        return magnet;
+    }
+
+    // The two things AiScore has to be told that a player just sees: where a piece would sit on a
+    // goal (and whether it is sitting there yet), and what an intake is holding, in the order it
+    // would let go of it.
+    private static void WhatScoringAsksOfTheGame()
+    {
+        var made = new List<GameObject>();
+        try
+        {
+            var foot = new Vector3(40f, 1f, 40f);
+            GoalStackMagnet goal = MadeUpGoal("Goal made up", foot, made);
+            float lift = goal.stackClearance;
+            Rigidbody first = MadeUpPiece("CupFirst", foot + Vector3.up * (0.43f + lift), made);
+            Rigidbody crate = MadeUpPiece("Crate", new Vector3(50f, 0f, 50f), made);
+            Physics.SyncTransforms();
+
+            Hold(goal.TryGetSeat(first, out Vector3 seat) && (seat - (foot + Vector3.up * (0.43f + lift))).magnitude < 1e-3f,
+                $"an empty goal should seat a cup its rest height (0.43) and the stack's clearance ({lift}) above the foot of its stack; it says {seat.y - foot.y:F3} above");
+            Hold(!goal.TryGetSeat(crate, out _), "a goal should have no place for something that is not a piece it stacks");
+            Hold(!goal.TryGetSeat(null, out _), "a goal should have no place for nothing");
+            Hold(!goal.IsSeated(first), "a cup the goal has not caught should not be in its place on it");
+
+            // Stood exactly on its place, the goal catches it on one step and counts it there on the next.
+            goal.StepMagnet(0.01f);
+            goal.StepMagnet(0.01f);
+            Hold(goal.SeatedCount == 1 && goal.IsSeated(first), $"a cup standing exactly on its place should be caught and counted in place (the goal holds {goal.SeatedCount})");
+            Rigidbody second = MadeUpPiece("PinSecond", foot + Vector3.up * (0.86f + 0.44f + lift + 2f), made);
+            Physics.SyncTransforms();
+            Hold(goal.TryGetSeat(second, out seat) && Mathf.Abs(seat.y - (foot.y + 0.86f + 0.44f + lift)) < 1e-3f && Mathf.Abs(seat.x - foot.x) < 1e-3f,
+                $"with a cup on it, a goal should seat a pin above the cup's advance (0.86) by the pin's rest height (0.44); it says {seat.y - foot.y:F3} above the foot");
+
+            // Caught is not in place: a pin two units above its place, on the axis, is the goal's —
+            // and is still on its way down.
+            goal.StepMagnet(0.01f);
+            Hold(goal.SeatedCount == 2 && !goal.IsSeated(second),
+                $"a pin caught two units above its place should be on the goal's stack and NOT yet in its place (the goal holds {goal.SeatedCount}, in place: {goal.IsSeated(second)})");
+            goal.maxStack = 2;
+            Hold(!goal.TryGetSeat(first, out _), "a goal that is full should have no place for another piece");
+
+            GoalStackMagnet.ReleaseIfSeated(first);
+            GoalStackMagnet.ReleaseIfSeated(second);
+        }
+        finally
+        {
+            foreach (GameObject thing in made) Object.DestroyImmediate(thing);
+        }
+    }
+
+    private static void ScoreIsHeldToItsRules()
+    {
+        // Before the driver, as the pickup is: the reach it asks for is driven the same step.
+        int score = typeof(AiScore).GetCustomAttribute<DefaultExecutionOrder>()?.order ?? 0;
+        int driver = typeof(AiDriver).GetCustomAttribute<DefaultExecutionOrder>()?.order ?? 0;
+        Hold(score < driver, $"AiScore runs at execution order {score} and AiDriver at {driver}: scoring has to come first, or the reach it asks for is driven a step late");
+
+        // It moves the robot through AiDriver and works its mechanisms through their motors.
+        string source = CodeOf(Path.Combine(AiFolder, "AiScore.cs"));
+        Hold(source.Contains("intakeMotor.SetInput(") && source.Contains("liftMotor.SetInput(") && source.Contains("wrist.SetInput(") &&
+             source.Contains("driver.Reach(") && source.Contains("driver.DriveTo("),
+            "AiScore.cs should run the intake's, the lift's and the wrist's motors and ask AiDriver for a route and a reach; the scan cannot find it doing so");
+        Match grabs = GrabsDirectly.Match(source);
+        Hold(!grabs.Success, $"AiScore.cs takes hold of a piece or lets go of one itself ('{grabs.Value}'). It works the mechanisms through their motors, as a player's buttons do.");
+
+        var made = new List<GameObject>();
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
+        GameObject robot = Object.Instantiate(prefab);
+        robot.hideFlags = HideFlags.HideAndDontSave;
+        made.Add(robot);
+        IntakePull[] intakes = robot.GetComponentsInChildren<IntakePull>();
+        try
+        {
+            Physics.SyncTransforms();
+            Hold(robot.GetComponentsInChildren<AiScore>(true).Length == 0, "a robot straight off its prefab should have no AiScore");
+            AiRobot.MakeAi(robot);
+            AiRobot.MakeAi(robot);
+            AiScore scorer = robot.GetComponent<AiScore>();
+            Hold(robot.GetComponentsInChildren<AiScore>(true).Length == 1 && scorer != null,
+                $"an AI robot should have one AiScore, on its root; it has {robot.GetComponentsInChildren<AiScore>(true).Length}");
+            Hold(scorer.State == AiScore.ScoreState.Idle && !scorer.Busy, "an AiScore nobody has asked anything of should be idle");
+            foreach (IntakePull intake in intakes) intake.logEvents = false;
+
+            // Its mechanisms, found by where they are and checked against the names their builder gave them.
+            RobotMechanisms mechanisms = robot.GetComponent<RobotMechanisms>();
+            MotorActuator Named(string display) => mechanisms.mechanisms.FirstOrDefault(m => m.displayName == display)?.motor;
+            IntakePull floor = AiPickup.FloorIntake(robot), upper = AiScore.ScoringIntake(robot);
+            Hold(upper != null && upper != floor && upper.intakeMotor == Named("ScoringIntake"),
+                $"the intake that scores should be the one on this robot's ScoringIntake motor; AiScore chose '{(upper != null ? upper.name : "none")}'");
+            MotorActuator liftMotor = Named("CascadeLift");
+            CascadeLift lift = robot.GetComponentInChildren<CascadeLift>();
+            Hold(lift != null && liftMotor != null && lift.driver != null && lift.driver.GetComponent<MotorActuator>() == liftMotor,
+                "this robot's lift should be driven by its CascadeLift motor");
+            Hold(AiScore.WristOf(upper) == Named("ArmRotate") && Named("ArmRotate") != null,
+                $"the wrist of the scoring intake should be this robot's ArmRotate motor; AiScore chose '{(AiScore.WristOf(upper) != null ? AiScore.WristOf(upper).name : "none")}'");
+            Hold(AiScore.WristOf(floor) == null,
+                $"the floor intake rides no wrist; AiScore found '{(AiScore.WristOf(floor) != null ? AiScore.WristOf(floor).name : "none")}' above it");
+
+            // What it will not set off for, and why.
+            GoalStackMagnet goal = MadeUpGoal("Goal made up", new Vector3(30f, 0f, 50f), made);
+            Hold(!scorer.ScoreOn(null) && scorer.State == AiScore.ScoreState.Failed && scorer.Why == AiScore.Failure.NoGoal,
+                $"asked to score on no goal, AiScore should refuse as NoGoal; it said {scorer.State}/{scorer.Why}");
+            Hold(!scorer.ScoreOn(goal) && scorer.State == AiScore.ScoreState.Failed && scorer.Why == AiScore.Failure.NothingHeld,
+                $"asked to score with nothing in either intake, AiScore should refuse as NothingHeld; it said {scorer.State}/{scorer.Why}");
+            Hold(scorer.Goal == goal, "AiScore should name the goal it was last asked to score on as its Goal, even one it refused");
+            Hold(scorer.floorIntake == floor && scorer.scoringIntake == upper && scorer.lift == lift && scorer.wrist == Named("ArmRotate"),
+                "once asked, AiScore should have found this robot's floor intake, scoring intake, lift and wrist");
+
+            Rigidbody crate = MadeUpPiece("Crate", new Vector3(30f, 0f, 30f), made);
+            Hold(floor.TryCapture(crate), "the validator could not put a crate in the robot's floor intake");
+            Hold(!scorer.ScoreOn(goal) && scorer.State == AiScore.ScoreState.Failed && scorer.Why == AiScore.Failure.NoGoal,
+                $"asked to score a crate, which no goal stacks, AiScore should refuse as NoGoal; it said {scorer.State}/{scorer.Why}");
+            while (floor.EjectOneNow()) { }
+
+            Rigidbody ours = MadeUpPiece("CupOurs", new Vector3(30f, 0f, 34f), made);
+            Hold(floor.TryCapture(ours), "the validator could not put a cup in the robot's floor intake");
+            goal.maxStack = 0;
+            Hold(!scorer.ScoreOn(goal) && scorer.Why == AiScore.Failure.NoGoal,
+                $"asked to score a cup on a goal that is full, AiScore should refuse as NoGoal; it said {scorer.State}/{scorer.Why}");
+            goal.maxStack = 10;
+
+            // What an intake holds, bottom first: the order it lets go in.
+            Rigidbody under = MadeUpPiece("CupUnder", new Vector3(30f, 0f, 36f), made);
+            Hold(floor.TryCapture(under), "the validator could not put a second cup in the robot's floor intake");
+            var held = new List<Rigidbody> { crate };
+            floor.HeldPieces(held);
+            Hold(held.Count == 2 && held.Contains(ours) && held.Contains(under),
+                $"an intake holding two cups should list those two and nothing else; it listed {held.Count}");
+            Rigidbody bottom = held[0];
+            Hold(floor.EjectOneNow() && !floor.IsCarrying(bottom) && floor.IsCarrying(held[1]),
+                $"the first piece an intake lists ('{bottom.name}') should be the first it lets go of");
+            floor.HeldPieces(held);
+            Hold(held.Count == 1 && held[0] != bottom, $"having let one go, the intake should list the one it still holds; it listed {held.Count}");
+
+            // And a robot without the mechanisms this is written for.
+            var bare = new GameObject("No mechanisms") { hideFlags = HideFlags.HideAndDontSave };
+            made.Add(bare);
+            bare.AddComponent<AiDriver>();
+            AiScore none = bare.AddComponent<AiScore>();
+            Hold(!none.ScoreOn(goal) && none.State == AiScore.ScoreState.Failed && none.Why == AiScore.Failure.NoMechanism,
+                $"a robot with no intakes, lift or wrist, asked to score, should refuse as NoMechanism; it said {none.State}/{none.Why}");
+
+            // With a cup aboard and a goal that has a place for it, it sets off — and will not be
+            // sent to a second goal until it is done with the first. (LAST: nothing steps it here,
+            // so it stays busy.)
+            Hold(scorer.ScoreOn(goal) && scorer.Busy && scorer.State == AiScore.ScoreState.HandingOver && scorer.Why == AiScore.Failure.None,
+                $"asked to score the cup in its floor intake on a goal with room, AiScore should set off by handing it over; it said {scorer.State}/{scorer.Why}");
+            GoalStackMagnet elsewhere = MadeUpGoal("Goal elsewhere", new Vector3(10f, 0f, 50f), made);
+            Hold(!scorer.ScoreOn(elsewhere) && scorer.Goal == goal && scorer.State == AiScore.ScoreState.HandingOver,
+                $"asked to score on a second goal while it is busy with the first, AiScore should refuse and carry on (goal '{scorer.Goal.name}', {scorer.State})");
+        }
+        finally
+        {
             foreach (IntakePull intake in intakes)
                 while (intake != null && intake.EjectOneNow()) { }
             foreach (GameObject thing in made) Object.DestroyImmediate(thing);
