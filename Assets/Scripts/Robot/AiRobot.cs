@@ -92,5 +92,8 @@ public class AiRobot : MonoBehaviour
         // And what the game drives it WITH. Idle until told to go somewhere, and while idle it
         // leaves the drivetrain alone (see AiDriver).
         if (robot.GetComponent<AiDriver>() == null) robot.AddComponent<AiDriver>();
+
+        // And the things it can be told to DO once it can get about. Each is idle until asked.
+        if (robot.GetComponent<AiPickup>() == null) robot.AddComponent<AiPickup>();
     }
 }

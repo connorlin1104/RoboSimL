@@ -862,6 +862,13 @@ public class IntakePull : MonoBehaviour
     // intake, which is how a handoff can be checked from both ends.)
     public bool IsCarrying(Rigidbody rb) => IsHeld(rb);
 
+    // How many pieces this intake is carrying, of the maxHeld it has room for. What something that
+    // works the intake from code waits on: a player sees the stack, code has to be told.
+    public int HeldCount => held.Count;
+
+    // The middle of the mouth — the zone a loose piece has to be touching to be grabbed — in the world.
+    public Vector3 MouthCentre => MouthWorldPos();
+
     // The held piece lowest in the stack (smallest slot index = bottom, nearest the mouth) — the one
     // ejected first. Includes null-rb entries so stale ones get cleaned up rather than blocking the queue.
     private Held LowestSlotHeld()
