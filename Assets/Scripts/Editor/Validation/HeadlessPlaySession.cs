@@ -16,6 +16,8 @@ using UnityEngine.InputSystem;
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod <Validator>.RunBatch
 //         [-aiPlayOut <file>]     every claim, one per line, plus anything logged along the way
+//         [-aiPlayFailFast]       stop at the first claim that does not hold, instead of going on
+//                                 to the end (for mutation runs, which only ask whether anything fails)
 //
 // Exit code 0 only if every claim held. A validator built on this has deliberately NO menu item: the
 // last thing a session does is EditorApplication.Exit, which from a menu would close the editor on
@@ -36,6 +38,7 @@ internal static class HeadlessPlaySession
     private const string RunningKey = Prefix + "Running"; // the name of the session under way
     private const string StartKey = Prefix + "Start";
     private const string OutKey = Prefix + "Out";
+    private const string FailFastKey = Prefix + "FailFast";
 
     public const float Rest = 2.5f; // seconds given to a robot to roll out and stop
 
@@ -84,6 +87,7 @@ internal static class HeadlessPlaySession
         string[] args = Environment.GetCommandLineArgs();
         int at = Array.IndexOf(args, "-aiPlayOut");
         SessionState.SetString(OutKey, at >= 0 && at + 1 < args.Length ? args[at + 1] : string.Empty);
+        SessionState.SetBool(FailFastKey, Array.IndexOf(args, "-aiPlayFailFast") >= 0);
         SessionState.SetString(RunningKey, name);
         SessionState.SetFloat(StartKey, (float)EditorApplication.timeSinceStartup);
         // Hooked here as well as in the static constructor: with domain reload switched off in the
@@ -120,7 +124,7 @@ internal static class HeadlessPlaySession
         if (routine == null) routine = entry.session();
         try
         {
-            if (!routine.MoveNext()) Finish(entry);
+            if (!routine.MoveNext() || (problems.Count > 0 && SessionState.GetBool(FailFastKey, false))) Finish(entry);
         }
         catch (Exception e)
         {
@@ -217,6 +221,13 @@ internal static class PlayRobot
     // button press moves a mechanism 0.5 to 4.
     public const float WheelCreep = 0.3f;
     public const float MechanismCreep = 0.1f;
+    // And a parked robot DRIFTS, steadily, so over a long enough watch it crosses any fixed
+    // allowance. A 654V_v3 nobody is driving moves 0.0011 units every second (0.027 in 24 s, 0.078
+    // in 70, 0.096 in 85, 0.100 in 89) while its wheels creep round at 0.0031 rad/s. So the two
+    // allowances for "it was not driven" grow by about twice that for every second the robot was
+    // watched. A minute and a half of it comes to a third of a unit; one half-second push is twelve.
+    public const float DriftPerSecond = 0.0025f;
+    public const float WheelDriftPerSecond = 0.006f;
 
     public enum Which { All, Wheels, Mechanisms }
 
@@ -300,8 +311,9 @@ internal static class PlayRobot
         public bool DriveStayedPut(out string detail)
         {
             float wheel = JointTravel(Which.Wheels, out string wheelName);
-            detail = $"{Distance:F3} units in {Seconds:F1} s, most wheel travel {wheel:F3} rad on '{wheelName}'";
-            return Distance < Still && wheel < WheelCreep;
+            float still = Still + DriftPerSecond * Seconds, creep = WheelCreep + WheelDriftPerSecond * Seconds;
+            detail = $"{Distance:F3} units in {Seconds:F1} s, most wheel travel {wheel:F3} rad on '{wheelName}'; a parked robot is allowed {still:F2} and {creep:F2} in that time";
+            return Distance < still && wheel < creep;
         }
 
         // "Nothing on it moved": that, and no mechanism joint went anywhere either.
