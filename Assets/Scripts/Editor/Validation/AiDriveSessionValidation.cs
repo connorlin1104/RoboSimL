@@ -71,7 +71,7 @@ public static class AiDriveSessionValidation
                 $"The catalog has no entry for {AddTestAiRobot.AiPrefabPath}, so the player cannot be given that robot.");
 
         Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.LiteScene, OpenSceneMode.Single);
-        AddTestAiRobot.Add(scene, out _, out List<string> blockers);
+        AddTestAiRobot.AddFresh(scene, out List<string> blockers);
         if (blockers.Count > 0)
             throw new InvalidOperationException(
                 "The test AI robot's spot is not clear: it would spawn inside " + string.Join(", ", blockers));
