@@ -36,8 +36,14 @@ using UnityEngine;
 // so whatever else is commanding the robot — a test, a task controller lining up on a cup — is not
 // overwritten a hundred times a second with "stop".
 //
-// NOT YET (see the doc): other robots are not obstacles, the route is not re-planned as pieces get
-// knocked about, and a robot that is stuck stays stuck.
+// AND IT GETS ITSELF UNSTUCK. On a route, a robot that has stopped getting anywhere — up against
+// something the plan did not know was there, beached on a cup — backs straight up, marks the floor
+// under its nose as somewhere not to go, and plans again from where that leaves it. A few goes at
+// that, and it stops and says Stuck rather than push on something for the rest of the match. A
+// Reach is not watched: whoever asked for one knows how long it should take.
+//
+// NOT YET (see the doc): other robots are not obstacles until it has run into one, and the route is
+// not re-planned as pieces get knocked about.
 [DefaultExecutionOrder(-10)]
 [DisallowMultipleComponent]
 public class AiDriver : MonoBehaviour
@@ -48,6 +54,7 @@ public class AiDriver : MonoBehaviour
         Driving,
         Arrived,    // at the destination, stopped
         NoRoute,    // told to go somewhere there is no way to
+        Stuck,      // it could not get there: it stuck on the way, and backing off did not free it
     }
 
     [Tooltip("How the robot follows its route: speed cap, braking, lookahead, cornering.")]
@@ -77,6 +84,17 @@ public class AiDriver : MonoBehaviour
     [Tooltip("The robot has arrived once it is at the destination and slower than this, in units/s.")]
     public float stoppedBelow = 0.5f;
 
+    [Header("Getting unstuck")]
+    [Tooltip("On a route, the robot is stuck once it has gone this long, in seconds, without moving " +
+             "half a unit. 0 = it is never stuck, and pushes on whatever stops it.")]
+    public float stuckSeconds = 2f;
+    [Tooltip("Stuck, it backs straight up this far, in units, and plans again from there — with the " +
+             "floor that was under its nose priced, so the new route goes round whatever stopped it.")]
+    public float backOff = 3f;
+    [Tooltip("How many times in one drive it backs off and tries again. Stuck once more after that, " +
+             "it stops, and State says Stuck.")]
+    public int unstickTries = 3;
+
     [Header("Debug")]
     [Tooltip("Draw the planning grid's blocked squares in the Scene view while this robot is selected.")]
     public bool drawGrid;
@@ -89,6 +107,15 @@ public class AiDriver : MonoBehaviour
 
     // True while the robot is on a Reach rather than a route.
     public bool Reaching { get; private set; }
+
+    // True while it is backing away from something it stuck on. State is Driving throughout.
+    public bool BackingOff { get; private set; }
+
+    // How many times it has backed off since it was last told where to go.
+    public int BackedOff { get; private set; }
+
+    // How long it has been since the robot last got anywhere, in seconds: see stuckSeconds.
+    public float StillFor => State == DriveState.Driving && !Reaching && !BackingOff ? Time.time - stillSince : 0f;
 
     // The route being followed, as corners on the floor (x, z). Empty when there is none.
     public IReadOnlyList<Vector2> Route => route;
@@ -125,6 +152,17 @@ public class AiDriver : MonoBehaviour
     private Vector2 reachTarget;        // ...the point of the floor to bring it over
     private float reachSpeed;           // ...and how fast, at most
 
+    private Vector2 stillAt;                // where it was when it last got anywhere
+    private float stillSince;
+    private Vector2 backTo;                 // backing off: the point its tail is backed onto
+    private float backingSince;
+    private readonly List<Vector2> snags = new List<Vector2>();  // where its nose was each time it stuck, this drive
+
+    private const float StuckMoves = 0.5f;      // units that count as having got somewhere
+    private const float BackOffSpeed = 4f;      // units/s
+    private const float BackOffSeconds = 2.5f;  // the longest it tries to back off: something may be behind it too
+    private const float SnagCost = 20f;         // a snag costs this many times extra to drive over: five cups' worth
+
     void Awake()
     {
         motor = GetComponentInChildren<RobotMotorController>();
@@ -138,6 +176,7 @@ public class AiDriver : MonoBehaviour
         if (State == DriveState.Driving && motor != null) motor.SetManualInput(0f, 0f);
         if (State == DriveState.Driving) State = DriveState.Idle;
         Reaching = false;
+        BackingOff = false;
         route.Clear();
     }
 
@@ -160,7 +199,11 @@ public class AiDriver : MonoBehaviour
         wanted = new Vector2(point.x, point.z);
         this.stopShort = Mathf.Max(stopShort, 0f);
         Reaching = false;
+        BackingOff = false;
+        BackedOff = 0;
+        snags.Clear();
         if (!Ready()) return false;
+        GotSomewhere(Position);
         return Plan();
     }
 
@@ -179,6 +222,7 @@ public class AiDriver : MonoBehaviour
         if (!Ready()) return false;
         route.Clear();
         Reaching = true;
+        BackingOff = false;
         reachPoint = bodyPoint;
         reachTarget = new Vector2(target.x, target.z);
         reachSpeed = speed;
@@ -200,6 +244,7 @@ public class AiDriver : MonoBehaviour
     {
         route.Clear();
         Reaching = false;
+        BackingOff = false;
         if (State == DriveState.Driving && motor != null) motor.SetManualInput(0f, 0f);
         State = DriveState.Idle;
     }
@@ -255,6 +300,9 @@ public class AiDriver : MonoBehaviour
         if (avoidObstacles && TryGetGrid())
         {
             grid.PriceLoosePieces(HalfWidth, pieceCost, BandBottom, BandTop);
+            // And whatever it has stuck on, this drive. The plan cannot see what that was, only
+            // where the robot's nose was: it is taken to be a thing about as wide as the robot.
+            foreach (Vector2 snag in snags) grid.AddCost(snag, SnagRadius, SnagCost);
             found = grid.FindPath(from, wanted, route);
         }
         else
@@ -393,6 +441,18 @@ public class AiDriver : MonoBehaviour
 
         AiPurePursuit.Command command;
         if (Reaching) command = AiPurePursuit.Reach(pose, reachPoint, reachTarget, reachSpeed, follow, drive);
+        else if (BackingOff)
+        {
+            // Its tail, onto a point straight behind where it stuck. Then the route again, from here.
+            command = AiPurePursuit.Reach(pose, new Vector2(0f, -RearReach), backTo, BackOffSpeed, follow, drive);
+            if (command.arrived || Time.time - backingSince > BackOffSeconds)
+            {
+                BackingOff = false;
+                GotSomewhere(pose.position);
+                if (!Plan()) return;
+                command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
+            }
+        }
         else
         {
             bool wasPivoting = progress.pivoting;
@@ -409,6 +469,22 @@ public class AiDriver : MonoBehaviour
                 if (!Plan()) return;
                 command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
             }
+
+            if (!command.arrived && IsStuck(pose.position))
+            {
+                if (BackedOff >= unstickTries)
+                {
+                    route.Clear();
+                    motor.SetManualInput(0f, 0f);
+                    State = DriveState.Stuck;
+                    return;
+                }
+                BackedOff++;
+                BackingOff = true;
+                backingSince = Time.time;
+                snags.Add(pose.position + forward * FrontReach);
+                backTo = pose.position - forward * (RearReach + backOff);
+            }
         }
 
         if (command.arrived && new Vector2(velocity.x, velocity.z).magnitude < stoppedBelow)
@@ -421,6 +497,27 @@ public class AiDriver : MonoBehaviour
 
         LastCommand = command;
         motor.SetManualInput(command.throttle, command.turn);
+    }
+
+    // --- Getting unstuck ------------------------------------------------------------------------
+
+    // How far from a snag the middle of the robot is kept: half the snag (as wide as the robot), half
+    // the robot, and the room it keeps from anything.
+    private float SnagRadius => HalfWidth * 2f + clearance;
+
+    private void GotSomewhere(Vector2 at)
+    {
+        stillAt = at;
+        stillSince = Time.time;
+    }
+
+    // On a route the robot is always being told to roll or to turn, and either moves the middle of
+    // its wheels: a half turn on the spot carries it most of a unit, in under a second. So one whose
+    // wheels' middle has gone nowhere for stuckSeconds is being held by something.
+    private bool IsStuck(Vector2 at)
+    {
+        if ((at - stillAt).magnitude > StuckMoves) GotSomewhere(at);
+        return stuckSeconds > 0f && Time.time - stillSince > stuckSeconds;
     }
 
     // --- Seeing it ------------------------------------------------------------------------------
@@ -451,6 +548,8 @@ public class AiDriver : MonoBehaviour
             Gizmos.DrawLine(new Vector3(point.x, from.y, point.y), Destination);
             Gizmos.DrawSphere(new Vector3(point.x, from.y, point.y), 0.12f);
         }
+        Gizmos.color = Color.red;
+        foreach (Vector2 snag in snags) Gizmos.DrawWireSphere(new Vector3(snag.x, y, snag.y), SnagRadius);
         if (route.Count == 0) return;
         Gizmos.color = Color.cyan;
         for (int i = 1; i < route.Count; i++)
