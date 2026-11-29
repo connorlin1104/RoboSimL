@@ -35,6 +35,8 @@ public class SetUpImportedRobot : EditorWindow
     [SerializeField] private string urdfWheelNameSubstring = "wheel";
     [SerializeField] private bool keepUrdfInertials;
     [SerializeField] private bool computeMassFromGeometry = true;
+    [SerializeField] private float defaultDensity = RobotPartClassifier.DefaultDensity;
+    [SerializeField] private bool mechanizeAllPoweredJoints;
     [SerializeField] private bool accurateColliders = true;
     [SerializeField] private bool validateAfterSetup = true;
     [SerializeField] private bool saveAsPrefabAfterSetup = true;
@@ -85,11 +87,22 @@ public class SetUpImportedRobot : EditorWindow
                     "recomputing from colliders — use when the CAD export carries accurate mass " +
                     "properties, for realistic tipping."), keepUrdfInertials);
                 using (new EditorGUI.DisabledScope(keepUrdfInertials))
+                {
                     computeMassFromGeometry = EditorGUILayout.Toggle(new GUIContent("Compute Mass From Geometry",
                         "Compute each link's mass from its mesh volume x a density looked up from the " +
                         "part name, so parts exported without a Fusion physical material aren't stuck at " +
                         "the importer's 0.1 kg clamp. Lets you skip assigning materials in Fusion. " +
                         "Disabled when Keep URDF Inertials is on."), computeMassFromGeometry);
+                    if (computeMassFromGeometry)
+                        defaultDensity = EditorGUILayout.FloatField(new GUIContent("Default Density (kg/m3)",
+                            "Density for a part whose name matches no known material and has no authored mass. " +
+                            "~1250 = rigid plastic; use ~2700 for a mostly-aluminum robot."), defaultDensity);
+                }
+                mechanizeAllPoweredJoints = EditorGUILayout.Toggle(new GUIContent("Mechanize All Powered Joints",
+                    "OFF (default): only joints whose NAME reads as a mechanism (arm, intake, cylinder…) become " +
+                    "controllable; every other powered joint is welded solid, so unscrewed/floating CAD parts stay " +
+                    "put. Turn ON to trust the URDF and make every non-wheel revolute/prismatic joint a live mechanism."),
+                    mechanizeAllPoweredJoints);
                 break;
 
             case RobotKind.Mesh:
@@ -137,7 +150,8 @@ public class SetUpImportedRobot : EditorWindow
         {
             string robotName = robotRoot.name;
             string summary = Run(robotRoot, kind, meshWheelNamePrefix, urdfWheelNameSubstring, keepUrdfInertials,
-                computeMassFromGeometry, accurateColliders, hasTractionPair ? tractionPair : RobotMotorController.TractionPair.None);
+                computeMassFromGeometry, accurateColliders, hasTractionPair ? tractionPair : RobotMotorController.TractionPair.None,
+                defaultDensity, mechanizeAllPoweredJoints);
             EditorUtility.DisplayDialog(Title, summary + Finish(robotName), "OK");
         }
         catch (Exception e)
@@ -275,7 +289,8 @@ public class SetUpImportedRobot : EditorWindow
     // Throws InvalidOperationException with a readable message on any precondition failure.
     public static string Run(GameObject root, RobotKind kind, string meshWheelPrefix, string urdfWheelSubstring,
         bool keepUrdfInertials = false, bool computeMassFromGeometry = true, bool hullConcaveStructural = true,
-        RobotMotorController.TractionPair tractionPair = RobotMotorController.TractionPair.None)
+        RobotMotorController.TractionPair tractionPair = RobotMotorController.TractionPair.None,
+        float defaultDensity = RobotPartClassifier.DefaultDensity, bool mechanizeAllPoweredJoints = false)
     {
         string tractionNote = tractionPair == RobotMotorController.TractionPair.None
             ? "" : $"\n  - traction pair: {tractionPair} (the rest are omnis)";
@@ -284,7 +299,7 @@ public class SetUpImportedRobot : EditorWindow
             case RobotKind.Urdf:
                 // Post-Process already does colliders + motors + mechanisms + catalog in one pass.
                 UrdfPostProcessor.PostProcess(root, UrdfScaleFactor, true, urdfWheelSubstring, keepUrdfInertials,
-                    computeMassFromGeometry, tractionPair: tractionPair);
+                    computeMassFromGeometry, defaultDensity, mechanizeAllPoweredJoints, tractionPair: tractionPair);
                 MarkDirty(root);
                 return $"'{root.name}' (URDF) is set up:\n" +
                        $"  - baked to {UrdfScaleFactor}x world scale\n" +
@@ -293,7 +308,9 @@ public class SetUpImportedRobot : EditorWindow
                            ? "  - link masses computed from part geometry (see Console for the breakdown)\n"
                            : keepUrdfInertials ? "  - kept the URDF mass properties\n" : "") +
                        "  - wheel motors wired to the joysticks\n" +
-                       "  - arm/piston mechanisms wired for the controller buttons\n" +
+                       (mechanizeAllPoweredJoints
+                           ? "  - every powered joint wired as a mechanism for the controller buttons\n"
+                           : "  - arm/piston mechanisms wired for the controller buttons\n") +
                        "  - added to the home-screen robot list" + tractionNote;
 
             case RobotKind.Mesh:
