@@ -89,7 +89,7 @@ internal static class MechanismBuildUtil
     }
 
     // Strip any prior mechanism/follower wiring so a part becomes an inert transform a follower can
-    // pose: JointCoupler, LiftCarriage, LinkageBarFollower, both DR4B followers, both cosmetic
+    // pose: JointCoupler, both DR4B followers, both cosmetic
     // cylinder followers, and the ArticulationBody itself (a transform follower can't move an AB
     // link — PhysX owns it). Two followers on one part would fight over its transform, so a part
     // being reassigned to a new role must arrive clean. Safe when none are present.
@@ -97,8 +97,6 @@ internal static class MechanismBuildUtil
     {
         if (go == null) return;
         RemoveComponents<JointCoupler>(go, useUndo);
-        RemoveComponents<LiftCarriage>(go, useUndo);
-        RemoveComponents<LinkageBarFollower>(go, useUndo);
         RemoveComponents<Dr4bMoveFollower>(go, useUndo);
         RemoveComponents<PivotRotateFollower>(go, useUndo);
         RemoveComponents<PneumaticCylinderFollower>(go, useUndo);

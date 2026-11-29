@@ -83,7 +83,6 @@ public class Dr4bLiftBuilderWindow : EditorWindow
             if (GUILayout.Button("Auto-fill roles by name (best guess)")) AutoFillByName();
             if (GUILayout.Button("Clear all slots", GUILayout.Width(110))) ClearAllSlots();
         }
-        if (GUILayout.Button("Import existing cheat lift (migrate sweep + rise)")) ImportExisting();
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Movement (purely translational)", EditorStyles.boldLabel);
@@ -160,30 +159,6 @@ public class Dr4bLiftBuilderWindow : EditorWindow
         autoAssignButtons = autoAssignButtons,
         liftDisplayName = liftDisplayName,
     };
-
-    private void ImportExisting()
-    {
-        RobotMechanisms reg = ResolveRegistry();
-        if (reg == null) { EditorUtility.DisplayDialog(Title, "Select the robot (or a part of it) first.", "OK"); return; }
-        bool migrated = false;
-        foreach (LinkageBarFollower f in reg.GetComponentsInChildren<LinkageBarFollower>(true))
-            if (f.mode == LinkageBarFollower.FollowMode.TranslateAlongWorldAxis && Mathf.Abs(f.unitsPerRadian) > 1e-4f)
-            {
-                float total = Mathf.Abs(f.unitsPerRadian) * (60f * Mathf.Deg2Rad);   // old total rise
-                stage1Rise = total * 0.5f; stage2Rise = total * 0.5f;
-                migrated = true;
-                break;
-            }
-        // No cheat lift on this robot is the ordinary case — every robot in the project was built by
-        // this tool, not migrated into it. Saying "Migrated" regardless made a no-op look like a
-        // success and left the untouched default rise looking like a measured one.
-        EditorUtility.DisplayDialog(Title, migrated
-            ? "Migrated the old cheat lift's rise. Now drag your folders into the movement buckets + " +
-              "pivot/arm slots (both sides) and Build."
-            : "Nothing to migrate — this robot has no old cheat lift (a LinkageBarFollower set to " +
-              "TranslateAlongWorldAxis), so the rise values are unchanged. Drag your folders into the " +
-              "movement buckets + pivot/arm slots (both sides), set the rise yourself, and Build.", "OK");
-    }
 
     private RobotMechanisms ResolveRegistry()
     {
@@ -515,16 +490,12 @@ public static class Dr4bLiftSetup
         {
             if (jc == null) continue;
             GameObject host = jc.gameObject;
-            bool ownedByLift = host.GetComponent<LiftCarriage>() != null
-                || host.GetComponent<Dr4bMoveFollower>() != null
-                || host.GetComponent<PivotRotateFollower>() != null
-                || host.GetComponent<LinkageBarFollower>() != null;
+            bool ownedByLift = host.GetComponent<Dr4bMoveFollower>() != null
+                || host.GetComponent<PivotRotateFollower>() != null;
             if (ownedByLift) DestroyComp(jc, useUndo);
         }
         followers += StripFollowers<Dr4bMoveFollower>(robot, registry, mc, ref bodies, useUndo);
         followers += StripFollowers<PivotRotateFollower>(robot, registry, mc, ref bodies, useUndo);
-        followers += StripFollowers<LinkageBarFollower>(robot, registry, mc, ref bodies, useUndo);
-        foreach (LiftCarriage lc in robot.GetComponentsInChildren<LiftCarriage>(true)) DestroyComp(lc, useUndo);
 
         // 3) Remove lift mechanisms + any now-dangling mechanism, with their bindings.
         foreach (RobotMechanisms.Mechanism m in registry.mechanisms.ToArray())

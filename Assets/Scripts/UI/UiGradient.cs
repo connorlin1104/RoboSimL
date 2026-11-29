@@ -57,15 +57,8 @@ public class UiGradient : BaseMeshEffect
         }
     }
 
-    // Colours written from a script (or nudged in the Inspector) don't reach the mesh on their own:
-    // uGUI only re-runs mesh modifiers when the Graphic is marked dirty.
-    public void SetColors(Color top, Color bottom)
-    {
-        topColor = top;
-        bottomColor = bottom;
-        if (graphic != null) graphic.SetVerticesDirty();
-    }
-
+    // Colours nudged in the Inspector don't reach the mesh on their own: uGUI only re-runs mesh
+    // modifiers when the Graphic is marked dirty.
 #if UNITY_EDITOR
     protected override void OnValidate()
     {

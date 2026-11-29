@@ -39,7 +39,6 @@ public static class IntakeAnchorValidation
     {
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         int checks = OnlyAFreeSpinIsRescued();
-        checks += TheLiftCarriageBypassIsWhatSavesTheCarriage();
         checks += EveryAnchorGoesThroughTheSameSweep();
         checks += AnchorsOnAnArmKeepRidingTheArm();
         return $"Validate Intake Anchors: PASSED ({checks} checks).";
@@ -112,25 +111,6 @@ public static class IntakeAnchorValidation
         ValidationUtil.Assert(IntakePull.NeedsReanchor(new GameObject("Loose").transform, chassis, out _),
             "an anchor that isn't on the robot at all must be pulled back onto the chassis");
         return 15;
-    }
-
-    // The DR4B builder deliberately parents the stack onto its carriage so a held stack rides the lift.
-    // The carriage here is FREE-SPINNING on purpose: that makes the bypass the only thing that can
-    // return false, so this can't pass by accident through the limited-joint rule above.
-    private static int TheLiftCarriageBypassIsWhatSavesTheCarriage()
-    {
-        Transform chassis = Body(null, "LiftRobot", ArticulationJointType.FixedJoint).transform;
-        ArticulationBody carriage = Body(chassis, "Carriage", ArticulationJointType.RevoluteJoint, ArticulationDofLock.FreeMotion);
-        LiftCarriage marker = carriage.gameObject.AddComponent<LiftCarriage>();
-        Transform anchor = Child(Child(carriage.transform, "TrayFolder"), "IntakeHoldPoint");
-
-        ValidationUtil.Assert(!IntakePull.NeedsReanchor(anchor, chassis, out _),
-            "a LiftCarriage-marked link keeps its anchors — that is how a held stack rides the lift");
-        Object.DestroyImmediate(marker);
-        ValidationUtil.Assert(IntakePull.NeedsReanchor(anchor, chassis, out _),
-            "removing the LiftCarriage must flip the answer, or the check above proves nothing about " +
-            "the bypass (this fixture spins freely so only the bypass can spare it)");
-        return 2;
     }
 
     // --- The sweep ----------------------------------------------------------------------------------

@@ -983,8 +983,7 @@ public class IntakePull : MonoBehaviour
     // "Any ArticulationBody above it" was the old test, and it was too broad by a long way: it caught
     // every limited joint too, so an intake bolted to a pivoting arm had its anchors torn off the arm
     // and pinned to the chassis at Play. A LIMITED joint cannot whirl — it only goes where the driver
-    // drives it, and an anchor riding it is the whole point of mounting an intake on an arm (the same
-    // reason the LiftCarriage bypass below exists, generalized). What actually breaks pieces is an
+    // drives it, and an anchor riding it is the whole point of mounting an intake on an arm. What actually breaks pieces is an
     // unbounded spin: the roller/flywheel the intake is built around. So that, and only that, is what
     // gets rescued. A fixed link is bounded to the point of not moving at all, so it rides too.
     //
@@ -993,14 +992,6 @@ public class IntakePull : MonoBehaviour
     {
         reason = null;
         if (t == null || chassis == null || t == chassis) return false;
-
-        // The lift's end-effector (tray) is a moving link the anchors are DELIBERATELY parented to, so
-        // the held stack rides up as the lift raises. If ANY ancestor up to the chassis is a
-        // LiftCarriage-marked link, the anchor is meant to ride the lift subtree — never reanchor it,
-        // even across the intermediate moving links (the DR4B driver/follower bars) between the anchor
-        // and that carriage.
-        for (Transform p = t.parent; p != null && p != chassis; p = p.parent)
-            if (p.GetComponent<LiftCarriage>() != null) return false;
 
         for (Transform p = t.parent; p != null; p = p.parent)
         {

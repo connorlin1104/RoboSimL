@@ -123,9 +123,6 @@ public class AiDriver : MonoBehaviour
     // The last command sent to the drivetrain, and what the follower was aiming at when it sent it.
     public AiPurePursuit.Command LastCommand { get; private set; }
 
-    // The planning grid, or null before the first DriveTo and in a scene with no field walls.
-    public AiNavGrid Grid => grid;
-
     // The robot's own numbers, measured once (see Measure): how far its colliders reach to either
     // side, ahead and behind, from the middle of its wheels.
     public float HalfWidth { get; private set; }
