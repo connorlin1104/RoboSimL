@@ -935,7 +935,7 @@ public static class TipOverValidation
             ValidationUtil.Assert(!hasLiftController || r.liftTravel > 1e-3f,
                 $"'{r.name}' has a lift controller but reports 0 mm of lift travel, so raising it " +
                 "moves no mass and cannot affect balance at all. A DR4B needs its Dr4bBallast link " +
-                "(Tools > RoboSim > Robot > Advanced > Apply DR4B Ballast) — its stages are " +
+                "(Tools > RoboSim > Robot > Mechanisms > Build DR4B Lift adds it) — its stages are " +
                 "transform-posed visuals with no bodies, so the ballast is the only mass it has.");
             checks++;
 
