@@ -59,8 +59,7 @@ using UnityEngine;
 // solver is asked to leave in place all of the contact's sideways slip except what a friction of
 // that rule's value would remove in one step (mu * g * dt). Measured: no wheel locks on any robot
 // out of any release, MovingTurnValidation passes on all four, drift out of a full-turn arc is
-// 3.6 deg on 360Rpm and 10 on v1, and v2/v3 move by a few percent. ROBOSIM_TYRE_ISOTROPIC=1 (or
-// DirectionalGrip = false) restores the one-number tyre for an A/B.
+// 3.6 deg on 360Rpm and 10 on v1, and v2/v3 move by a few percent.
 //
 // THE PRICE, and it is a real one: the target is built from the velocity at the START of the step,
 // so a sideways force that appears INSIDE the step, from nothing a contact reports, meets the full
@@ -109,15 +108,6 @@ public static class WheelTyreModel
         }
     }
 
-    // DIRECTIONAL GRIP (2026-11-12) — see the long note above OnContactModify. On by default;
-    // ROBOSIM_TYRE_ISOTROPIC=1 (or a validator flipping this) restores the one-number tyre for an A/B.
-    private static bool directional = true;
-    public static bool DirectionalGrip
-    {
-        get => directional;
-        set { directional = value; if (native.IsCreated) RebuildNative(); }
-    }
-
     private sealed class WheelSlot
     {
         public RobotMotorController owner;
@@ -148,7 +138,6 @@ public static class WheelTyreModel
         public float externalScale;     // force
         public float externalLateral;   // force, published for the coming step
         public bool traction;
-        public bool directional;        // lateral grip through the target velocity, rolling grip kept whole
         public float gravityDt;         // |g| * fixed dt: the speed a mu of 1 removes in one step
         public float lastMu;            // what the callback last set on this wheel (-1: no contact yet)
         public float lastLateral;       // the lateral velocity it keyed that on, u/s
@@ -160,7 +149,7 @@ public static class WheelTyreModel
     private static readonly Dictionary<RobotMotorController, RobotSlot> robots =
         new Dictionary<RobotMotorController, RobotSlot>();
     private static NativeArray<TyreEntry> native;
-    private static bool contactsSubscribed, modifySubscribed, lifetimeHooked, envChecked;
+    private static bool contactsSubscribed, modifySubscribed, lifetimeHooked;
 
     public static int RegisteredWheelCount => wheels.Count;
 
@@ -179,13 +168,6 @@ public static class WheelTyreModel
         ArticulationBody[] robotWheels, Vector3[] worldAxles, bool[] traction, float weight)
     {
         if (owner == null || root == null || robotWheels == null || worldAxles == null) return;
-        // ROBOSIM_TYRE_OFF=1 runs any batch validator on the isotropic wheel, for an A/B.
-        if (!envChecked)
-        {
-            envChecked = true;
-            if (System.Environment.GetEnvironmentVariable("ROBOSIM_TYRE_OFF") == "1") frictionEnabled = false;
-            if (System.Environment.GetEnvironmentVariable("ROBOSIM_TYRE_ISOTROPIC") == "1") directional = false;
-        }
         Unregister(owner);
         Prune();
 
@@ -313,7 +295,6 @@ public static class WheelTyreModel
                                           * (robot != null ? robot.weight : 1f), 1e-3f),
                 externalLateral = 0f,
                 traction = w.traction,
-                directional = directional,
                 gravityDt = Mathf.Abs(Physics.gravity.y) * Time.fixedDeltaTime,
                 lastMu = -1f,
                 lastLateral = 0f,
@@ -366,23 +347,6 @@ public static class WheelTyreModel
         return 0f;
     }
 
-    // The same, cleared on read, so a step in which no contact was reported reads as no load rather
-    // than as last step's — an airborne wheel must not keep the load it had on the floor. Written for
-    // a per-step consumer in the controller that was measured and removed; kept because that is the
-    // right shape for any future one, and Peek is not (it would hand an airborne wheel a stale load).
-    // Unused today — see RobotMotorController's note above the force limits before wiring it up.
-    public static float ConsumeNormalImpulse(ArticulationBody wheel)
-    {
-        for (int i = 0; i < wheels.Count; i++)
-        {
-            if (wheels[i].wheel != wheel) continue;
-            float v = wheels[i].normalImpulse;
-            wheels[i].normalImpulse = 0f;
-            return v;
-        }
-        return 0f;
-    }
-
     // The friction the callback last set on this wheel's contact, or -1 if it has not been touched
     // since registration. Trace-only: it is what the solver was given, one step ago.
     public static float PeekLastMu(ArticulationBody wheel)
@@ -431,19 +395,9 @@ public static class WheelTyreModel
         return force;
     }
 
-    // Set ROBOSIM_TYRE_DUMP_CONTACTS=1 to log every reported pair on the first few steps — the
-    // check that a wheel reading zero load has no pair at all rather than one that is being missed.
-    private static int dumpStepsLeft = -1;
-
     private static void OnContact(PhysicsScene scene, NativeArray<ContactPairHeader>.ReadOnly headers)
     {
         ContactEvents++;
-        if (dumpStepsLeft < 0)
-            dumpStepsLeft = System.Environment.GetEnvironmentVariable("ROBOSIM_TYRE_DUMP_CONTACTS") == "1" ? 3 : 0;
-        // Dump only steps in which a registered wheel is touching something — the first few events
-        // after a spawn are the robot's own parts settling against each other in mid-air.
-        bool dump = dumpStepsLeft > 0 && AnyWheelPair(headers);
-        if (dump) dumpStepsLeft--;
 
         // One event per step, with every pair in it: start the step's sums from zero.
         for (int i = 0; i < wheels.Count; i++) wheels[i].normalImpulse = 0f;
@@ -477,12 +431,6 @@ public static class WheelTyreModel
 
                 if (wa != null) wa.normalImpulse += normal;
                 if (wb != null) wb.normalImpulse += normal;
-                if (dump)
-                    Debug.Log($"[tyre contacts] {(pair.collider != null ? pair.collider.name : "?")} " +
-                              $"(wheel {(wa != null ? wa.wheel.name : "-")}) vs " +
-                              $"{(pair.otherCollider != null ? pair.otherCollider.name : "?")} " +
-                              $"(wheel {(wb != null ? wb.wheel.name : "-")}): {points} point(s), " +
-                              $"normal impulse {normal:0.000}, sum {impulse}");
 
                 // The reported impulse is the one applied to the FIRST body; the second receives its
                 // negative. A robot's own parts touching each other are not an external force.
@@ -490,21 +438,6 @@ public static class WheelTyreModel
                 if (rb != null && rb != ra) rb.externalImpulse -= impulse;
             }
         }
-    }
-
-    private static bool AnyWheelPair(NativeArray<ContactPairHeader>.ReadOnly headers)
-    {
-        for (int h = 0; h < headers.Length; h++)
-        {
-            ContactPairHeader header = headers[h];
-            for (int p = 0; p < header.pairCount; p++)
-            {
-                ContactPair pair = header.GetContactPair(p);
-                if (wheelById.ContainsKey(pair.colliderEntityId) || wheelById.ContainsKey(pair.otherColliderEntityId))
-                    return true;
-            }
-        }
-        return false;
     }
 
     // --- The tyre itself (may run off the main thread) ------------------------------------------
@@ -562,26 +495,21 @@ public static class WheelTyreModel
                 float muSide = t.muLat + (t.muLong - t.muLat) / (1f + x * x + extTerm);
 
                 float materialDynamic = pair.GetDynamicFriction(i);
-                float mu;
-                if (t.directional)
-                {
-                    // Rolling grip stays whole; only the sideways direction is let go. PhysX has one
-                    // friction number per point, so the sideways side goes through the TARGET
-                    // velocity instead: the solver is asked to leave this much sideways slip in
-                    // place, i.e. to take out only what a friction of muSide would take out in one
-                    // step (muSide * g * dt). Along the rolling direction the target is zero, so the
-                    // full material grip holds the tread to the floor there — which is what an omni
-                    // does, and what keeps a wheel turning with the ground while the robot slides.
-                    // The external-shove term still lowers the number itself: at rest there is no
-                    // slip to leave in place, so a steady push would otherwise meet the full 0.8.
-                    float keep = Mathf.Max(Mathf.Abs(lat) - muSide * t.gravityDt, 0f) * Mathf.Sign(lat);
-                    Vector3 lateralUnit = lateral / latMag;
-                    // The target is the velocity of the pair's FIRST body relative to its second;
-                    // `rel` is the wheel relative to the other body, so flip it when the wheel is second.
-                    pair.SetTargetVelocity(i, lateralUnit * (other ? -keep : keep));
-                    mu = t.muLat + (t.muLong - t.muLat) / (1f + extTerm);
-                }
-                else mu = muSide;
+                // Rolling grip stays whole; only the sideways direction is let go. PhysX has one
+                // friction number per point, so the sideways side goes through the TARGET
+                // velocity instead: the solver is asked to leave this much sideways slip in
+                // place, i.e. to take out only what a friction of muSide would take out in one
+                // step (muSide * g * dt). Along the rolling direction the target is zero, so the
+                // full material grip holds the tread to the floor there — which is what an omni
+                // does, and what keeps a wheel turning with the ground while the robot slides.
+                // The external-shove term still lowers the number itself: at rest there is no
+                // slip to leave in place, so a steady push would otherwise meet the full 0.8.
+                float keep = Mathf.Max(Mathf.Abs(lat) - muSide * t.gravityDt, 0f) * Mathf.Sign(lat);
+                Vector3 lateralUnit = lateral / latMag;
+                // The target is the velocity of the pair's FIRST body relative to its second;
+                // `rel` is the wheel relative to the other body, so flip it when the wheel is second.
+                pair.SetTargetVelocity(i, lateralUnit * (other ? -keep : keep));
+                float mu = t.muLat + (t.muLong - t.muLat) / (1f + extTerm);
 
                 // Only ever LOWER what the materials gave this contact. The wheel's own 0.8 wins the
                 // combine against the floor, so on the floor this is the blend; against a
@@ -598,7 +526,7 @@ public static class WheelTyreModel
                 // tread has no such catch: the rollers are already turning.
                 pair.SetDynamicFriction(i, mu);
                 pair.SetStaticFriction(i, Mathf.Min(pair.GetStaticFriction(i), mu));
-                float reported = t.directional ? Mathf.Min(muSide, mu) : mu;
+                float reported = Mathf.Min(muSide, mu);
                 if (reported < lowest) lowest = reported;
                 t.lastLateral = lat;
             }

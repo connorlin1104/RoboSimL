@@ -264,7 +264,7 @@ public static class DrivetrainTuning
         // 2026-11-12: the damping alone NEVER did this — a PhysX velocity drive is a velocity
         // constraint bounded by forceLimit, so it gave full stall torque at every speed below its
         // target. Enforcing the curve on the force limit was built and measured out — it cost a third
-        // of the pivot and most of the moving turn; see "THE MOTOR CURVE" in RobotMotorController.
+        // of the pivot and most of the moving turn; see Docs/Drivetrain-Experiments.md.
         r.damping = r.stallTorque / freeSpeedDeg;
 
         // The brake: what the drive may pull when the sticks are centred and a wheel still spins —

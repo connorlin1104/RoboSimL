@@ -365,7 +365,7 @@ public class RobotMotorController : MonoBehaviour
     // together, and bolted parts do not push each other apart. Anything that collides only once a
     // mechanism moves — a claw closing onto the frame — still collides, because it does not overlap
     // here. Robots arrive from player CAD (see the upload pipeline), so this has to be automatic
-    // rather than a note in a README. Pass a report list (RaisedLiftOverlapProbe does) to get the
+    // rather than a note in a README. Pass a report list to get the
     // offending pairs back, so the geometry can be corrected at the source.
     public static int IgnoreBuiltInSelfOverlaps(ArticulationBody root, List<string> report = null)
     {
@@ -427,11 +427,6 @@ public class RobotMotorController : MonoBehaviour
     // must not be left holding a spring tuned for someone else's robot: sag scales with the share of
     // the weight each wheel carries, so the wrong stiffness is the wrong ride height and the wrong
     // split. Travel and the stops are geometry and stay exactly as the rig built them.
-    // ROBOSIM_DROOP_OFF=1 locks every droop joint rigid, so any batch validator can be run against
-    // the drivetrain as it was before the travel existed. The A/B switch, as ROBOSIM_TYRE_OFF is for
-    // the tyre: two changes landed together here and only a switch can say which one moved a number.
-    private static bool DroopDisabled =>
-        System.Environment.GetEnvironmentVariable("ROBOSIM_DROOP_OFF") == "1";
 
     private void BakeDroopSprings(ArticulationBody root)
     {
@@ -445,12 +440,6 @@ public class RobotMotorController : MonoBehaviour
             ArticulationBody droop = parent != null ? parent.GetComponent<ArticulationBody>() : null;
             if (droop == null || droop.jointType != ArticulationJointType.PrismaticJoint) continue;
             if (!droop.name.StartsWith(WheelDroopNamePrefix)) continue;
-
-            if (DroopDisabled)
-            {
-                droop.linearLockX = ArticulationDofLock.LockedMotion;
-                continue;
-            }
 
             ArticulationDrive d = droop.xDrive;
             d.stiffness = stiffness;
@@ -524,7 +513,6 @@ public class RobotMotorController : MonoBehaviour
         return depth > RestPoseOverlapEpsilon;
     }
 
-    public static bool OverlapsAtRest(Collider a, Collider b) => OverlapsAtRest(a, b, out _);
 
     // Everything Awake does, minus the input actions — public for the same reason
     // Dr4bBallast.BakeDrive and JointCoupler.BakeDrive are: edit-mode Physics.Simulate never runs
@@ -1384,31 +1372,6 @@ public class RobotMotorController : MonoBehaviour
     private const float StickCentredThrow = 1e-3f;
     private bool parkHoldLatched;
 
-    // SHARING A RAIL'S TORQUE BY THE LOAD EACH WHEEL CARRIES — built, measured, removed. Do not
-    // rebuild it without reading this.
-    //
-    // The reasoning was sound and the asymmetry it aimed at is real: brakeTorque is mu*m*g*f*r/N, one
-    // N-th of what it takes to stop the ROBOT, and a rigid chassis on a rail of three unevenly spaced
-    // wheels rests on two of them — 654V_v3's right rail measures 220% / 56% / 1% of the even share
-    // and repeats to the percent every run. So a wheel carrying almost nothing was being handed a
-    // robot-sized brake. WheelTyreModel.ConsumeNormalImpulse exists for this and nothing else.
-    //
-    // It cost far more than it bought. A contact impulse is a per-step quantity and it is violently
-    // noisy — the same wheel reads 0, then 699, then 244 on consecutive samples of a turn — so using
-    // it as a torque multiplier is a force limit dithering at 100 Hz. 654V_v1's moving turn went
-    // 455 -> 155 degrees, its "spinning, then throttle" case 453 -> 9, and mean slip 0.45 -> 1.85 u/s
-    // with 14 wheel direction changes where there had been none. Filtering the load onto a 0.2 s time
-    // constant recovered most of the yaw (317 / 421) but still left slip at 3.66 against 0.45: better,
-    // never as good, and still a robot sliding where it used to grip.
-    //
-    // And the fault it was built for turned out to be the parking hold instead. Once DriveForceLimit
-    // asked whether the ROBOT was parked rather than one wheel, every symptom went: 654V_v3 on the
-    // field, released out of a full turn, went from its right rail crossing the park gate at +0.00 s
-    // with four wheels LOCKED, to all six crossing together at +0.51 s with none locked. With the
-    // share removed on top of that, MovingTurnValidation is bit-for-bit the pre-change baseline.
-    // A wheel carrying no load is not, in the end, a wheel that needs less brake — it is a wheel
-    // whose contact cannot transmit the brake it is given, which the contact already handles.
-
     // --- Force limits ---------------------------------------------------------------------------
     // Same struct-swap shape as MotorActuator.EnterHold/ExitHold, including the per-wheel tracker
     // that keeps it from rewriting six drives on every one of the 100 physics steps a second.
@@ -1606,25 +1569,8 @@ public class RobotMotorController : MonoBehaviour
         return Mathf.Lerp(brakeTorque, stallTorque, Mathf.Clamp01(stickThrow));
     }
 
-    // THE MOTOR CURVE — built and measured out, 2026-11-12. Read before rebuilding it.
-    //
-    // A DC motor at a fraction s of full voltage makes stall * (s - w/free). DrivetrainTuning
-    // describes exactly that (damping = stall/free), but a PhysX velocity drive is a velocity
-    // constraint bounded by forceLimit (see the parking-gate note above), so the drive gives full
-    // stall torque at every speed below its target and the damping shapes nothing. Visible pushing
-    // a wall: at 0.3 stick 360RpmDrivetrain's wheels spin at the commanded 643 deg/s where a real
-    // motor would stall with them gripping, and a spinning wheel has no sideways grip, so the robot
-    // wanders along the wall (WallPushProbe: 0.46-1.12 u in 3 s at 0.3-0.6 stick).
-    //
-    // Capping the accelerating quadrant's force limit on the curve every step fixed that (0.01-0.06 u)
-    // and cost far too much everywhere else, measured on the bare floor (curve off -> on):
-    //     standing pivot, deg in 1.5 s     360Rpm 549 -> 360   v1 469 -> 293   v2 342 -> 222   v3 336 -> 224
-    //     arc, full throttle + half turn   360Rpm 130 -> 61    v1 104 -> 31    v2  69 -> 16    v3  69 -> 13
-    //     1 s launch, u                    360Rpm 14.5 -> 13.3 ... v3 8.1 -> 7.9
-    // Turning while driving is the outer rail pushing past the inner, and an outer rail already at its
-    // commanded speed has no torque left on the curve. Every turn rate the drivetrain was tuned and
-    // driven against would have to be re-derived. Not worth it for a wall push at part throttle.
-
+    // (Capping the force limit on the motor curve was built and measured out 2026-11-12: see
+    // Docs/Drivetrain-Experiments.md.)
 
     // The wheel is turning the motor rather than the other way round: commanded into reverse,
     // commanded to a dead stop, or commanded SLOWER than it is turning. One definition, in one
