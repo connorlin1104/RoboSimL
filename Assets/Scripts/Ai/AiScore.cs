@@ -67,7 +67,7 @@ public class AiScore : MonoBehaviour
         NoGoal,         // no goal was given, or it has no place for this piece
         NoRoute,        // there is no way to the goal
         Lost,           // what it was taking there is no longer in its scoring intake
-        Stuck,          // one of the steps went on too long
+        Stuck,          // one of the steps went on too long, or it stuck on the way to the goal
         OffTarget,      // it backed in, and the piece was not over the goal
         Missed,         // it let go, and the goal does not have the piece in its place
     }
@@ -277,6 +277,7 @@ public class AiScore : MonoBehaviour
     {
         if (!StillOn()) return;
         if (driver.State == AiDriver.DriveState.NoRoute) { End(ScoreState.Failed, Failure.NoRoute); return; }
+        if (driver.State == AiDriver.DriveState.Stuck) { End(ScoreState.Failed, Failure.Stuck); return; }
         if (driver.State == AiDriver.DriveState.Arrived) Enter(ScoreState.LiningUp);
     }
 

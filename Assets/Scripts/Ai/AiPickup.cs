@@ -52,6 +52,7 @@ public class AiPickup : MonoBehaviour
         NotAPiece,      // asked to pick up something that is not a loose game piece
         Full,           // the intake had no room when it was asked
         NoRoute,        // there is no way to the piece
+        Stuck,          // it stuck on the way to the piece, and could not get itself free
         Missed,         // the mouth got to where the piece is, or ran out of time, with nothing in it
         Taken,          // another intake has it
         Gone,           // the piece no longer exists
@@ -164,6 +165,7 @@ public class AiPickup : MonoBehaviour
         if (State == PickupState.Approaching)
         {
             if (driver.State == AiDriver.DriveState.NoRoute) { Fail(Failure.NoRoute); return; }
+            if (driver.State == AiDriver.DriveState.Stuck) { Fail(Failure.Stuck); return; }
             if ((Where(Target) - plannedFor).magnitude > retargetWhenMoved) { Approach(); return; }
             if (driver.State != AiDriver.DriveState.Arrived) return;
 
