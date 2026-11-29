@@ -9,6 +9,42 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - AI robots are 654V_v3 only for now (the one meta robot).
 - The autonomous period is deferred — handled later as its own scripted routine.
 
+## Where we are (2026-11-27)
+- Branch `ai-slice1`. Nothing of the AI is merged to main.
+- **Slice 1 — one AI v3 scores on its own: 1a to 1e are built and checked. 1f is left.**
+  - 1e (the stuck watchdog) was finished 11-27: all seven AI checks green on the final code, and its 16 mutants all killed.
+  - 1f is a measurement on the iPhone 13, so it is Connor's to run. Steps are under Performance.
+    - No code waits on it. It decides whether the AI robots must be made lighter before four of them share a field.
+- What ONE AI robot can do today:
+  - drive anywhere on the field, round the goals, the walls and the loose pieces (A* + pure pursuit, 1b);
+  - pick a cup up off the floor (1c);
+  - carry it to a goal and score it (1d);
+  - get itself unstuck when it runs into something its plan did not know about (1e).
+- What decides WHAT it does: nothing yet.
+  - The test fixture (`AiRobotSpawner`) hands it one cup, one goal and one point to drive to.
+- A* is built. **Hungarian (task assignment) is not started**, and neither is anything else in "STILL TO BUILD".
+- Next, in order (see Build order):
+  1. 1f: 2 robots on the phone.
+  2. Score counter, match clock, alliances.
+  3. The other task controllers (matchload, Toggle, goal, block).
+  4. Four robots, and the second performance gate.
+  5. Assignment (Hungarian) with the Communication knob.
+- 🔨 Waiting on Connor:
+  - Is a cup meant to go on an EMPTY goal? It never settles there (see 1d).
+  - Cups arrive upside down. On a pin that sits 0.16 units high and is counted 3 s late (see 1d).
+  - A parked v3 drifts 0.0011 units/s. Not looked into.
+  - **An AI robot does not go round another robot. It hits it** (see 1e): measured, the player's parked robot was shoved 14 units.
+    - Worth doing before four robots share a field: "other robots as cost zones" under Layer 2.
+  - `LiteScene.unity` is committed on this branch WITH the test AI robot in it (`6242306`). Take it out before merging to main, unless the Lite field should ship with one.
+  - The v3 prefab's robotId is `ryan-cascaderobot`, not `654v-v3` — intended?
+- How to check the AI code (all headless; quit the editor first, or the run silently does nothing):
+  - Edit mode, with `-quit`: `-executeMethod AiInputIsolationValidation.RunBatchValidate`, and the same for `AiNavigationValidation`.
+  - Real Play sessions, WITHOUT `-quit`: `-executeMethod X.RunBatch` for `AiPlaySessionValidation`, `AiDriveSessionValidation`, `AiPickupSessionValidation`, `AiScoreSessionValidation`; and `AiDriveSessionValidation.RunBatchStuck`.
+    - Add `-aiPlayOut <file>` to get every claim, one per line.
+  - Each Play session is 1.5 to 2.5 minutes on a quiet machine, and several times that on this Mac when it is busy.
+  - This Mac has 8 GB. Quit Spotify, the iOS Simulator and spare Rider windows first.
+    - On 11-27 a run was killed for lack of memory with those open. With them shut, the seven checks took 11 minutes between them.
+
 ## ✅ BUILT
 - ✅ **Slice 1a — a second v3 that only code can drive** (2026-11-23, branch `ai-slice1`).
   - `AiRobot.Spawn` (`Assets/Scripts/Robot/AiRobot.cs`): instantiates the robot under an INACTIVE parent, cuts it off, then lets it wake.
@@ -28,7 +64,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - It ends with a CONTROL: an uncut second robot drives off with the player's stick, and destroying it switches the player's controls off.
     - This is the starting point for the 🔨 headless self-play runner.
 - ✅ **Slice 1b — it drives to a point, round what is in the way** (2026-11-24, branch `ai-slice1`).
-  - `AiDriver` (`Assets/Scripts/Ai/AiDriver.cs`): `DriveTo(point)`, `Stop()`, `State` (Idle / Driving / Arrived / NoRoute).
+  - `AiDriver` (`Assets/Scripts/Ai/AiDriver.cs`): `DriveTo(point)`, `Stop()`, `State` (Idle / Driving / Arrived / NoRoute, and Stuck since 1e).
     - Every AI robot has one. `AiRobot.MakeAi` adds it.
     - Its ONLY output is `SetManualInput`. It never writes a transform or a velocity.
     - It runs before `RobotMotorController` (execution order −10), so a command is used in the step it was made.
@@ -85,7 +121,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       - The capture is `IntakePull`'s, exactly as for a player.
       - The intake runs only while closing. Off on the way there, off again after.
     - Which intake: the one whose mouth is lowest (`AiPickup.FloorIntake`). On v3 that is GroundIntake.
-    - A failure says why: NoIntake, NotAPiece, Full, NoRoute, Missed, Taken, Gone.
+    - A failure says why: NoIntake, NotAPiece, Full, NoRoute, Missed, Taken, Gone. (And Stuck, since 1e.)
       - Missed = the mouth got level with the piece with nothing in it, or 6 s of closing ran out.
       - Taken = another intake has it (the player got there first).
     - If the piece is knocked more than 1 unit while the robot is on its way, it plans again.
@@ -178,7 +214,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       - Forward on the wrist is taken to point the intake down. True of v3.
     - A failure says why: NoMechanism, NothingHeld, NoGoal, NoRoute, Lost, Stuck, OffTarget, Missed.
       - Lost = the piece is no longer in the scoring intake.
-      - Stuck = a step took over 8 s. The drive across the field is not timed.
+      - Stuck = a step took over 8 s. The drive across the field is not timed: since 1e the driver watches that itself, and its Stuck ends the score as Stuck too.
       - OffTarget = it backed in and the piece was more than 0.4 units from the goal's middle. It does NOT let go.
       - Missed = it let go, and the goal does not have the piece in its place.
     - However it ends once the lift has moved, it pulls clear and stows FIRST, then says how it ended.
@@ -269,6 +305,61 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Twice on 11-27 a session ran out of time with every claim it had reached holding.
       - Once Unity took 7 minutes to load (an iOS Simulator was booting). Once macOS's own night-time indexing was running.
     - Run again on a quiet machine before believing a "timed out".
+- ✅ **Slice 1e — it gets itself unstuck** (2026-11-27, branch `ai-slice1`).
+  - It is part of `AiDriver`, and only watches a ROUTE (`DriveTo`).
+    - A `Reach` is not watched. Whoever asked for one knows how long it should take: the pickup gives up after 6 s, a scoring step after 8.
+  - Stuck = on a route for 2 s without the middle of its wheels moving half a unit (`stuckSeconds`).
+    - On a route the robot is always being told to roll or to turn, so one that goes nowhere is being held.
+    - Turning on the spot is not a problem: a half turn carries the middle of the wheels 0.87 units, in under a second.
+      - A separate "or it turned 15 degrees" rule was written and taken out again. Nothing needed it.
+    - Healthy runs: the longest any went without getting anywhere was 0.57 s, in that half turn.
+  - What it does about it:
+    1. Backs straight up 3 units (`backOff`), at 4 units/s. If it cannot, it gives that up after 2.5 s.
+    2. Marks a SNAG where its nose was: floor that costs 20 times extra, out to the robot's own width + 0.4 (4.0 units on v3).
+       - The plan cannot see what stopped it. It is taken to be a thing about as wide as the robot.
+       - A cost, not a wall: if the only way is through the snag, the route still goes through it.
+    3. Plans again from where the back-off left it.
+  - Three tries per drive (`unstickTries`). Stuck a fourth time, it stops and `State` says **Stuck**.
+    - Snags and tries are forgotten at the next `DriveTo`.
+    - `AiPickup` and `AiScore` take Stuck for an answer: Failed, with `Why` = Stuck. Before 1e they would have waited for ever.
+  - `State` stays Driving while it backs off, and `Reaching` stays false, so nothing waiting on the driver mistakes it for an arrival. `BackingOff` and `BackedOff` say what is going on.
+  - Measured on v3, LiteScene, 2026-11-27, a crate 3 units wide put across a 13-unit lane after the plan was made:
+    - Hit it, pushed for 2.0 s, backed off 3.0 units, went round, arrived: 8.0 s in all. The open lane takes 1.9 s.
+    - Same again the other way: 7.9 s. One back-off each time.
+    - With no way round (planning off): three back-offs, then Stuck, after 13.2 s.
+  - **It does NOT make the robot go round another robot.** Measured the same day:
+    - Sent on a line through the player's parked robot, side-on, the AI robot never stuck. It hit it at about 15 units/s and shoved it 14 units.
+    - Six omni wheels do not hold a robot sideways. A parked robot is not an obstacle, it is a thing that gets pushed.
+    - So robots need pricing BEFORE they are hit (Layer 2, "other robots as cost zones"). The watchdog only covers what cannot be pushed.
+  - To watch it: there is no crate in the game. Stand something solid in the robot's way while it drives — a Cube with a Box Collider dropped into the scene in Play mode will do — and select the AI robot.
+    - Its snags are drawn as red circles. Do NOT save the scene.
+- ✅ **Checks for 1e.**
+  - A second session in `AiDriveSessionValidation`: `RunBatchStuck` (a REAL Play session, headless, 15 claims, about 80 s).
+    - No crate: a half turn on the spot is not taken for being stuck.
+    - The crate, both ways along the lane: runs into it, backs off about 3 units, goes round, arrives.
+    - CONTROL: with the watchdog off the same run pushes on the crate for 8 s and never arrives.
+    - No way round: backs off three times, says Stuck, and its wheels are told nothing afterwards.
+    - A pickup and a score on a robot whose drivetrain is switched off: both end Failed, Stuck. The score keeps its cup.
+  - The drive session (`RunBatch`) gained one claim, so it has 22: none of its five planned runs backs off.
+    - The longest any of them goes without getting anywhere is 0.77 s. Stuck is 2.0.
+    - Its "planning off" control ends differently now, and it is the watchdog on a real goal instead of a crate:
+      - the robot runs into the central goal, backs off it three times, and says Stuck after 14.6 s. Before 1e it pushed on the goal for 20 s.
+  - All seven AI checks green 11-27 on the code as it stands:
+    - `AiInputIsolationValidation` 65 checks, `AiNavigationValidation` 441 checks.
+    - `AiPlaySessionValidation` 22 claims, `AiDriveSessionValidation` 22 and 15 (`RunBatchStuck`), `AiPickupSessionValidation` 36, `AiScoreSessionValidation` 45.
+  - Mutation tests: 16 mutants, all killed, none survive.
+    - Never stuck. Stuck after 0.08 s. Stuck after 0.5 s.
+      - The last two were run against the drive session as well, and it goes red on both.
+      - At 0.5 s its new claim is one of the seven that fail (backed off 3 times). At 0.08 s the robot never arrives, and the run stops there.
+    - No snag marked. Backs off forwards. Backs off 0.9 units. The back-off flagged as a Reach. No back-off timeout.
+    - Never gives up. Gives up at once. Tries not forgotten at the next drive. No brake on Stuck.
+    - Pickup ignores Stuck. Score ignores Stuck. Pickup says NoRoute. Score says NoRoute.
+  - Two things the checks taught, both about the TESTS, not the robot:
+    - A robot that gives up springs 0.13 to 0.17 units back off what it was pushing. "It did not move" is the wrong claim; "its wheels are told nothing" is the right one.
+    - Switching a drivetrain off while the robot is still rolling leaves its wheels turning. A test that wants a robot that cannot move has to let it stop first.
+  - NOT covered:
+    - Beached on a cup, or hooked on a Toggle: the two things the watchdog was asked for. Neither could be made to happen on purpose. The crate stands in for both.
+    - A snag in a place with no way round except through it.
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - 🔨 **Score counter.** There is no scoring anywhere. Today "scored" only means
@@ -284,9 +375,6 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - Needed: 4 start poses, alliance per slot, AI vs human per slot.
   - Reuse `RobotSpawner.Watching` (one watcher per robot) for footprint placement and fall recovery.
 - 🔨 **AI brain** — everything in Layers 1, 3 and 4 below. Layer 2 (getting there) is built, less the list under it.
-- 🔨 **Stuck watchdog.** Robots beach on cups and hook on Toggles.
-  - Without recovery, an AI robot that snags stays stuck all match.
-  - Seen 11-24: driven straight at a goal with planning off, the robot sat pushing on it for 20 s.
 - 🔨 **Difficulty knobs + UI** (Communication etc.) and presets on a settings screen.
 - 🔨 **Headless self-play runner** in batch mode, for SPSA and for regression tests.
   - Proven possible: `AiPlaySessionValidation` already runs a real Play session headless.
@@ -345,14 +433,15 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 
 ## Layer 2 — Getting there (A* + pure pursuit)
 - ✅ Built in slice 1b: see BUILT. What it does NOT do yet:
-  - 🔨 Other robots are not obstacles. An AI robot will drive straight into the player's.
+  - 🔨 Other robots are not obstacles. An AI robot drives straight into the player's, and shoves it (14 units, measured in 1e).
     - Planned: other robots as moving cost zones.
   - 🔨 The route is not re-planned as pieces get knocked about.
     - It plans on `DriveTo`, when it is 2.5 units off its route, and after a turn on the spot.
   - The TARGET cup is still priced like any other piece. It turned out not to matter (slice 1c):
     - A route to a priced cup still ends ON the cup. Checked on both fields.
     - And the robot stops 4.3 units short of it, outside the cup's own 2.2-unit cost ring.
-  - 🔨 Stuck watchdog: no progress for N seconds → back up, replan.
+  - ✅ Stuck watchdog (slice 1e): no progress for 2 s → back up, mark the spot, plan again. See BUILT.
+    - 🔨 A robot that ends Stuck just sits there. Nothing above it asks what next.
   - 🔨 Each AI robot builds its own grid (about 5000 PhysX queries, once). Share one when there are three.
 - Tried and taken out (11-24): an exact answer per cell — ask PhysX whether anything is within the robot's radius of the cell's middle.
   - Same run, only that changed: the robot passed the central goal 0.69 units clear instead of 1.00. Nothing else moved.
@@ -464,7 +553,12 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 ## Performance
 - The iPhone 13 already misses 60 fps with ONE robot.
   - LiteScene 22 ms; Serious heat → 30 fps. See `Docs/Device-Performance.md`.
-- Gate 1 (slice 1): measure 2 robots.
+- Gate 1 (slice 1f): measure 2 robots. 🔨 Connor, on the phone:
+  - Build `ai-slice1` to the iPhone 13. Its LiteScene has the test AI robot in it.
+  - Follow "Before each run" and "Turning it on" in `Docs/Device-Performance.md`, then its run 4: Lite Field, 10 minutes driving.
+  - Compare with the same run from a build WITHOUT the AI robot (main), not with the September table: the field was decimated since.
+  - The numbers that matter: `cpu_main_ms` (a second robot is a second set of physics) and `gpu_ms`, in the first 2.5 minutes while the phone is cool.
+  - The AI robot fetches its cup and scores in the first 15 s, then stands still. It is still simulated and drawn.
 - Gate 2 (before assignment): measure 4 v3s.
 - If it doesn't fit, make the AI robots lighter BEFORE writing more AI.
   - Options: decimated meshes (see `3b9897e`) or fewer physics parts.
@@ -475,8 +569,8 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
    2. ✅ Drive to a fixed point with pure pursuit; then add A*.
    3. ✅ Pick up one cup.
    4. ✅ Handoff → line up → raise → back in → outtake → leave → stow.
-   5. Stuck watchdog.
-   6. Measure 2 robots on the iPhone 13.
+   5. ✅ Stuck watchdog.
+   6. Measure 2 robots on the iPhone 13. (Connor, on the phone: see Performance.)
 2. 🔨 Score counter + match clock + alliances.
 3. The remaining task controllers (matchload, Toggle, goal, block).
 4. 4-robot spawning + perf Gate 2.
