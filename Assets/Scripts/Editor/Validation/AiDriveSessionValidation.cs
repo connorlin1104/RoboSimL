@@ -28,9 +28,21 @@ using Scene = UnityEngine.SceneManagement.Scene;
 // drives through the cup, and drives into the goal. If either stops being true, the runs above have
 // stopped showing that the planning is what kept the robot clear.
 //
+// A SECOND SESSION, RunBatchStuck, is slice 1e: the driver getting itself unstuck. A crate is put
+// down across the robot's way AFTER its plan of the field was made, so no route knows it is there:
+//
+//   - first, with no crate: a half turn on the spot is not taken for being stuck;
+//   - it runs into the crate, backs off, goes round, and arrives — both ways along the same lane;
+//   - CONTROL: with the watchdog off, the same run pushes on the crate and never arrives;
+//   - with nothing it can do about it (the planning off, so every try is the same straight line)
+//     it backs off as often as it is allowed, then stops and says Stuck;
+//   - and a pickup and a score that stick on the way end as Failed, Stuck — on a robot whose
+//     drivetrain has been switched off under it, which sticks without a crate.
+//
 // HOW IT RUNS. In batch mode, WITHOUT -quit — see HeadlessPlaySession, which is the harness under it:
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiDriveSessionValidation.RunBatch
+//         (or AiDriveSessionValidation.RunBatchStuck)
 //         [-aiPlayOut <file>]     every claim, one per line, plus anything logged along the way
 //         [-aiDriveTrace]         and where the robot was, ten times a second, on every run
 //
@@ -41,6 +53,7 @@ using Scene = UnityEngine.SceneManagement.Scene;
 public static class AiDriveSessionValidation
 {
     private const string Name = "AiDriveSessionValidation";
+    private const string StuckName = "AiStuckSessionValidation";
     private const string Prefix = Name + ".";
     private const string ModelKey = Prefix + "Model";
     private const string HadModelKey = Prefix + "HadModel";
@@ -54,11 +67,18 @@ public static class AiDriveSessionValidation
     private const float Untouched = 0.05f;  // units a cup may be found from where it was and still not have been moved
     private const float Knocked = 0.5f;     // units that count as a cup having been driven through
 
-    static AiDriveSessionValidation() => Register(Name, Session, Restore, 480);
-
-    public static void RunBatch()
+    static AiDriveSessionValidation()
     {
-        RequireBatchMode(Name);
+        Register(Name, Session, Restore, 480);
+        Register(StuckName, StuckSession, Restore, 600);
+    }
+
+    public static void RunBatch() => Start(Name);
+    public static void RunBatchStuck() => Start(StuckName);
+
+    private static void Start(string session)
+    {
+        RequireBatchMode(session);
         SessionState.SetBool(TraceKey, Environment.GetCommandLineArgs().Contains("-aiDriveTrace"));
 
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
@@ -81,7 +101,7 @@ public static class AiDriveSessionValidation
         PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, entry.id);
         PlayerPrefs.Save();
 
-        Begin(Name);
+        Begin(session);
     }
 
     private static void Restore()
@@ -106,10 +126,16 @@ public static class AiDriveSessionValidation
         public float closestToPost = float.PositiveInfinity; // the gap between its body and the watched post
         public int corners;             // corners in the route it planned
         public bool setOff;             // the driver was driving once the run had been asked for
+        public AiDriver.DriveState endedAs; // what the driver said when the run was over
+        public int backedOff;           // times it backed off something it stuck on, counted here
+        public float backedBy;          // the furthest one of those took it, straight back
+        public bool saidReaching;       // ...and whether the driver ever called one a Reach
+        public float stillFor;          // the longest it went without getting anywhere
     }
 
     private static AiDriver driver;
     private static RobotMotorController ai;
+    private static float floor;         // the height of the floor the robot stands on
     private static Vector2 bodyCentre;  // the robot's footprint, about Where(), in its own frame:
     private static float bodyHalfLength, bodyHalfWidth; // (forward, right) to the middle, then half its size each way
 
@@ -142,7 +168,8 @@ public static class AiDriveSessionValidation
 
     // `send` is what asks for the run when it is not this file calling DriveTo itself — moving the
     // fixture's Drive Target — and the driver is then given a second to pick it up.
-    private static IEnumerable Run(string label, Vector2 to, Vector2? post, float postRadius, Trip trip, Action send = null)
+    private static IEnumerable Run(string label, Vector2 to, Vector2? post, float postRadius, Trip trip, Action send = null,
+        float seconds = TripSeconds)
     {
         Doing = label;
         bool trace = SessionState.GetBool(TraceKey, false);
@@ -164,22 +191,33 @@ public static class AiDriveSessionValidation
             : Vector2.zero;
 
         float started = Time.time, nextTrace = Time.time;
-        while (driver.State == AiDriver.DriveState.Driving && Time.time - started < TripSeconds)
+        bool backing = false;
+        Vector2 backFrom = default, backFacing = default;
+        while (driver.State == AiDriver.DriveState.Driving && Time.time - started < seconds)
         {
             Vector3 velocity = ai.GetComponent<ArticulationBody>().linearVelocity;
             trip.topSpeed = Mathf.Max(trip.topSpeed, Flat(velocity).magnitude);
+            trip.stillFor = Mathf.Max(trip.stillFor, driver.StillFor);
+            if (driver.BackingOff && !backing) { trip.backedOff++; backFrom = Where(); backFacing = Facing(); }
+            backing = driver.BackingOff;
+            if (backing)
+            {
+                trip.backedBy = Mathf.Max(trip.backedBy, Vector2.Dot(backFrom - Where(), backFacing));
+                trip.saidReaching |= driver.Reaching;
+            }
             trip.rolledPast = Mathf.Max(trip.rolledPast, Vector2.Dot(Where() - to, inbound));
             if (post.HasValue) trip.closestToPost = Mathf.Min(trip.closestToPost, GapToPost(post.Value, postRadius));
             if (trace && Time.time >= nextTrace)
             {
                 nextTrace += 0.1f;
                 AiPurePursuit.Command c = driver.LastCommand;
-                Note($"  t {Time.time - started,5:F2}  at ({Where().x,6:F2}, {Where().y,6:F2})  heading {Mathf.Atan2(Facing().x, Facing().y) * Mathf.Rad2Deg,6:F1}  " +
+                Note($"  t {Time.time - started,5:F2}  {(backing ? "BACK" : "    ")} at ({Where().x,6:F2}, {Where().y,6:F2})  heading {Mathf.Atan2(Facing().x, Facing().y) * Mathf.Rad2Deg,6:F1}  " +
                      $"speed {Flat(velocity).magnitude,5:F2}  throttle {c.throttle,5:F2}  turn {c.turn,5:F2}  limit {c.speedLimit,5:F2}  off route {c.offRoute:F2}  " +
                      $"yaw {ai.GetComponent<ArticulationBody>().angularVelocity.y * Mathf.Rad2Deg,6:F1}");
             }
             yield return null;
         }
+        trip.endedAs = driver.State;
         trip.arrived = driver.State == AiDriver.DriveState.Arrived;
         trip.seconds = Time.time - started;
         if (!trip.arrived) driver.Stop();
@@ -194,11 +232,44 @@ public static class AiDriveSessionValidation
         trip.driftAfter = (Where() - saidArrivedAt).magnitude;
         trip.endsOff = (Where() - to).magnitude;
         Note($"{label}: {(trip.arrived ? "arrived" : "DID NOT ARRIVE")} in {trip.seconds:F1} s, ends {trip.endsOff:F2} off, top speed {trip.topSpeed:F1}, " +
-             $"rolled past by {trip.rolledPast:F2}, moved {trip.driftAfter:F2} after, {trip.corners} corners" +
+             $"rolled past by {trip.rolledPast:F2}, moved {trip.driftAfter:F2} after, {trip.corners} corners, longest without getting anywhere {trip.stillFor:F2} s" +
+             (trip.backedOff > 0 ? $", backed off {trip.backedOff} times (by {trip.backedBy:F2} at most), ended {trip.endedAs}" : "") +
              (post.HasValue ? $", closest to the post {trip.closestToPost:F2}" : ""));
     }
 
-    // --- The session ----------------------------------------------------------------------------
+    // --- The sessions ---------------------------------------------------------------------------
+
+    // What both sessions start from: the two robots, the AI one's body measured off its colliders
+    // while it stands square to the field, the central goal, and the cup standing beside it.
+    private static bool FindTheField(out RobotMotorController player, out GoalStackMagnet central, out Rigidbody cup)
+    {
+        central = null;
+        cup = null;
+        RobotMotorController[] robots = Object.FindObjectsByType<RobotMotorController>(FindObjectsSortMode.None);
+        ai = robots.FirstOrDefault(m => m.GetComponentInParent<AiRobot>() != null);
+        player = robots.FirstOrDefault(m => m.GetComponentInParent<AiRobot>() == null);
+        driver = ai != null ? ai.GetComponentInParent<AiDriver>() : null;
+        Claim(robots.Length == 2 && ai != null && player != null && driver != null,
+            $"two robots are on the field, the player's and an AI one with a driver (found {robots.Length})");
+        if (driver == null || player == null) return false;
+
+        RobotSpawner.TryGetWorldFootprint(ai.gameObject, out Bounds stands);
+        Vector2 f0 = Facing(), r0 = new Vector2(f0.y, -f0.x);
+        Vector2 toMiddle = Flat(stands.center) - Where();
+        bodyCentre = new Vector2(Vector2.Dot(toMiddle, f0), Vector2.Dot(toMiddle, r0));
+        bodyHalfLength = Mathf.Abs(f0.x) * stands.extents.x + Mathf.Abs(f0.y) * stands.extents.z;
+        bodyHalfWidth = Mathf.Abs(r0.x) * stands.extents.x + Mathf.Abs(r0.y) * stands.extents.z;
+        floor = stands.min.y;
+
+        central = Object.FindObjectsByType<GoalStackMagnet>(FindObjectsSortMode.None)
+            .OrderBy(g => (SolidBounds(g.gameObject).center - FieldCentre()).sqrMagnitude).First();
+        Bounds goal = SolidBounds(central.gameObject);
+        cup = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None)
+            .Where(r => !r.isKinematic && r.name.StartsWith("Cup", StringComparison.Ordinal) && SolidBounds(r.gameObject).min.y < goal.min.y + 0.2f)
+            .OrderBy(r => (Flat(SolidBounds(r.gameObject).center) - Flat(goal.center)).sqrMagnitude).FirstOrDefault();
+        Claim(cup != null, "there is a cup standing on the floor");
+        return cup != null;
+    }
 
     private static IEnumerator Session()
     {
@@ -207,36 +278,13 @@ public static class AiDriveSessionValidation
         foreach (object _ in Hold(Rest)) yield return null;
 
         Doing = "the field";
-        RobotMotorController[] robots = Object.FindObjectsByType<RobotMotorController>(FindObjectsSortMode.None);
-        ai = robots.FirstOrDefault(m => m.GetComponentInParent<AiRobot>() != null);
-        RobotMotorController player = robots.FirstOrDefault(m => m.GetComponentInParent<AiRobot>() == null);
-        driver = ai != null ? ai.GetComponentInParent<AiDriver>() : null;
-        Claim(robots.Length == 2 && ai != null && player != null && driver != null,
-            $"two robots are on the field, the player's and an AI one with a driver (found {robots.Length})");
-        if (driver == null || player == null) yield break;
+        if (!FindTheField(out RobotMotorController player, out GoalStackMagnet central, out Rigidbody cup)) yield break;
         Claim(driver.State == AiDriver.DriveState.Idle, "the AI robot's driver is idle until it is told to go somewhere");
 
         var playerWas = new Snapshot(player);
-
-        // Its body, measured here off its colliders while it stands square to the field.
-        RobotSpawner.TryGetWorldFootprint(ai.gameObject, out Bounds stands);
-        Vector2 f0 = Facing(), r0 = new Vector2(f0.y, -f0.x);
-        Vector2 toMiddle = Flat(stands.center) - Where();
-        bodyCentre = new Vector2(Vector2.Dot(toMiddle, f0), Vector2.Dot(toMiddle, r0));
-        bodyHalfLength = Mathf.Abs(f0.x) * stands.extents.x + Mathf.Abs(f0.y) * stands.extents.z;
-        bodyHalfWidth = Mathf.Abs(r0.x) * stands.extents.x + Mathf.Abs(r0.y) * stands.extents.z;
-
-        // The central goal and the cup beside it, each off its own colliders.
-        GoalStackMagnet central = Object.FindObjectsByType<GoalStackMagnet>(FindObjectsSortMode.None)
-            .OrderBy(g => (SolidBounds(g.gameObject).center - FieldCentre()).sqrMagnitude).First();
         Bounds goal = SolidBounds(central.gameObject);
         Vector2 post = Flat(goal.center);
         float postRadius = Mathf.Max(goal.extents.x, goal.extents.z);
-        Rigidbody cup = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None)
-            .Where(r => !r.isKinematic && r.name.StartsWith("Cup", StringComparison.Ordinal) && SolidBounds(r.gameObject).min.y < goal.min.y + 0.2f)
-            .OrderBy(r => (Flat(SolidBounds(r.gameObject).center) - post).sqrMagnitude).FirstOrDefault();
-        Claim(cup != null, "there is a cup standing on the floor to drive round");
-        if (cup == null) yield break;
         Vector2 cupAt = Flat(SolidBounds(cup.gameObject).center);
 
         // Three points. a is open floor. b is the far side of the central goal from a, on the line
@@ -301,6 +349,10 @@ public static class AiDriveSessionValidation
         Claim(roundCup.corners > 0 && cupMoved < Untouched, $"...by a route that bends ({roundCup.corners} corners), leaving the cup where it was (moved {cupMoved:F3} units)");
 
         Claim(playerWas.DriveStayedPut(out string detail), $"and through all of it the player's robot does not move ({detail})");
+        Trip[] clean = { open, toTarget, followed, round, roundCup };
+        Claim(clean.All(t => t.backedOff == 0) && clean.Max(t => t.stillFor) < driver.stuckSeconds * 0.5f,
+            $"and on none of those runs did its driver take it for stuck (backed off {clean.Sum(t => t.backedOff)} times; " +
+            $"the longest it went without getting anywhere was {clean.Max(t => t.stillFor):F2} s, and stuck is {driver.stuckSeconds:F1})");
 
         // --- THE CONTROLS: the same runs with the planning switched off -------------------------
         var backToB = new Trip();
@@ -329,6 +381,137 @@ public static class AiDriveSessionValidation
         driver.avoidObstacles = true;
         Claim(intoGoal.closestToPost < Clear,
             $"CONTROL: with the planning off, the same run drives into the goal (gap {intoGoal.closestToPost:F2} units; {(intoGoal.arrived ? "it still arrived" : "it never arrived")}, in {intoGoal.seconds:F1} s)");
+    }
+
+    // --- Slice 1e: getting unstuck ---------------------------------------------------------------
+
+    private const float CrateAcross = 3f, CrateDeep = 1f, CrateTall = 2f;
+    private const float PushSeconds = 8f;       // how long the control is given to push on the crate
+    private const float GiveUpSeconds = 40f;
+
+    // A solid box across the way from `from` to `to`, half way along. The driver's plan of the field
+    // was made before this is put down, so no route of its knows the crate is there.
+    private static GameObject PutCrate(Vector2 from, Vector2 to)
+    {
+        Vector2 at = (from + to) * 0.5f, along = (to - from).normalized;
+        var crate = new GameObject("Crate (session)");
+        crate.transform.SetPositionAndRotation(new Vector3(at.x, floor + CrateTall * 0.5f, at.y),
+            Quaternion.LookRotation(new Vector3(along.x, 0f, along.y)));
+        crate.AddComponent<BoxCollider>().size = new Vector3(CrateAcross, CrateTall, CrateDeep);
+        Physics.SyncTransforms();
+        return crate;
+    }
+
+    private static IEnumerator StuckSession()
+    {
+        KeepTheGameRunning();
+        Doing = "settling";
+        foreach (object _ in Hold(Rest)) yield return null;
+
+        Doing = "the field";
+        if (!FindTheField(out _, out GoalStackMagnet central, out Rigidbody cup)) yield break;
+        AiPickup picker = driver.GetComponent<AiPickup>();
+        AiScore scorer = driver.GetComponent<AiScore>();
+        int tries = driver.unstickTries;
+        float stuckSeconds = driver.stuckSeconds;
+
+        // A lane of open floor, west to east, that passes the central goal well to one side.
+        Vector2 west = new Vector2(-8f, 1f), east = new Vector2(5f, 1f);
+        Note($"AI robot at ({Where().x:F2}, {Where().y:F2}); stuck after {stuckSeconds:F1} s, backs off {driver.backOff:F1}, {tries} tries; " +
+             $"lane ({west.x:F1}, {west.y:F1}) to ({east.x:F1}, {east.y:F1})");
+
+        // --- Nothing in the way, and a half turn to make first --------------------------------
+        // The half turn is the longest a healthy robot goes without getting anywhere.
+        var toLane = new Trip();
+        foreach (object _ in Run("to the lane", east, null, 0f, toLane)) yield return null;
+        var lane = new Trip();
+        foreach (object _ in Run("turning round, along the open lane", west, null, 0f, lane)) yield return null;
+        Claim(toLane.arrived && lane.arrived && lane.endsOff < Near && lane.corners == 0,
+            $"with nothing in it, the robot drives the lane, straight ({(lane.arrived ? "arrived" : "did NOT arrive, ended " + lane.endedAs)}, {lane.corners} corners)");
+        Claim(lane.backedOff == 0 && toLane.backedOff == 0 && lane.stillFor < stuckSeconds * 0.5f,
+            $"...and turning round on the spot to do it is not taken for being stuck (backed off {lane.backedOff} times; the longest it went without getting anywhere " +
+            $"was {lane.stillFor:F2} s, and stuck is {stuckSeconds:F1})");
+
+        // --- A crate nobody planned for -------------------------------------------------------
+        GameObject crate = PutCrate(west, east);
+        Vector2 crateAt = Flat(crate.transform.position);
+        var unstuck = new Trip();
+        foreach (object _ in Run("a crate in the way", east, crateAt, CrateDeep * 0.5f, unstuck)) yield return null;
+        Claim(unstuck.closestToPost < Clear && unstuck.backedOff >= 1,
+            $"with a crate put down across the lane, it runs into it and backs off (gap {unstuck.closestToPost:F2} units, backed off {unstuck.backedOff} times)");
+        Claim(unstuck.backedBy > driver.backOff - 1f && unstuck.backedBy < driver.backOff + 1f && !unstuck.saidReaching,
+            $"...straight back, about as far as it is set to ({unstuck.backedBy:F2} units; set to {driver.backOff:F1}), its driver saying Driving and not Reaching the while");
+        Claim(unstuck.arrived && unstuck.endsOff < Near,
+            $"...and then goes round it and gets there ({(unstuck.arrived ? "arrived" : "did NOT arrive, ended " + unstuck.endedAs)} in {unstuck.seconds:F1} s, {unstuck.endsOff:F2} units from the point)");
+        Claim(unstuck.backedOff <= tries, $"...inside the {tries} tries it is allowed (it took {unstuck.backedOff})");
+
+        var andBack = new Trip();
+        foreach (object _ in Run("the crate, the other way", west, crateAt, CrateDeep * 0.5f, andBack)) yield return null;
+        Claim(andBack.arrived && andBack.endsOff < Near && andBack.backedOff >= 1,
+            $"sent back the other way it does the same ({(andBack.arrived ? "arrived" : "did NOT arrive, ended " + andBack.endedAs)} in {andBack.seconds:F1} s, " +
+            $"{andBack.endsOff:F2} units from the point, backed off {andBack.backedOff} times)");
+
+        // --- CONTROL: the watchdog off ---------------------------------------------------------
+        driver.stuckSeconds = 0f;
+        var pushing = new Trip();
+        foreach (object _ in Run("control: no watchdog", east, crateAt, CrateDeep * 0.5f, pushing, null, PushSeconds)) yield return null;
+        driver.stuckSeconds = stuckSeconds;
+        float shortOf = Vector2.Dot(crateAt - Where(), (east - west).normalized);
+        Claim(!pushing.arrived && pushing.backedOff == 0 && pushing.closestToPost < Clear && shortOf > 0f,
+            $"CONTROL: with the watchdog off, the same run pushes on the crate and never gets there ({(pushing.arrived ? "it ARRIVED" : "not arrived")} after {pushing.seconds:F1} s, " +
+            $"backed off {pushing.backedOff} times, gap {pushing.closestToPost:F2}, still {shortOf:F2} units short of the crate's middle)");
+
+        // --- Nothing it can do: it gives up ---------------------------------------------------
+        // With the planning off every try is the same straight line into the crate.
+        driver.avoidObstacles = false;
+        var givesUp = new Trip();
+        foreach (object _ in Run("no way round", east, crateAt, CrateDeep * 0.5f, givesUp, null, GiveUpSeconds)) yield return null;
+        driver.avoidObstacles = true;
+        Claim(givesUp.endedAs == AiDriver.DriveState.Stuck && givesUp.backedOff == tries,
+            $"with no way round (the planning off), it backs off as often as it is allowed and then says Stuck (ended {givesUp.endedAs} after {givesUp.seconds:F1} s, " +
+            $"backed off {givesUp.backedOff} times of {tries})");
+        float told = Mathf.Abs(ai.LeftCommand) + Mathf.Abs(ai.RightCommand);
+        Claim(told < 0.01f && givesUp.driftAfter < Near,
+            $"...and stops pushing: its wheels are told {told:F3} of full speed (it settled {givesUp.driftAfter:F2} units back off the crate in the next {Rest:F1} s)");
+        Object.Destroy(crate);
+        yield return null;
+
+        // --- The task controllers take Stuck for an answer ------------------------------------
+        // A robot whose drivetrain is switched off sticks wherever it stands, and cannot back off
+        // either: the one try it is given here has to be given up too.
+        Doing = "a pickup that sticks";
+        driver.unstickTries = 1;
+        ai.enabled = false;
+        bool asked = picker.PickUp(cup);
+        float began = Time.time;
+        while ((picker.State == AiPickup.PickupState.Approaching || picker.State == AiPickup.PickupState.Closing) && Time.time - began < TripSeconds) yield return null;
+        Claim(asked && picker.State == AiPickup.PickupState.Failed && picker.Why == AiPickup.Failure.Stuck && driver.State != AiDriver.DriveState.Driving,
+            $"a pickup whose robot sticks on the way, and cannot back off either, ends as Failed, Stuck (it ended {picker.State}, {picker.Why}, after {Time.time - began:F1} s; driver {driver.State})");
+        ai.enabled = true;
+        driver.unstickTries = tries;
+
+        Doing = "fetching the cup";
+        picker.PickUp(cup);
+        began = Time.time;
+        while ((picker.State == AiPickup.PickupState.Approaching || picker.State == AiPickup.PickupState.Closing) && Time.time - began < TripSeconds) yield return null;
+        Claim(picker.State == AiPickup.PickupState.Holding,
+            $"with its drivetrain back, the same pickup gets the cup ({picker.State}, {picker.Why}, in {Time.time - began:F1} s)");
+        if (picker.State != AiPickup.PickupState.Holding) yield break;
+
+        // At rest first. A drivetrain switched off while the robot is still rolling leaves its wheels
+        // turning at whatever they were last told, and a robot creeping along is not stuck.
+        Doing = "a score that sticks";
+        foreach (object _ in Hold(Rest)) yield return null;
+        driver.unstickTries = 0;
+        ai.enabled = false;
+        asked = scorer.ScoreOn(central);
+        began = Time.time;
+        while (scorer.Busy && Time.time - began < TripSeconds) yield return null;
+        Claim(asked && scorer.State == AiScore.ScoreState.Failed && scorer.Why == AiScore.Failure.Stuck && IntakePull.CarrierOf(cup) != null,
+            $"a score whose robot sticks on the way to the goal ends as Failed, Stuck, still holding the cup (it ended {scorer.State}, {scorer.Why}, after {Time.time - began:F1} s; " +
+            $"cup {(IntakePull.CarrierOf(cup) != null ? "aboard" : "NOT aboard")})");
+        ai.enabled = true;
+        driver.unstickTries = tries;
     }
 
     // The world box round everything solid on `thing`.
