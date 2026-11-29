@@ -22,8 +22,8 @@ using UnityEngine;
 // carrying. It is public, so a "put my robot back" button can call it rather than growing a second
 // way to do this; the Reset button stays the heavier "restart the whole match" reset.
 //
-// Build the prefabs and drop this component into SampleScene with the
-// Tools > RoboSim > Robot > Advanced > Build Robot Prefabs & Spawner tool.
+// Tools > RoboSim > Robot > Advanced > Wire Robot Spawner drops this component into SampleScene
+// and wires it in both field scenes.
 public class RobotSpawner : MonoBehaviour
 {
     [Tooltip("The model catalog; the SelectedModel's prefab is spawned. Same asset the home screen uses.")]

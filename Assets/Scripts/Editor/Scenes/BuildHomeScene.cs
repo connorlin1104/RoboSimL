@@ -176,18 +176,15 @@ public class BuildHomeScene
     // vanished against the diagram's ListColor.
     private static readonly Color ConfigCaptionColor = new Color32(0x80, 0xCD, 0xF4, 0xFF);
 
+    // Skips the scene rebuild when a valid HomeScene already exists, unless you ask for it: after
+    // changing the home-screen UI code, answer Rebuild.
     [MenuItem("Tools/RoboSim/Scenes/Build Home Screen", false, 1)]
     private static void BuildInteractive()
     {
-        Build(true, false);
-    }
-
-    // Force a full rebuild even when a valid HomeScene already exists — use after changing the
-    // home-screen UI code. The default menu item above skips the rebuild when it isn't needed.
-    [MenuItem("Tools/RoboSim/Scenes/Rebuild Home Screen (Force)", false, 2)]
-    private static void RebuildInteractive()
-    {
-        Build(true, true);
+        bool force = HomeSceneIsValid() && EditorUtility.DisplayDialog("Build Home Screen",
+            "The home screen is already built and up to date. Rebuild it from scratch anyway " +
+            "(after changing the home-screen UI code)?", "Rebuild", "Just refresh");
+        Build(true, force);
     }
 
     // Batch entry point for -executeMethod: no dialogs, throws on failure (nonzero exit). Always
@@ -244,7 +241,7 @@ public class BuildHomeScene
         string rebuildStatus;
         if (!force && HomeSceneIsValid())
         {
-            rebuildStatus = "skipped (already built; use Rebuild Home Screen (Force) to regenerate)";
+            rebuildStatus = "skipped (already built; answer Rebuild to regenerate)";
         }
         else
         {
@@ -377,7 +374,7 @@ public class BuildHomeScene
         // The submit screen tells a player what to export. That advice is a plain label with no
         // serialized ref, so without this check a scene built before it would still validate and the
         // one line that changes what people send would never ship. Note the check only asks whether
-        // the object EXISTS — rewording FormatAdvice still needs Rebuild Home Screen (Force).
+        // the object EXISTS — rewording FormatAdvice still needs a forced rebuild.
         if (FindDescendantRect(scene, "SubmitFormatHint") == null) return false;
 
         // Inverted checks: catalog authoring moved out of the game and into

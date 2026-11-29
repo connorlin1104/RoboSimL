@@ -67,12 +67,12 @@ public static class RobotResetValidation
 
         // The field scene's own spawner, so the test runs against the REAL spawn point, floor height
         // and wall clearance the player gets. Falls back to a default-configured one if the scene
-        // hasn't had Build Robot Prefabs & Spawner run on it.
+        // hasn't had Wire Robot Spawner run on it.
         RobotSpawner spawner = Object.FindFirstObjectByType<RobotSpawner>(FindObjectsInactive.Include);
         if (spawner == null)
         {
             Debug.Log("RobotResetValidation: no RobotSpawner in the field scene — testing a default-configured " +
-                      "one instead (run Build Robot Prefabs & Spawner to add the real one).");
+                      "one instead (run Wire Robot Spawner to add the real one).");
             spawner = new GameObject("TempRobotSpawner").AddComponent<RobotSpawner>();
         }
 

@@ -28,7 +28,7 @@ public static class TransparentMaterialTool
     public const string FolderPath = "Assets/Materials/Transparent";
     private const string Suffix = "_Transparent";
     // Default see-through amount for a freshly-created variant. Low so clear plastic reads as a faint
-    // tint, not a white film; fine-tune per material afterward with Tune Transparency (less white).
+    // tint, not a white film; fine-tune per material in its inspector afterward.
     private const float DefaultAlpha = 0.2f;
 
     // --- Menu: selected renderers only -----------------------------------------------------------
@@ -149,7 +149,7 @@ public static class TransparentMaterialTool
         return AssetDatabase.LoadAssetAtPath<Material>(path);
     }
 
-    // The transparent look, shared by variant creation and the Tune Transparency retune tool.
+    // The transparent look, applied when a variant is created.
     // alpha = how much of the surface's OWN color shows (low = mostly see-through, little white
     // film). killSheen removes URP/Lit's specular highlight + environment reflection and flattens
     // the surface — that glare is what makes clear plastic read as bright white from most angles.
@@ -200,17 +200,6 @@ public static class TransparentMaterialTool
         Color c = m.GetColor(prop);
         c.a = alpha;
         m.SetColor(prop, c);
-    }
-
-    // Every transparent variant material currently in the variants folder (for the retune tool).
-    internal static IEnumerable<Material> AllVariants()
-    {
-        if (!AssetDatabase.IsValidFolder(FolderPath)) yield break;
-        foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { FolderPath }))
-        {
-            Material m = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
-            if (m != null) yield return m;
-        }
     }
 
     // The original a variant was cloned from: resolved from the guid:fileID recorded at creation,

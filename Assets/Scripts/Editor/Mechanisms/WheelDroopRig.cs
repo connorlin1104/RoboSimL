@@ -27,8 +27,17 @@ using UnityEngine;
 // two under a couple of kg on its own. Nothing here is a suspension in the sense a driver would feel;
 // it is the give that a real drivetrain has and a rigid body does not.
 //
+// WHAT WAS MEASURED, 2026-09-07 (a wheel-contact probe, since deleted). On a BARE FLAT floor with
+// nothing else touching the robot, the middle wheel of a rail carried nothing at all: 654V_v2 read
+// 231/67/0 down the left rail and 242/60/0 down the right, 654V_v3's right rail 61/221/0. Three
+// coplanar wheels on a rigid rail are a statically INDETERMINATE contact set: two hold the rail up,
+// the solver picks an extreme solution, differently per rail, and on the field it drifts between
+// solutions ("2 wheels each side working ... later the right side one would fix while the left side
+// one would break" — Connor). It costs no straight-line grip but it costs grip in a turn, because
+// the tyre's mu is keyed on lateral slip and the rail's end wheels slip most.
+//
 // WHY IT IS A JOINT AND NOT A CONTACT TRICK. Softening the CONTACT was tried twice and reverted both
-// times (see the note at the top of WheelGroundContactProbe). Adding the squash to a contact's
+// times. Adding the squash to a contact's
 // separation gets the mean shares right but only by hunting in and out of contact on ~60% of steps,
 // which broke the parked-shove hold and then roll-out; capping the contact impulse cannot even be
 // MEASURED, because Physics.ContactEvent reports the impulse PhysX computed rather than the one the
@@ -69,22 +78,6 @@ public static class WheelDroopRig
     private const float DroopGyrationRadius = 0.1f;   // world units: 10 mm
     private static readonly Vector3 DroopInertia =
         Vector3.one * (DrivetrainTuning.DroopMass * DroopGyrationRadius * DroopGyrationRadius);
-
-    [MenuItem("Tools/RoboSim/Robot/Mechanisms/Insert Wheel Droop", false, 5)]
-    private static void InsertMenu()
-    {
-        GameObject robot = Selection.activeGameObject;
-        if (robot == null || robot.GetComponent<ArticulationBody>() == null)
-        {
-            EditorUtility.DisplayDialog("Insert Wheel Droop",
-                "Select the robot ROOT (the object with the ArticulationBody) first.", "OK");
-            return;
-        }
-        int added = Insert(robot, out string report);
-        Debug.Log($"{UndoName}: {report}", robot);
-        EditorUtility.DisplayDialog("Insert Wheel Droop", report, "OK");
-        if (added > 0) EditorUtility.SetDirty(robot);
-    }
 
     // Batch entry: ROBOSIM_DROOP_ROBOT filters by prefab name, so one robot can be done and measured
     // before the rest follow.

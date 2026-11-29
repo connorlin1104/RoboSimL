@@ -380,7 +380,7 @@ public static class AiInputIsolationValidation
             $"{name}: a second Add Test AI Robot must find the first spawner and leave its pose alone");
         ValidationUtil.Assert(RobotSpawners(scene) == spawnersBefore && spawnersBefore == 1,
             $"{name}: the scene must still have exactly one RobotSpawner (it has {RobotSpawners(scene)}) — " +
-            "Build Lite Field Scene, Build Robot Prefabs & Spawner and half the validators look up " +
+            "Build Lite Field Scene, Wire Robot Spawner and half the validators look up " +
             "'the' spawner of a field scene");
 
         // Where the robot will stand, which beside a wall is not the spot it was told: the field's

@@ -5,36 +5,27 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using Scene = UnityEngine.SceneManagement.Scene;
 
-// Turns the field robot into a prefab and makes the home-screen model picker swap it in via a
-// RobotSpawner, instead of the robot being placed directly in SampleScene.
+// Puts a RobotSpawner in SampleScene (if it has none) and wires its asset references in BOTH field
+// scenes, on every run. That second half is the point: wiring used to be applied only on the run
+// that CREATED the spawner, so a reference added to the tool afterwards reached no existing scene
+// and looked wired in code while being null in the scene. uploadConfig sat that way through the
+// whole life of the download route. If everything is already in place, no scene is re-saved.
 //
-// Incremental / idempotent: each run does only the work that isn't already done.
-//   - The 360 prefab is created ONCE, by migrating the inline SampleScene robot; if the prefab
-//     already exists it is left untouched.
-//   - The catalog entry's prefab link is set only if it isn't already pointing at the prefab.
-//   - The RobotSpawner is created only if SampleScene doesn't already have one — but its asset
-//     references are re-wired on EVERY run, in both field scenes. That second half is the point:
-//     wiring used to be applied only on the run that CREATED the spawner, so a reference added to
-//     the tool afterwards reached no existing scene and looked wired in code while being null in
-//     the scene. uploadConfig sat that way through the whole life of the download route.
-//   - If everything is already in place, no scene is re-saved (no churn).
+// (It once also migrated the 360 robot out of SampleScene into its prefab; that was done once,
+// long ago, and the code is gone.)
 //
-// Usage: Tools > RoboSim > Robot > Advanced > Build Robot Prefabs & Spawner.
+// Usage: Tools > RoboSim > Robot > Advanced > Wire Robot Spawner.
 public static class InstallRobotSpawner
 {
-    private const string DrivetrainPrefabPath = RoboSimPaths.RobotsFolder + "/360RpmDrivetrain.prefab";
-    private const string DrivetrainCatalogId = "360rpm-drivetrain";
-
-    // Fallback spawn pose (the inline robot's authored pose) for the case where there is neither
-    // an inline robot to read it from nor an existing spawner to keep.
+    // The spawn pose for a scene that has no spawner yet.
     private static readonly Vector3 DefaultSpawnPosition = new Vector3(15.99f, 0.974f, 7.91f);
 
-    [MenuItem("Tools/RoboSim/Robot/Advanced/Build Robot Prefabs & Spawner", false, 7)]
+    [MenuItem("Tools/RoboSim/Robot/Advanced/Wire Robot Spawner", false, 7)]
     private static void BuildInteractive()
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
         {
-            Debug.Log("Build Robot Prefabs: cancelled at the save prompt; nothing changed.");
+            Debug.Log("Wire Robot Spawner: cancelled at the save prompt; nothing changed.");
             return;
         }
         try
@@ -43,7 +34,7 @@ public static class InstallRobotSpawner
         }
         catch (System.Exception e)
         {
-            EditorUtility.DisplayDialog("Build Robot Prefabs & Spawner", e.Message, "OK");
+            EditorUtility.DisplayDialog("Wire Robot Spawner", e.Message, "OK");
             throw;
         }
     }
@@ -53,7 +44,6 @@ public static class InstallRobotSpawner
 
     private static void Build()
     {
-        EnsureRobotsFolder();
         RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
 
         // The lite field carries a COPY of this spawner, made when it was pruned out of SampleScene,
@@ -64,50 +54,16 @@ public static class InstallRobotSpawner
         bool liteChanged = RewireLiteFieldSpawner(catalog);
 
         Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
-        GameObject inlineRobot = FindRobotRoot(scene);
-        GameObject existingPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DrivetrainPrefabPath);
-        bool changed = false;
-
-        // 1) Ensure the 360 prefab exists. It is built ONCE by migrating the inline robot.
-        if (existingPrefab == null)
-        {
-            if (inlineRobot == null)
-                throw new System.InvalidOperationException(
-                    $"No {DrivetrainPrefabPath} and no inline robot (RobotMotorController) in " +
-                    $"{RoboSimPaths.MainScene} to build it from. Re-add the robot to the scene, or restore the prefab.");
-            existingPrefab = PrefabUtility.SaveAsPrefabAsset(inlineRobot, DrivetrainPrefabPath);
-            if (existingPrefab == null)
-                throw new System.InvalidOperationException($"Failed to save {DrivetrainPrefabPath}.");
-        }
-
-        // 2) Ensure the catalog entry links the prefab (only writes if not already linked).
-        changed |= SetCatalogPrefabIfNeeded(catalog, DrivetrainCatalogId, existingPrefab);
-
-        // 3) Ensure SampleScene has a spawner and no leftover inline robot.
         RobotSpawner spawner = FindSpawner(scene);
-        if (inlineRobot != null)
-        {
-            // First-time migration: remember the pose, drop the inline robot, install the spawner.
-            Vector3 spawnPosition = inlineRobot.transform.position;
-            Vector3 spawnEuler = inlineRobot.transform.rotation.eulerAngles;
-            Object.DestroyImmediate(inlineRobot);
-            EnsureSpawner(scene, spawner, catalog, spawnPosition, spawnEuler);
-            changed = true;
-        }
-        else if (spawner == null)
+        bool changed;
+        if (spawner == null)
         {
             EnsureSpawner(scene, null, catalog, DefaultSpawnPosition, Vector3.zero);
             changed = true;
         }
         else
         {
-            // The scene already HAS a spawner, which used to end the tool's involvement — the two
-            // branches above are the only ones that ever wired anything, so every reference added to
-            // EnsureSpawner after a scene was built reached exactly the scenes that did not exist
-            // yet. That is how uploadConfig came to be wired in code and null in both field scenes
-            // for the whole life of the download route. Re-wiring here is what makes re-running this
-            // tool the fix for that, rather than a report that nothing needs doing.
-            changed |= WireReferences(spawner, catalog);
+            changed = WireReferences(spawner, catalog);
         }
 
         if (changed)
@@ -117,16 +73,9 @@ public static class InstallRobotSpawner
                 throw new System.InvalidOperationException($"Failed to save {RoboSimPaths.MainScene}.");
         }
 
-        if (changed || liteChanged)
-        {
-            Debug.Log("Build Robot Prefabs & Spawner: field robot is a prefab and the field scenes " +
-                      "spawn the selected model. Updated the pieces that needed it" +
-                      (liteChanged ? " (including the lite field's spawner references)." : "."));
-        }
-        else
-        {
-            Debug.Log("Build Robot Prefabs & Spawner: already set up — nothing to do.");
-        }
+        Debug.Log(changed || liteChanged
+            ? "Wire Robot Spawner: updated the field scenes' spawner" + (liteChanged ? " (including the lite field's)." : ".")
+            : "Wire Robot Spawner: already set up — nothing to do.");
     }
 
     // Re-wires the lite field's spawner and saves that scene if anything changed. Returns whether it
@@ -144,13 +93,6 @@ public static class InstallRobotSpawner
         if (!EditorSceneManager.SaveScene(lite))
             throw new System.InvalidOperationException($"Failed to save {RoboSimPaths.LiteScene}.");
         return true;
-    }
-
-    // The robot root is the scene-root GameObject carrying the RobotMotorController.
-    private static GameObject FindRobotRoot(Scene scene)
-    {
-        return scene.GetRootGameObjects()
-            .FirstOrDefault(go => go.GetComponent<RobotMotorController>() != null);
     }
 
     // Searches children too: the spawner is a scene root in both field scenes today, but a nested
@@ -207,34 +149,5 @@ public static class InstallRobotSpawner
         if (property == null || property.objectReferenceValue == value) return false;
         property.objectReferenceValue = value;
         return true;
-    }
-
-    // Links the prefab into the named catalog entry only if it isn't already linked. Returns true
-    // if it changed the catalog.
-    private static bool SetCatalogPrefabIfNeeded(RobotModelCatalog catalog, string id, GameObject prefab)
-    {
-        if (catalog == null)
-        {
-            Debug.LogWarning($"Build Robot Prefabs: no catalog at {RoboSimPaths.RobotModelCatalog}; prefab not linked for '{id}'.");
-            return false;
-        }
-        RobotModelCatalog.Entry entry = catalog.models?.Find(e => e != null && e.id == id);
-        if (entry == null)
-        {
-            Debug.LogWarning($"Build Robot Prefabs: no catalog entry '{id}' to link the prefab to.");
-            return false;
-        }
-        if (entry.prefab == prefab) return false; // already linked — nothing to do
-
-        entry.prefab = prefab;
-        EditorUtility.SetDirty(catalog);
-        AssetDatabase.SaveAssets();
-        return true;
-    }
-
-    private static void EnsureRobotsFolder()
-    {
-        if (!AssetDatabase.IsValidFolder(RoboSimPaths.RobotsFolder))
-            AssetDatabase.CreateFolder("Assets", "Robots");
     }
 }

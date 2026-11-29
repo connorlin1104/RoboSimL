@@ -429,7 +429,7 @@ public static class HomeSceneValidation
         // writes: one that never matches turns into a silent rebuild on every run, and one that matches too
         // easily lets a stale scene ship. So it has to call the scene the builder wrote valid.
         ValidationUtil.Assert(BuildHomeScene.HomeSceneIsValid(),
-            "HomeSceneIsValid calls the built HomeScene stale — either it needs Rebuild Home Screen (Force), or one " +
+            "HomeSceneIsValid calls the built HomeScene stale — either it needs a forced rebuild, or one " +
             "of its checks doesn't match what the builder writes.");
         checks++;
 

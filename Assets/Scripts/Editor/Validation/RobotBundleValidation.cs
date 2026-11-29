@@ -426,7 +426,7 @@ public static class RobotBundleValidation
 
                 checks.That(spawner != null,
                     $"{scenePath} has no RobotSpawner, so nothing puts a robot on the field at all. " +
-                    "Run Tools > RoboSim > Robot > Advanced > Build Robot Prefabs & Spawner.");
+                    "Run Tools > RoboSim > Robot > Advanced > Wire Robot Spawner.");
                 if (spawner == null) continue;
 
                 var so = new SerializedObject(spawner);
@@ -437,7 +437,7 @@ public static class RobotBundleValidation
                     "to be DOWNLOADED never starts downloading — every robot that arrives by catalog " +
                     "sync or owner code is remote-only, and each one spawns as a different robot with " +
                     "nothing but a console warning to say why. Run Tools > RoboSim > Robot > Advanced " +
-                    "> Build Robot Prefabs & Spawner, which re-wires both field scenes.");
+                    "> Wire Robot Spawner, which re-wires both field scenes.");
                 so.Dispose();
             }
         }

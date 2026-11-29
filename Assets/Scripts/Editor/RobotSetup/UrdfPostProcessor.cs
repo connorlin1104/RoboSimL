@@ -24,10 +24,10 @@ using UnityEngine.InputSystem;
 // to the RobotControls input actions, tags everything "Player" for the match loaders,
 // and registers the robot in the home-screen model catalog.
 //
-// Usage: import a URDF (GameObject > 3D Object > URDF Model (import)), select the
-// imported root, then Tools > RoboSim > Robot > Advanced > Post-Process Imported URDF Robot and press Run.
+// Usage: import a URDF (GameObject > 3D Object > URDF Model (import)), select the imported root,
+// then Tools > RoboSim > Robot > Set Up Imported Robot, which calls PostProcess.
 // RunBatchValidateTestbot is the headless end-to-end check for -executeMethod runs.
-public class UrdfPostProcessor : EditorWindow
+public static class UrdfPostProcessor
 {
     private const string UndoName = "Post-Process URDF Robot";
     private const string InputActionsPath = "Assets/RobotControls.inputactions";
@@ -40,91 +40,6 @@ public class UrdfPostProcessor : EditorWindow
     // (a real dt is never frictionless). Baked here so URDF wheels match in edit-mode simulation.
     private const float WheelRollingResistance = 0.3f;
     private const float WheelSpinDamping = 0.5f;
-
-    [SerializeField] private GameObject targetRoot;
-    [SerializeField] private float scaleFactor = 10f;
-    [SerializeField] private bool replaceCollidersWithPartBoxes = true;
-    [SerializeField] private string wheelNameSubstring = "wheel";
-    [SerializeField] private bool keepUrdfInertials;
-    [SerializeField] private bool massFromGeometry = true;
-    [SerializeField] private float defaultDensity = RobotPartClassifier.DefaultDensity;
-    [SerializeField] private bool mechanizeAllPoweredJoints;
-
-    [MenuItem("Tools/RoboSim/Robot/Advanced/Post-Process Imported URDF Robot", false, 4)]
-    private static void ShowWindow()
-    {
-        UrdfPostProcessor window = GetWindow<UrdfPostProcessor>("URDF Post-Process");
-        window.minSize = new Vector2(380f, 190f);
-        window.Show();
-    }
-
-    private void OnEnable()
-    {
-        if (targetRoot == null) targetRoot = Selection.activeGameObject;
-    }
-
-    private void OnGUI()
-    {
-        EditorGUILayout.HelpBox(
-            "Bakes the 10x world scale into an imported URDF robot (link origins, visuals, " +
-            "collisions, prismatic limits, anchors), rebuilds inertia, wires wheel joints to " +
-            "a RobotMotorController, and tags the robot 'Player'.", MessageType.Info);
-
-        targetRoot = (GameObject)EditorGUILayout.ObjectField("Imported Robot Root", targetRoot, typeof(GameObject), true);
-        scaleFactor = EditorGUILayout.FloatField("Scale Factor", scaleFactor);
-        replaceCollidersWithPartBoxes = EditorGUILayout.Toggle("Replace Colliders With Part Boxes", replaceCollidersWithPartBoxes);
-        wheelNameSubstring = EditorGUILayout.TextField("Wheel Name Substring", wheelNameSubstring);
-        keepUrdfInertials = EditorGUILayout.Toggle(new GUIContent("Keep URDF Inertials",
-            "Keep the URDF-authored center of mass and inertia tensors (scaled to the 10x world) " +
-            "instead of recomputing them from the colliders. Use when the CAD export carries " +
-            "accurate mass properties — makes tipping behave like the real robot."),
-            keepUrdfInertials);
-        using (new EditorGUI.DisabledScope(keepUrdfInertials))
-        {
-            massFromGeometry = EditorGUILayout.Toggle(new GUIContent("Compute Mass From Geometry",
-                "Compute each link's mass from its mesh volume x a density looked up from the part " +
-                "name, so parts exported without a Fusion physical material don't import at the " +
-                "importer's 0.1 kg clamp. Disabled when Keep URDF Inertials is on (that trusts the " +
-                "CAD mass properties instead)."), massFromGeometry);
-            if (massFromGeometry)
-                defaultDensity = EditorGUILayout.FloatField(new GUIContent("Default Density (kg/m3)",
-                    "Density for a part whose name matches no known material and has no authored mass. " +
-                    "~1250 = rigid plastic; use ~2700 for a mostly-aluminum robot."), defaultDensity);
-        }
-
-        mechanizeAllPoweredJoints = EditorGUILayout.Toggle(new GUIContent("Mechanize All Powered Joints",
-            "OFF (default): only joints whose NAME reads as a mechanism (arm, intake, cylinder…) become " +
-            "controllable; every other powered joint is welded solid, so unscrewed/floating CAD parts stay " +
-            "put. Turn ON to trust the URDF and make every non-wheel revolute/prismatic joint a live mechanism."),
-            mechanizeAllPoweredJoints);
-
-        EditorGUILayout.Space();
-        if (!GUILayout.Button("Run")) return;
-
-        if (targetRoot == null)
-        {
-            EditorUtility.DisplayDialog("Post-Process Imported URDF Robot",
-                "Assign (or select in the Hierarchy) the imported URDF robot root first.", "OK");
-            return;
-        }
-        if (targetRoot.GetComponentsInChildren<UrdfLink>(true).Length == 0)
-        {
-            EditorUtility.DisplayDialog("Post-Process Imported URDF Robot",
-                $"'{targetRoot.name}' has no UrdfLink children — select the root GameObject " +
-                "created by the URDF importer.", "OK");
-            return;
-        }
-
-        try
-        {
-            PostProcess(targetRoot, scaleFactor, replaceCollidersWithPartBoxes, wheelNameSubstring, keepUrdfInertials,
-                massFromGeometry, defaultDensity, mechanizeAllPoweredJoints);
-        }
-        catch (Exception e)
-        {
-            EditorUtility.DisplayDialog("Post-Process Imported URDF Robot", e.Message, "OK");
-        }
-    }
 
     // Core pipeline. Everything is collapsed into a single Undo group so one Ctrl+Z restores
     // the freshly imported robot.

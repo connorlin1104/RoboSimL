@@ -115,24 +115,6 @@ public static class BuildShowcasePrefabs
             (warnings.Count > 0 ? "\n    " + string.Join("\n    ", warnings) : string.Empty);
     }
 
-    [MenuItem("Tools/RoboSim/Robot/Advanced/Build Showcase Prefabs", false, 13)]
-    private static void RunInteractive()
-    {
-        // No scene is opened or saved — the bake works in a preview scene — so there is nothing to offer to save.
-        try
-        {
-            var failures = new List<string>();
-            string report = Bake(LoadCatalog(), true, failures, out string details);
-            Debug.Log(report + "\n" + details);
-            EditorUtility.DisplayDialog(Title, failures.Count == 0 ? report : report + "\n\n" + string.Join("\n", failures), "OK");
-        }
-        catch (Exception e)
-        {
-            Debug.LogException(e);
-            EditorUtility.DisplayDialog(Title, "FAILED\n\n" + e.Message, "OK");
-        }
-    }
-
     // Batch entry point: bakes every robot whatever state it is in, and throws if any fails, so
     // -executeMethod exits nonzero. Deliberately no menu item — see RunInteractive.
     public static void RunBatch()

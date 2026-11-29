@@ -160,52 +160,6 @@ public class RigDrivetrainArticulation
         return null;
     }
 
-    // Adds the selected wheel part(s) to an already-rigged drivetrain, for when auto-detect missed
-    // some (only 2 wheels spin per side). Each selected part becomes a revolute wheel link on the
-    // near side and is appended to the RobotMotorController arrays, so it spins with the rest.
-    [MenuItem("Tools/RoboSim/Robot/Mechanisms/Add Selected Wheels to Drivetrain", false, 4)]
-    private static void AddSelectedWheels()
-    {
-        GameObject[] selection = Selection.gameObjects;
-        if (selection == null || selection.Length == 0)
-        {
-            EditorUtility.DisplayDialog(AddWheelsUndo,
-                "Select the wheel part(s) to add in the Hierarchy first.", "OK");
-            return;
-        }
-
-        // The rigged robot is the RobotMotorController root above any selected wheel part.
-        GameObject robot = null;
-        foreach (GameObject go in selection)
-        {
-            RobotMotorController m = go != null ? go.GetComponentInParent<RobotMotorController>() : null;
-            if (m != null) { robot = m.gameObject; break; }
-        }
-        if (robot == null)
-        {
-            EditorUtility.DisplayDialog(AddWheelsUndo,
-                "None of the selected objects are under a rigged robot (no RobotMotorController on the " +
-                "root). Run Rig Drivetrain first.", "OK");
-            return;
-        }
-
-        try
-        {
-            int added = AddWheelsToDrivetrain(robot, selection);
-            RobotMotorController motor = robot.GetComponent<RobotMotorController>();
-            EditorUtility.DisplayDialog(AddWheelsUndo,
-                added == 0
-                    ? "No new wheels added (already wired, or the selection had no renderers)."
-                    : $"Added {added} wheel(s). Drivetrain now has {motor.leftWheels.Length} left / " +
-                      $"{motor.rightWheels.Length} right. Save the scene, then Validate Robot Physics.",
-                "OK");
-        }
-        catch (System.InvalidOperationException e)
-        {
-            EditorUtility.DisplayDialog(AddWheelsUndo, e.Message, "OK");
-        }
-    }
-
     // Batch entry for -executeMethod: opens the main scene, rigs the Robot, saves. Throws
     // (nonzero editor exit) on any failure instead of showing dialogs.
     public static void RunBatchOnRobot()
@@ -498,8 +452,8 @@ public class RigDrivetrainArticulation
         //
         //     A warning rather than a throw: the rig is also the escape hatch for a robot whose wheels
         //     really are uneven (a selection-driven rig of two drive wheels and one caster), and
-        //     refusing to build would leave that user with nothing. Add Selected Wheels to Drivetrain,
-        //     or Rig Missing Drive Wheels, is the fix.
+        //     refusing to build would leave that user with nothing. Robot Setup Overview's Add Selected
+        //     Wheels, or Rig Missing Drive Wheels, is the fix.
         if (leftLinks.Count != rightLinks.Count)
             Debug.LogWarning($"{UndoName}: '{robot.name}' came out with {leftLinks.Count} left / " +
                              $"{rightLinks.Count} right wheel links. Uneven rails make one side stronger " +
