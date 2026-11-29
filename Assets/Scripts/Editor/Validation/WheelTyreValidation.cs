@@ -1262,7 +1262,7 @@ public static class WheelTyreValidation
                 ValidationUtil.Assert(rig == "mech" || rig == "field",
                     $"unknown rig '{rig}' — expected bare, mech or field");
                 // Prepare() inside these already calls Initialise, along with every other one-time hook.
-                root = TurnAfterInteractionProbe.SpawnPrepared(prefab, rig == "field", out motor, out floorY);
+                root = TestRobot.SpawnPrepared(prefab, rig == "field", out motor, out floorY);
             }
             Physics.simulationMode = SimulationMode.Script;
             TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
