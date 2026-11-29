@@ -30,14 +30,14 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   4. Four robots, and the second performance gate.
   5. Assignment (Hungarian) with the Communication knob.
 - 🔨 Waiting on Connor:
-  - Is a cup meant to go on an EMPTY goal? It never settles there (see 1d).
+  - A cup on an EMPTY goal never settles there (see 1d). Connor, 11-28: "On an empty Goal, a cup has to go inside first." So it is a game bug to fix.
   - Cups arrive upside down. On a pin that sits 0.16 units high and is counted 3 s late (see 1d).
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - **An AI robot does not go round another robot. It hits it** (see 1e): measured, the player's parked robot was shoved 14 units.
     - Worth doing before four robots share a field: "other robots as cost zones" under Layer 2.
   - `LiteScene.unity` is committed on this branch WITH the test AI robot in it (`6242306`). Take it out before merging to main, unless the Lite field should ship with one.
-  - The v3 prefab's robotId is `ryan-cascaderobot`, not `654v-v3` — intended?
 - How to check the AI code (all headless; quit the editor first, or the run silently does nothing):
+  - Every check in the project, one Unity launch each: `Tools/validate-all.sh` (1.5 to 2.5 hours). `Tools/validate-all.sh Ai` runs only the AI ones.
   - Edit mode, with `-quit`: `-executeMethod AiInputIsolationValidation.RunBatchValidate`, and the same for `AiNavigationValidation`.
   - Real Play sessions, WITHOUT `-quit`: `-executeMethod X.RunBatch` for `AiPlaySessionValidation`, `AiDriveSessionValidation`, `AiPickupSessionValidation`, `AiScoreSessionValidation`; and `AiDriveSessionValidation.RunBatchStuck`.
     - Add `-aiPlayOut <file>` to get every claim, one per line.
