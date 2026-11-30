@@ -76,7 +76,7 @@ public class RobotPhysicsValidation
     // the field and validates it. Throws (nonzero editor exit) on failure.
     public static void RunBatchValidate()
     {
-        GameObject prefab = ResolveRobotPrefab()
+        GameObject prefab = TestRobot.ResolveRobotPrefab()
             ?? throw new System.InvalidOperationException("RunBatchValidate: no robot prefab to validate.");
         ValidateSpawnedPrefab(prefab);
         Debug.Log($"RobotPhysicsValidation: batch validation PASSED for '{prefab.name}'.");
@@ -102,7 +102,7 @@ public class RobotPhysicsValidation
         ArticulationBody sceneRobot = FindRobotRootInActiveScene();
         if (sceneRobot != null) { ValidateBody(sceneRobot); return; }
 
-        GameObject prefab = ResolveRobotPrefab();
+        GameObject prefab = TestRobot.ResolveRobotPrefab();
         if (prefab == null)
             throw new System.InvalidOperationException(
                 "No robot to validate. The field scene spawns its robot at runtime, so there is none in the " +
@@ -153,7 +153,7 @@ public class RobotPhysicsValidation
         instance.transform.SetPositionAndRotation(ValidationSpawnPoint, Quaternion.identity);
         Physics.SyncTransforms();
 
-        if (TryGetFootprint(instance, out Bounds b))
+        if (RobotSpawner.TryGetWorldFootprint(instance, out Bounds b))
         {
             // Center the footprint on the interior point (X/Z), clear of the walls.
             Vector3 shift = ValidationSpawnPoint - b.center;
@@ -207,7 +207,7 @@ public class RobotPhysicsValidation
         SimulationMode previousMode = Physics.simulationMode;
         try
         {
-            ArticulationBody[] wheels = FindWheels(root, out ArticulationBody[] leftWheels, out ArticulationBody[] rightWheels);
+            ArticulationBody[] wheels = TestRobot.FindWheels(root, out ArticulationBody[] leftWheels, out ArticulationBody[] rightWheels);
             Debug.Log($"RobotPhysicsValidation: validating '{root.name}' — {leftWheels.Length} left / {rightWheels.Length} right wheel links.");
 
             Physics.simulationMode = SimulationMode.Script;
@@ -236,7 +236,7 @@ public class RobotPhysicsValidation
     {
         Vector3 startPos = root.transform.position;
 
-        Step(StepsPerPhase);
+        TestRobot.Step(StepsPerPhase);
 
         FailIfNotFinite();
         Vector3 delta = root.transform.position - startPos;
@@ -384,7 +384,7 @@ public class RobotPhysicsValidation
         foreach (ArticulationBody wheel in wheels)
             wheel.SetDriveTargetVelocity(ArticulationDriveAxis.X, DriveDegPerSec);
 
-        Step(StepsPerPhase);
+        TestRobot.Step(StepsPerPhase);
 
         float maxSpinRad = 0f;
         for (int i = 0; i < wheels.Length; i++)
@@ -451,7 +451,7 @@ public class RobotPhysicsValidation
         foreach (ArticulationBody wheel in rightWheels)
             wheel.SetDriveTargetVelocity(ArticulationDriveAxis.X, -DriveDegPerSec);
 
-        Step(StepsPerPhase);
+        TestRobot.Step(StepsPerPhase);
 
         FailIfNotFinite();
         float yawDelta = Mathf.DeltaAngle(yawStart, root.transform.eulerAngles.y);
@@ -501,11 +501,6 @@ public class RobotPhysicsValidation
 
     // --- Helpers --------------------------------------------------------------------------
 
-    internal static void Step(int steps)
-    {
-        for (int i = 0; i < steps; i++) Physics.Simulate(ValidationUtil.StepSeconds);
-    }
-
     // The robot root already present in the active scene, found via RobotMotorController (the reliable
     // set-up marker) rather than ArticulationBody.isRoot, which is unreliable before the articulation
     // is built. Null when the scene has no robot (the usual field-scene case — it spawns at runtime).
@@ -525,104 +520,6 @@ public class RobotPhysicsValidation
         RobotMotorController controller = robot.GetComponentInChildren<RobotMotorController>(true);
         ArticulationBody body = controller != null ? controller.GetComponent<ArticulationBody>() : null;
         return body != null ? body : robot.GetComponentInChildren<ArticulationBody>(true);
-    }
-
-    // The robot prefab to spawn for validation: the Project selection if it's a set-up robot prefab,
-    // else the catalog's selected model, else the first catalog entry with a prefab.
-    internal static GameObject ResolveRobotPrefab()
-    {
-        GameObject selected = Selection.activeObject as GameObject;
-        if (selected != null && PrefabUtility.IsPartOfPrefabAsset(selected) &&
-            selected.GetComponentInChildren<ArticulationBody>(true) != null)
-            return selected;
-
-        RobotModelCatalog catalog = LoadCatalog();
-        if (catalog == null) return null;
-        if (catalog.SelectedModel != null && catalog.SelectedModel.prefab != null)
-            return catalog.SelectedModel.prefab;
-        if (catalog.models != null)
-            foreach (RobotModelCatalog.Entry entry in catalog.models)
-                if (entry != null && entry.prefab != null) return entry.prefab;
-        return null;
-    }
-
-    private static RobotModelCatalog LoadCatalog()
-    {
-        foreach (string guid in AssetDatabase.FindAssets("t:RobotModelCatalog"))
-            return AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(AssetDatabase.GUIDToAssetPath(guid));
-        return null;
-    }
-
-    // Combined world-space collision footprint (non-trigger colliders), for centering the robot in
-    // the field before validation. Mirrors RobotSpawner.TryGetWorldFootprint.
-    internal static bool TryGetFootprint(GameObject robot, out Bounds bounds)
-    {
-        bounds = new Bounds();
-        bool has = false;
-        foreach (Collider c in robot.GetComponentsInChildren<Collider>())
-        {
-            if (c.isTrigger) continue;
-            if (!has) { bounds = c.bounds; has = true; }
-            else bounds.Encapsulate(c.bounds);
-        }
-        return has;
-    }
-
-    // All revolute links under the root, split by side (link names carry LS/RS; fall back to
-    // the sign of their root-local X, where +X is robot right).
-    internal static ArticulationBody[] FindWheels(ArticulationBody root, out ArticulationBody[] left, out ArticulationBody[] right)
-    {
-        // Prefer the DRIVE wheels the rig recorded on RobotMotorController. Driving only these keeps
-        // the robot's other revolute joints (rollers, arms, coupled followers) out of the drive/turn
-        // tests — otherwise every revolute reads as a wheel and the mechanisms get flailed, which
-        // muddies the result for a robot that has any mechanism (like the 654V).
-        RobotMotorController controller = root.GetComponentInChildren<RobotMotorController>(true);
-        if (controller != null)
-        {
-            List<ArticulationBody> l = NonNull(controller.leftWheels);
-            List<ArticulationBody> r = NonNull(controller.rightWheels);
-            if (l.Count + r.Count > 0)
-            {
-                left = l.ToArray();
-                right = r.ToArray();
-                var driveWheels = new List<ArticulationBody>(l);
-                driveWheels.AddRange(r);
-                return driveWheels.ToArray();
-            }
-        }
-
-        // Fallback for a hand-rigged robot with no controller wheel lists: every non-root revolute is
-        // a wheel, split by side from the LS/RS name token or the sign of its root-local X. (root skip
-        // is by identity — isRoot is unreliable before the articulation builds.)
-        List<ArticulationBody> all = new List<ArticulationBody>();
-        List<ArticulationBody> leftList = new List<ArticulationBody>();
-        List<ArticulationBody> rightList = new List<ArticulationBody>();
-        foreach (ArticulationBody ab in root.GetComponentsInChildren<ArticulationBody>())
-        {
-            if (ab == root || ab.jointType != ArticulationJointType.RevoluteJoint) continue;
-            all.Add(ab);
-
-            bool isLeft = ab.name.Contains("LS") ||
-                          (!ab.name.Contains("RS") && root.transform.InverseTransformPoint(ab.transform.position).x < 0f);
-            (isLeft ? leftList : rightList).Add(ab);
-        }
-
-        if (all.Count == 0)
-            throw new System.InvalidOperationException(
-                "RobotPhysicsValidation: the rigged robot has no revolute wheel links to test.");
-
-        left = leftList.ToArray();
-        right = rightList.ToArray();
-        return all.ToArray();
-    }
-
-    private static List<ArticulationBody> NonNull(ArticulationBody[] arr)
-    {
-        var list = new List<ArticulationBody>();
-        if (arr != null)
-            foreach (ArticulationBody a in arr)
-                if (a != null) list.Add(a);
-        return list;
     }
 
     // jointPosition is in reduced coordinates: RADIANS for revolute joints (drives use degrees).

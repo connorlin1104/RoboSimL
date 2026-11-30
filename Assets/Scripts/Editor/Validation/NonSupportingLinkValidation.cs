@@ -35,7 +35,7 @@ public static class NonSupportingLinkValidation
             ArticulationBody root = prefab.GetComponentInChildren<ArticulationBody>(true);
             var wheelSet = new HashSet<ArticulationBody>();
             if (root != null)
-                foreach (ArticulationBody w in RobotPhysicsValidation.FindWheels(root, out _, out _))
+                foreach (ArticulationBody w in TestRobot.FindWheels(root, out _, out _))
                     wheelSet.Add(w);
 
             foreach (NonSupportingLink link in prefab.GetComponentsInChildren<NonSupportingLink>(true))
@@ -60,9 +60,11 @@ public static class NonSupportingLinkValidation
             }
         }
 
+        // Thrown, not returned: the batch wrapper exits 0 on any returned text, so a returned
+        // "FAILED" could never fail a headless run.
         if (failures.Count > 0)
-            return $"Non-Supporting Links: FAILED ({failures.Count} of {checks} checks)\n    " +
-                   string.Join("\n    ", failures);
+            throw new System.InvalidOperationException($"Non-Supporting Links: FAILED ({failures.Count} of {checks} checks)\n    " +
+                   string.Join("\n    ", failures));
 
         return $"Non-Supporting Links: PASSED ({checks} checks). {components} link(s) across the " +
                "robots may push field objects but can never stand on them.";

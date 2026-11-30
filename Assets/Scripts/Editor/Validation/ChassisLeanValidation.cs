@@ -266,8 +266,8 @@ public static class ChassisLeanValidation
                 ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
                 motor.Initialise();
                 Physics.simulationMode = SimulationMode.Script;
-                TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
-                TipOverValidation.StepDriven(motor, 1f, 0f, DriveSteps);
+                TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
+                TestRobot.StepDriven(motor, 1f, 0f, DriveSteps);
 
                 Vector3 travel = root.linearVelocity;
                 travel.y = 0f;
@@ -473,7 +473,7 @@ public static class ChassisLeanValidation
             // without the input measurement beside it, that looks exactly like a broken feature
             // rather than a broken fixture, which is why the failure message reports the braking it
             // saw as well as the lean it did not.
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
 
             // Lift UP, like every other dynamic fixture in the project.
             //
@@ -486,12 +486,12 @@ public static class ChassisLeanValidation
             // established fixture and the more demanding case for weight transfer, since it puts the
             // centre of mass 223 mm up instead of 80.
             TipOverValidation.RaiseLifts(root, motor);
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
 
             slam = new Slam
             {
                 fullLeanAccel = DrivetrainTuning.MeasureFriction(
-                    RobotPhysicsValidation.FindWheels(root, out _, out _)) * Mathf.Abs(Physics.gravity.y),
+                    TestRobot.FindWheels(root, out _, out _)) * Mathf.Abs(Physics.gravity.y),
             };
 
             var track = new List<Vector3>();
@@ -517,7 +517,7 @@ public static class ChassisLeanValidation
             // controller's step and the physics step, which that helper does not expose.
             motor.SetManualInput(throttle, 0f);
             motor.ApplyStep(ValidationUtil.StepSeconds);
-            RobotPhysicsValidation.Step(1);
+            TestRobot.Step(1);
             track.Add(root.transform.position);
             // KNOWN GAP (2026-11-16): no headless step fires Application.onBeforeRender, so in a batch
             // run the lean is NEVER posed and "lean on vs off" compares two identical simulations —

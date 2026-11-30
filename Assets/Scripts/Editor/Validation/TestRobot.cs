@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -95,5 +96,102 @@ internal static class TestRobot
         NonSupportingLinkModel.Clear();   // edit-mode NewScene destroys robots without OnDisable
         foreach (NonSupportingLink n in root.GetComponentsInChildren<NonSupportingLink>(true))
             n.RegisterNow();
+    }
+
+    // --- Stepping a robot by hand --------------------------------------------------------------
+
+    internal static void Step(int steps)
+    {
+        for (int i = 0; i < steps; i++) Physics.Simulate(ValidationUtil.StepSeconds);
+    }
+
+    // Hold a stick position and advance the simulation, running the controller's own per-step work
+    // in between — the edit-mode stand-in for FixedUpdate, which never fires here.
+    internal static void StepDriven(RobotMotorController motor, float throttle, float turn, int steps)
+    {
+        for (int i = 0; i < steps; i++)
+        {
+            motor.SetManualInput(throttle, turn);
+            motor.ApplyStep(ValidationUtil.StepSeconds);
+            Step(1);
+        }
+    }
+
+    // --- Finding things ------------------------------------------------------------------------
+
+    // The robot prefab to spawn for validation: the Project selection if it's a set-up robot prefab,
+    // else the catalog's selected model, else the first catalog entry with a prefab.
+    internal static GameObject ResolveRobotPrefab()
+    {
+        GameObject selected = Selection.activeObject as GameObject;
+        if (selected != null && PrefabUtility.IsPartOfPrefabAsset(selected) &&
+            selected.GetComponentInChildren<ArticulationBody>(true) != null)
+            return selected;
+
+        RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
+        if (catalog == null) return null;
+        if (catalog.SelectedModel != null && catalog.SelectedModel.prefab != null)
+            return catalog.SelectedModel.prefab;
+        if (catalog.models != null)
+            foreach (RobotModelCatalog.Entry entry in catalog.models)
+                if (entry != null && entry.prefab != null) return entry.prefab;
+        return null;
+    }
+
+    // All revolute links under the root, split by side (link names carry LS/RS; fall back to
+    // the sign of their root-local X, where +X is robot right).
+    internal static ArticulationBody[] FindWheels(ArticulationBody root, out ArticulationBody[] left, out ArticulationBody[] right)
+    {
+        // Prefer the DRIVE wheels the rig recorded on RobotMotorController. Driving only these keeps
+        // the robot's other revolute joints (rollers, arms, coupled followers) out of the drive/turn
+        // tests — otherwise every revolute reads as a wheel and the mechanisms get flailed, which
+        // muddies the result for a robot that has any mechanism (like the 654V).
+        RobotMotorController controller = root.GetComponentInChildren<RobotMotorController>(true);
+        if (controller != null)
+        {
+            List<ArticulationBody> l = NonNull(controller.leftWheels);
+            List<ArticulationBody> r = NonNull(controller.rightWheels);
+            if (l.Count + r.Count > 0)
+            {
+                left = l.ToArray();
+                right = r.ToArray();
+                var driveWheels = new List<ArticulationBody>(l);
+                driveWheels.AddRange(r);
+                return driveWheels.ToArray();
+            }
+        }
+
+        // Fallback for a hand-rigged robot with no controller wheel lists: every non-root revolute is
+        // a wheel, split by side from the LS/RS name token or the sign of its root-local X. (root skip
+        // is by identity — isRoot is unreliable before the articulation builds.)
+        List<ArticulationBody> all = new List<ArticulationBody>();
+        List<ArticulationBody> leftList = new List<ArticulationBody>();
+        List<ArticulationBody> rightList = new List<ArticulationBody>();
+        foreach (ArticulationBody ab in root.GetComponentsInChildren<ArticulationBody>())
+        {
+            if (ab == root || ab.jointType != ArticulationJointType.RevoluteJoint) continue;
+            all.Add(ab);
+
+            bool isLeft = ab.name.Contains("LS") ||
+                          (!ab.name.Contains("RS") && root.transform.InverseTransformPoint(ab.transform.position).x < 0f);
+            (isLeft ? leftList : rightList).Add(ab);
+        }
+
+        if (all.Count == 0)
+            throw new System.InvalidOperationException(
+                "the rigged robot has no revolute wheel links to test.");
+
+        left = leftList.ToArray();
+        right = rightList.ToArray();
+        return all.ToArray();
+    }
+
+    private static List<ArticulationBody> NonNull(ArticulationBody[] arr)
+    {
+        var list = new List<ArticulationBody>();
+        if (arr != null)
+            foreach (ArticulationBody a in arr)
+                if (a != null) list.Add(a);
+        return list;
     }
 }

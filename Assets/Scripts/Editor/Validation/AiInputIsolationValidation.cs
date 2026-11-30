@@ -431,16 +431,16 @@ public static class AiInputIsolationValidation
             $"{name}: the AI robot was not parked above its spot to begin with (lowest point Y {parked.min.y:F2}, " +
             $"drop height {stands.min.y:F2}), so 'the placement brought it down' below would prove nothing");
         Physics.simulationMode = SimulationMode.Script;
-        RobotPhysicsValidation.Step(1);
+        TestRobot.Step(1);
 
         RobotSpawner watch = RobotSpawner.Watching(robot, position, playerSpawner, null);
-        RobotPhysicsValidation.Step(1);
+        TestRobot.Step(1);
         RobotSpawner.TryGetWorldFootprint(robot, out Bounds placed);
         ValidationUtil.Assert(placed.min.y < stands.min.y + ParkHeight * 0.5f,
             $"{name}: after the spawner placed it the AI robot's lowest point is still at Y {placed.min.y:F2}, " +
             $"up where it was parked, not down at the drop height {stands.min.y:F2} — the placement did not take effect");
 
-        RobotPhysicsValidation.Step(SettleSteps);
+        TestRobot.Step(SettleSteps);
 
         RobotSpawner.TryGetWorldFootprint(robot, out Bounds settled);
         float off = Vector2.Distance(new Vector2(settled.center.x, settled.center.z),

@@ -234,7 +234,7 @@ public static class LiftMotionValidation
             motor.SetManualInput(0f, 0f);
             motor.ApplyStep(ValidationUtil.StepSeconds);
             lift.ApplyStep();
-            RobotPhysicsValidation.Step(1);
+            TestRobot.Step(1);
         }
     }
 }

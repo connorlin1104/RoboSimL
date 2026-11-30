@@ -333,26 +333,14 @@ public static class TipOverValidation
             foreach (ArticulationBody b in lifts)
                 b.SetDriveTarget(ArticulationDriveAxis.X,
                     Mathf.Lerp(b.xDrive.lowerLimit, b.xDrive.upperLimit, target));
-            StepDriven(motor, 0f, 0f, 1);
-        }
-    }
-
-    // Hold a stick position and advance the simulation, running the controller's own per-step work
-    // in between — the edit-mode stand-in for FixedUpdate, which never fires here.
-    internal static void StepDriven(RobotMotorController motor, float throttle, float turn, int steps)
-    {
-        for (int i = 0; i < steps; i++)
-        {
-            motor.SetManualInput(throttle, turn);
-            motor.ApplyStep(ValidationUtil.StepSeconds);
-            RobotPhysicsValidation.Step(1);
+            TestRobot.StepDriven(motor, 0f, 0f, 1);
         }
     }
 
     // BOTH WAYS, and that is not thoroughness for its own sake.
     //
     // Every turn number this file has ever reported came from a single RIGHT-hand turn — the call
-    // was a literal StepDriven(motor, 1f, 1f, 1). "Peak roll 0.0, perfectly steady" was true, and
+    // was a literal TestRobot.StepDriven(motor, 1f, 1f, 1). "Peak roll 0.0, perfectly steady" was true, and
     // true only of the side that happened to be tested. A robot whose mass does not sit over the
     // middle of its wheels is a different vehicle in each direction: turning towards the light side
     // unloads the bias and feels fine, turning towards the loaded side spends margin that was
@@ -607,7 +595,7 @@ public static class TipOverValidation
         if (jamAWheel) result.injectedJam = JamAWheel(root);
 
         Physics.simulationMode = SimulationMode.Script;
-        StepDriven(motor, 0f, 0f, SettleSteps);
+        TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
 
         // STOWED, through the same code path that measures it raised — so "raising the lift is what
         // unbalances it" can be a comparison rather than an inference. Computing the stowed figure
@@ -618,7 +606,7 @@ public static class TipOverValidation
             out _);
 
         RaiseLifts(root, motor);
-        StepDriven(motor, 0f, 0f, SettleSteps);
+        TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
         result.settledTilt = Vector3.Angle(root.transform.up, Vector3.up);
         result.turnSign = turnSign;
         MeasureLateralBalance(root, out result.lateralComOffset, out result.halfTrack,
@@ -626,7 +614,7 @@ public static class TipOverValidation
 
         // Straight line to speed FIRST. A turn only loads a robot laterally if it is travelling; a
         // spin from rest rolls every one of these robots 0.1 degrees and proves nothing.
-        StepDriven(motor, 1f, 0f, AccelSteps);
+        TestRobot.StepDriven(motor, 1f, 0f, AccelSteps);
         result.entrySpeed = Planar(root.linearVelocity);
 
         // WHAT THE CHASSIS METRICS CANNOT SEE. Everything below the next block is about the ROOT:
@@ -651,7 +639,7 @@ public static class TipOverValidation
         float lastYaw = root.transform.eulerAngles.y;
         for (int i = 0; i < TurnSteps; i++)
         {
-            StepDriven(motor, 1f, turnSign, 1);
+            TestRobot.StepDriven(motor, 1f, turnSign, 1);
             float yawNow = root.transform.eulerAngles.y;
             result.yaw += Mathf.Abs(Mathf.DeltaAngle(lastYaw, yawNow));
             lastYaw = yawNow;
@@ -708,7 +696,7 @@ public static class TipOverValidation
         comHeight = AggregateCentreOfMass(root).y;   // floor top face is y = 0 on this rig
         frictionTipLimitDeg = 90f;
 
-        ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root, out _, out _);
+        ArticulationBody[] wheels = TestRobot.FindWheels(root, out _, out _);
         if (wheels == null || wheels.Length == 0) return;
 
         // THE STEEPEST LEAN A SIDEWAYS FORCE CAN EVEN ASK FOR. On a flat floor the largest lateral
@@ -854,7 +842,7 @@ public static class TipOverValidation
     // those, so hosting it there would inject nothing at all.
     private static string JamAWheel(ArticulationBody root)
     {
-        ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root, out _, out _);
+        ArticulationBody[] wheels = TestRobot.FindWheels(root, out _, out _);
         if (wheels.Length == 0) return null;
         ArticulationBody wheel = wheels[0];
 
@@ -1021,7 +1009,7 @@ public static class TipOverValidation
         // player actually gets. Sharing the resolver rather than picking "any robot with a lift"
         // matters: it keeps the two dynamic tests talking about the same machine, so a robot that
         // fails to reach speed here has already failed there with a much more specific diagnosis.
-        GameObject prefab = RobotPhysicsValidation.ResolveRobotPrefab()
+        GameObject prefab = TestRobot.ResolveRobotPrefab()
             ?? throw new System.InvalidOperationException(
                 "No robot prefab to run the reversal on.");
 
@@ -1033,7 +1021,7 @@ public static class TipOverValidation
             // drove into, and a deceleration measured from 1.3 u/s stops in two steps and says
             // almost nothing.
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
-            ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root, out _, out _);
+            ArticulationBody[] wheels = TestRobot.FindWheels(root, out _, out _);
 
             // The same tune the controller would compute at Awake, from the same measurements —
             // NOT the serialized forceLimit, which is the stall torque and says nothing about
@@ -1050,8 +1038,8 @@ public static class TipOverValidation
 
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            StepDriven(motor, 0f, 0f, SettleSteps);
-            StepDriven(motor, 1f, 0f, AccelSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 1f, 0f, AccelSteps);
 
             Vector3 beforePos = root.transform.position;
             float speedBefore = Planar(root.linearVelocity);
@@ -1083,7 +1071,7 @@ public static class TipOverValidation
             float peakTilt = tiltBefore;
             for (int i = 1; i <= ReversalSteps; i++)
             {
-                StepDriven(motor, slamTarget, 0f, 1);
+                TestRobot.StepDriven(motor, slamTarget, 0f, 1);
                 peakTilt = Mathf.Max(peakTilt, Vector3.Angle(root.transform.up, Vector3.up));
                 if (stopStep == 0 && Vector3.Dot(root.linearVelocity, heading) <= 0f) stopStep = i;
             }
@@ -1146,7 +1134,7 @@ public static class TipOverValidation
     // "hardly noticeable" rather than absent there.
     private static int ReleaseStopsSmoothly(out string report)
     {
-        GameObject prefab = RobotPhysicsValidation.ResolveRobotPrefab()
+        GameObject prefab = TestRobot.ResolveRobotPrefab()
             ?? throw new System.InvalidOperationException(
                 "No robot prefab to measure a released-stick stop on.");
 
@@ -1154,7 +1142,7 @@ public static class TipOverValidation
         try
         {
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
-            ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root, out _, out _);
+            ArticulationBody[] wheels = TestRobot.FindWheels(root, out _, out _);
 
             DrivetrainTuning.Result tuning = DrivetrainTuning.Compute(
                 DrivetrainTuning.MeasureTotalMass(root),
@@ -1168,8 +1156,8 @@ public static class TipOverValidation
 
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            StepDriven(motor, 0f, 0f, SettleSteps);
-            StepDriven(motor, 1f, 0f, AccelSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 1f, 0f, AccelSteps);
 
             float dt = ValidationUtil.StepSeconds;
             float g = Mathf.Abs(Physics.gravity.y);
@@ -1186,7 +1174,7 @@ public static class TipOverValidation
             int stopStep = 0;
             for (int i = 1; i <= ReleaseSteps && stopStep == 0; i++)
             {
-                StepDriven(motor, 0f, 0f, 1);
+                TestRobot.StepDriven(motor, 0f, 0f, 1);
                 float speed = Planar(root.linearVelocity);
                 float decelG = (previous - speed) / dt / g;
                 if (decelG > peakDecelG) { peakDecelG = decelG; peakAt = previous; }
@@ -1234,9 +1222,9 @@ public static class TipOverValidation
         Vector3 start = root.transform.position;
         Quaternion startRotation = root.transform.rotation;
         foreach (ArticulationBody w in wheels) w.SetDriveTargetVelocity(ArticulationDriveAxis.X, full);
-        RobotPhysicsValidation.Step(60);
+        TestRobot.Step(60);
         foreach (ArticulationBody w in wheels) w.SetDriveTargetVelocity(ArticulationDriveAxis.X, 0f);
-        RobotPhysicsValidation.Step(40);
+        TestRobot.Step(40);
 
         Vector3 travel = root.transform.position - start; travel.y = 0f;
         Vector3 travelLocal = travel.magnitude > 1e-3f
@@ -1257,7 +1245,7 @@ public static class TipOverValidation
         }
         root.TeleportRoot(here, Quaternion.FromToRotation(travelLocal, away));
         Physics.SyncTransforms();
-        RobotPhysicsValidation.Step(50);
+        TestRobot.Step(50);
     }
 
     private static float Planar(Vector3 v) => new Vector2(v.x, v.z).magnitude;

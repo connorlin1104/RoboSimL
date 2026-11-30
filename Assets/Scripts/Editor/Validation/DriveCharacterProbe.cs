@@ -104,7 +104,7 @@ public static class DriveCharacterProbe
         if (SpinCoast >= 0f) motor.spinCoastSeconds = SpinCoast;
         motor.Initialise();
         Physics.simulationMode = SimulationMode.Script;
-        TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+        TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
         return motor;
     }
 
@@ -127,7 +127,7 @@ public static class DriveCharacterProbe
             float oneSecond = 0f;
             for (int i = 0; i < speeds.Length; i++)
             {
-                TipOverValidation.StepDriven(motor, 1f, 0f, 1);
+                TestRobot.StepDriven(motor, 1f, 0f, 1);
                 speeds[i] = Speed();
                 if (i == 99) oneSecond = Vector3.Dot(root.worldCenterOfMass - start, fwd);
             }
@@ -139,7 +139,7 @@ public static class DriveCharacterProbe
             float rev0 = -1f, rev90 = -1f, peakDecel = 0f, peakLean = 0f, last = Speed();
             for (int i = 0; i < 300 && rev90 < 0f; i++)
             {
-                TipOverValidation.StepDriven(motor, -1f, 0f, 1);
+                TestRobot.StepDriven(motor, -1f, 0f, 1);
                 float v = Speed();
                 peakDecel = Mathf.Max(peakDecel, (last - v) / dt / g);
                 last = v;
@@ -149,9 +149,9 @@ public static class DriveCharacterProbe
             }
 
             // Coast: back up to full forward speed, let go.
-            TipOverValidation.StepDriven(motor, 1f, 0f, 300);
+            TestRobot.StepDriven(motor, 1f, 0f, 300);
             Vector3 release = root.worldCenterOfMass;
-            for (int i = 0; i < 500 && Mathf.Abs(Speed()) > 0.05f; i++) TipOverValidation.StepDriven(motor, 0f, 0f, 1);
+            for (int i = 0; i < 500 && Mathf.Abs(Speed()) > 0.05f; i++) TestRobot.StepDriven(motor, 0f, 0f, 1);
             float coast = Vector3.Dot(root.worldCenterOfMass - release, fwd);
 
             float pivot = Turn(prefab, rpm, watts, 0f, 1f, 0);
@@ -174,13 +174,13 @@ public static class DriveCharacterProbe
         try
         {
             RobotMotorController motor = Spawn(prefab, rpm, watts, out ArticulationBody root);
-            if (throttle > 0f) TipOverValidation.StepDriven(motor, throttle, 0f, 300);
-            TipOverValidation.StepDriven(motor, throttle, 1f, 150);
+            if (throttle > 0f) TestRobot.StepDriven(motor, throttle, 0f, 300);
+            TestRobot.StepDriven(motor, throttle, 1f, 150);
             Vector3 last = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up), start = root.worldCenterOfMass;
             float yaw = 0f, turning = 0f;
             for (int i = 0; i < 400; i++)
             {
-                TipOverValidation.StepDriven(motor, 0f, 0f, 1);
+                TestRobot.StepDriven(motor, 0f, 0f, 1);
                 Vector3 now = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up);
                 float d = Vector3.SignedAngle(last, now, Vector3.up);
                 yaw += d;
@@ -203,8 +203,8 @@ public static class DriveCharacterProbe
         try
         {
             RobotMotorController motor = Spawn(prefab, rpm, watts, out ArticulationBody root);
-            TipOverValidation.StepDriven(motor, 1f, 0f, 300);
-            TipOverValidation.StepDriven(motor, 1f, 1f, 25);
+            TestRobot.StepDriven(motor, 1f, 0f, 300);
+            TestRobot.StepDriven(motor, 1f, 1f, 25);
             Vector3 v0 = Vector3.ProjectOnPlane(root.linearVelocity, Vector3.up);
             Vector3 right = Vector3.Cross(Vector3.up, v0.normalized);
             var post = new GameObject("Post");
@@ -215,7 +215,7 @@ public static class DriveCharacterProbe
             float peak = 0f, peakYaw = 0f, startYaw = Mathf.Abs(root.angularVelocity.y) * Mathf.Rad2Deg;
             for (int i = 0; i < 300; i++)
             {
-                TipOverValidation.StepDriven(motor, 0f, 0f, 1);
+                TestRobot.StepDriven(motor, 0f, 0f, 1);
                 peak = Mathf.Max(peak, Vector3.ProjectOnPlane(root.linearVelocity, Vector3.up).magnitude);
                 peakYaw = Mathf.Max(peakYaw, Mathf.Abs(root.angularVelocity.y) * Mathf.Rad2Deg);
             }
@@ -228,12 +228,12 @@ public static class DriveCharacterProbe
     private static float Turn(GameObject prefab, float rpm, float watts, float throttle, float turn, int lead)
     {
         RobotMotorController motor = Spawn(prefab, rpm, watts, out ArticulationBody root);
-        if (lead > 0) TipOverValidation.StepDriven(motor, 1f, 0f, lead);
+        if (lead > 0) TestRobot.StepDriven(motor, 1f, 0f, lead);
         float yaw = 0f;
         Vector3 last = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up);
         for (int i = 0; i < 150; i++)
         {
-            TipOverValidation.StepDriven(motor, throttle, turn, 1);
+            TestRobot.StepDriven(motor, throttle, turn, 1);
             Vector3 now = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up);
             yaw += Vector3.SignedAngle(last, now, Vector3.up);
             last = now;
