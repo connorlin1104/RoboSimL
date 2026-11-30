@@ -938,7 +938,7 @@ public class IntakePull : MonoBehaviour
     // is the only caller in the game.
     public void StabilizeAnchors()
     {
-        Transform chassis = ResolveStableChassis();
+        Transform chassis = RobotRoot.Chassis(this);
         if (chassis == null) return;
 
         // Parents before children: the markers can be children of the mouth, and one whose chain is
@@ -961,20 +961,6 @@ public class IntakePull : MonoBehaviour
             "permanently. Hanging them off a limited arm/wrist/lift link is fine — only a free-spinning " +
             "link is moved.", this);
         t.SetParent(chassis, true);
-    }
-
-    // The robot's rigid base: the topmost ArticulationBody ancestor (the articulation root — it drives
-    // WITH the bot but never spins a joint), else the RobotMechanisms holder, else the hierarchy root.
-    private Transform ResolveStableChassis()
-    {
-        ArticulationBody top = null;
-        foreach (ArticulationBody ab in GetComponentsInParent<ArticulationBody>(true))
-            top = ab;                       // ordered nearest-first, so the last is the topmost
-        if (top != null) return top.transform;
-
-        RobotMechanisms rm = GetComponentInParent<RobotMechanisms>();
-        if (rm != null) return rm.transform;
-        return transform.root;
     }
 
     // True if t would be whirled around by a FREE-SPINNING link between it and the chassis, or isn't
@@ -1049,7 +1035,7 @@ public class IntakePull : MonoBehaviour
     {
         Transform h = HoldTf;
         int intakeCount = 0;
-        Transform chassis = ResolveStableChassis();
+        Transform chassis = RobotRoot.Chassis(this);
         if (chassis != null)
             intakeCount = chassis.GetComponentsInChildren<IntakePull>(true).Length;
 

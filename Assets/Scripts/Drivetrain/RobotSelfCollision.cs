@@ -51,10 +51,7 @@ public static class RobotSelfCollision
         var jointParents = new Dictionary<ArticulationBody, ArticulationBody>();
         foreach (ArticulationBody body in root.GetComponentsInChildren<ArticulationBody>(true))
         {
-            ArticulationBody parent = null;
-            for (Transform t = body.transform.parent; t != null && parent == null; t = t.parent)
-                parent = t.GetComponent<ArticulationBody>();
-            jointParents[body] = parent;
+            jointParents[body] = RobotRoot.JointParent(body);
         }
 
         int ignored = 0;
@@ -108,9 +105,7 @@ public static class RobotSelfCollision
             if (droop.jointType != ArticulationJointType.PrismaticJoint) continue;
             if (!droop.name.StartsWith(RobotMotorController.WheelDroopNamePrefix)) continue;
 
-            ArticulationBody above = null;
-            for (Transform t = droop.transform.parent; t != null && above == null; t = t.parent)
-                above = t.GetComponent<ArticulationBody>();
+            ArticulationBody above = RobotRoot.JointParent(droop);
             if (above == null) continue;
 
             foreach (Collider below in droop.GetComponentsInChildren<Collider>(true))

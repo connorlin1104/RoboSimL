@@ -118,7 +118,7 @@ public static class UrdfPostProcessor
             // chassis (both caught by RunBatchValidateMechanisms). Re-derive it from the joint
             // frame's actual scaled pose instead, and pin matchAnchors off so nothing recomputes
             // it behind our back — the two sides are exactly consistent by construction.
-            ArticulationBody parentBody = FindParentBody(body);
+            ArticulationBody parentBody = RobotRoot.JointParent(body);
             if (parentBody != null)
             {
                 Transform parentTransform = parentBody.transform;
@@ -386,17 +386,6 @@ public static class UrdfPostProcessor
                   $"wired {leftWheels.Count} left / {rightWheels.Count} right wheel(s) and " +
                   $"{registry.mechanisms.Count} mechanism(s), tagged '{root.name}' as Player" +
                   (catalogAdded ? ", added a catalog entry." : ", refreshed the catalog entry."), root);
-    }
-
-    // Nearest ancestor ArticulationBody — the parent link this body's joint connects to.
-    private static ArticulationBody FindParentBody(ArticulationBody body)
-    {
-        for (Transform t = body.transform.parent; t != null; t = t.parent)
-        {
-            ArticulationBody ancestor = t.GetComponent<ArticulationBody>();
-            if (ancestor != null) return ancestor;
-        }
-        return null;
     }
 
     // The root body is the one with no ArticulationBody anywhere above it. Don't trust

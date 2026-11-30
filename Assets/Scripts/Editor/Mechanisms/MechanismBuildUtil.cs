@@ -145,9 +145,7 @@ internal static class MechanismBuildUtil
         // means no joint to derive, and the method returns on its own.
         if (body == null) return;
         body.matchAnchors = false;   // cleared whether or not a parent is found, as the inline code did
-        ArticulationBody parent = null;
-        for (Transform p = body.transform.parent; p != null && parent == null; p = p.parent)
-            parent = p.GetComponent<ArticulationBody>();
+        ArticulationBody parent = RobotRoot.JointParent(body);
         if (parent == null) return;
 
         Transform pt = parent.transform, ct = body.transform;
