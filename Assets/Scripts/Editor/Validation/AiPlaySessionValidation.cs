@@ -44,8 +44,6 @@ public static class AiPlaySessionValidation
     private const string Prefix = Name + ".";
     private const string SpotXKey = Prefix + "SpotX";
     private const string SpotZKey = Prefix + "SpotZ";
-    private const string ModelKey = Prefix + "Model";
-    private const string HadModelKey = Prefix + "HadModel";
     private const string ReverseKey = Prefix + "Reverse";
     private const string HadReverseKey = Prefix + "HadReverse";
 
@@ -63,23 +61,10 @@ public static class AiPlaySessionValidation
 
     public static void RunBatch()
     {
-        RequireBatchMode(Name);
-
         // The player drives the robot the AI drives, so "every button" has mechanisms to move.
+        AiRobotSpawner spawner = StartAiSession(Name);
+        Scene scene = spawner.gameObject.scene;
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
-        RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
-        RobotModelCatalog.Entry entry = catalog != null && prefab != null
-            ? catalog.models.FirstOrDefault(e => e != null && e.prefab == prefab)
-            : null;
-        if (entry == null)
-            throw new InvalidOperationException(
-                $"The catalog has no entry for {AddTestAiRobot.AiPrefabPath}, so the player cannot be given that robot.");
-
-        Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.LiteScene, OpenSceneMode.Single);
-        AiRobotSpawner spawner = AddTestAiRobot.AddFresh(scene, out List<string> blockers);
-        if (blockers.Count > 0)
-            throw new InvalidOperationException(
-                "The test AI robot's spot is not clear: it would spawn inside " + string.Join(", ", blockers));
 
         // Where the AI robot is going to stand, worked out here because the tool that knows is an
         // editor tool and the session reads it back in Play.
@@ -89,11 +74,8 @@ public static class AiPlaySessionValidation
         SessionState.SetFloat(SpotXKey, stands.center.x);
         SessionState.SetFloat(SpotZKey, stands.center.z);
 
-        SessionState.SetBool(HadModelKey, PlayerPrefs.HasKey(RobotModelCatalog.SelectedModelPrefKey));
-        SessionState.SetString(ModelKey, PlayerPrefs.GetString(RobotModelCatalog.SelectedModelPrefKey, string.Empty));
         SessionState.SetBool(HadReverseKey, PlayerPrefs.HasKey(ReverseDriveSettings.ReversedPrefKey));
         SessionState.SetInt(ReverseKey, PlayerPrefs.GetInt(ReverseDriveSettings.ReversedPrefKey, 0));
-        PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, entry.id);
         PlayerPrefs.SetInt(ReverseDriveSettings.ReversedPrefKey, 0);
         PlayerPrefs.Save();
 
@@ -102,9 +84,7 @@ public static class AiPlaySessionValidation
 
     private static void Restore()
     {
-        if (SessionState.GetBool(HadModelKey, false))
-            PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, SessionState.GetString(ModelKey, string.Empty));
-        else PlayerPrefs.DeleteKey(RobotModelCatalog.SelectedModelPrefKey);
+        RestoreSelectedModel(Name);
         if (SessionState.GetBool(HadReverseKey, false))
             PlayerPrefs.SetInt(ReverseDriveSettings.ReversedPrefKey, SessionState.GetInt(ReverseKey, 0));
         else PlayerPrefs.DeleteKey(ReverseDriveSettings.ReversedPrefKey);

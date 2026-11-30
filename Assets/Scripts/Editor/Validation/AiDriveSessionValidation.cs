@@ -55,8 +55,6 @@ public static class AiDriveSessionValidation
     private const string Name = "AiDriveSessionValidation";
     private const string StuckName = "AiStuckSessionValidation";
     private const string Prefix = Name + ".";
-    private const string ModelKey = Prefix + "Model";
-    private const string HadModelKey = Prefix + "HadModel";
     private const string TraceKey = Prefix + "Trace";
 
     private const float TripSeconds = 20f;  // game time a run is given before it counts as not arriving
@@ -78,39 +76,13 @@ public static class AiDriveSessionValidation
 
     private static void Start(string session)
     {
-        RequireBatchMode(session);
         SessionState.SetBool(TraceKey, Environment.GetCommandLineArgs().Contains("-aiDriveTrace"));
-
-        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
-        RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
-        RobotModelCatalog.Entry entry = catalog != null && prefab != null
-            ? catalog.models.FirstOrDefault(e => e != null && e.prefab == prefab)
-            : null;
-        if (entry == null)
-            throw new InvalidOperationException(
-                $"The catalog has no entry for {AddTestAiRobot.AiPrefabPath}, so the player cannot be given that robot.");
-
-        Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.LiteScene, OpenSceneMode.Single);
-        AddTestAiRobot.AddFresh(scene, out List<string> blockers);
-        if (blockers.Count > 0)
-            throw new InvalidOperationException(
-                "The test AI robot's spot is not clear: it would spawn inside " + string.Join(", ", blockers));
-
-        SessionState.SetBool(HadModelKey, PlayerPrefs.HasKey(RobotModelCatalog.SelectedModelPrefKey));
-        SessionState.SetString(ModelKey, PlayerPrefs.GetString(RobotModelCatalog.SelectedModelPrefKey, string.Empty));
-        PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, entry.id);
-        PlayerPrefs.Save();
+        StartAiSession(Name);
 
         Begin(session);
     }
 
-    private static void Restore()
-    {
-        if (SessionState.GetBool(HadModelKey, false))
-            PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, SessionState.GetString(ModelKey, string.Empty));
-        else PlayerPrefs.DeleteKey(RobotModelCatalog.SelectedModelPrefKey);
-        PlayerPrefs.Save();
-    }
+    private static void Restore() => RestoreSelectedModel(Name);
 
     // --- One run --------------------------------------------------------------------------------
 
@@ -139,19 +111,10 @@ public static class AiDriveSessionValidation
     private static Vector2 bodyCentre;  // the robot's footprint, about Where(), in its own frame:
     private static float bodyHalfLength, bodyHalfWidth; // (forward, right) to the middle, then half its size each way
 
-    private static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
-
-    // Where the AI robot is and which way it points, worked out HERE — the middle of its wheels and
-    // the drivetrain's own forward — and not asked of the driver, whose idea of both is under test.
-    private static Vector2 Where()
-    {
-        Vector3 sum = Vector3.zero;
-        int count = 0;
-        foreach (ArticulationBody wheel in ai.leftWheels.Concat(ai.rightWheels)) { sum += wheel.transform.position; count++; }
-        return Flat(sum / count);
-    }
-
-    private static Vector2 Facing() => Flat(ai.DriveForwardWorld).normalized;
+    // Where the AI robot is and which way it points, worked out HERE and not asked of the driver,
+    // whose idea of both is under test.
+    private static Vector2 Where() => Flat(WheelMiddle(ai));
+    private static Vector2 Facing() => FacingOf(ai);
 
     // The gap between the robot's footprint and a round post, in the robot's own frame. Negative when
     // they overlap.
@@ -514,7 +477,7 @@ public static class AiDriveSessionValidation
         driver.unstickTries = tries;
     }
 
-    // The world box round everything solid on `thing`.
+    // The world box round everything solid on `thing`, enabled or not (unlike PlayRobot.SolidBounds).
     private static Bounds SolidBounds(GameObject thing)
     {
         Collider[] colliders = thing.GetComponentsInChildren<Collider>().Where(k => !k.isTrigger).ToArray();

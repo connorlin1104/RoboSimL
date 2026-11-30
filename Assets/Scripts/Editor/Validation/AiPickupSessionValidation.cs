@@ -57,8 +57,6 @@ public static class AiPickupSessionValidation
 {
     private const string Name = "AiPickupSessionValidation";
     private const string Prefix = Name + ".";
-    private const string ModelKey = Prefix + "Model";
-    private const string HadModelKey = Prefix + "HadModel";
     private const string TraceKey = Prefix + "Trace";
 
     private const float FetchSeconds = 20f; // game time a pickup is given before it counts as not having happened
@@ -74,39 +72,13 @@ public static class AiPickupSessionValidation
 
     public static void RunBatch()
     {
-        RequireBatchMode(Name);
         SessionState.SetBool(TraceKey, Environment.GetCommandLineArgs().Contains("-aiPickupTrace"));
-
-        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
-        RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
-        RobotModelCatalog.Entry entry = catalog != null && prefab != null
-            ? catalog.models.FirstOrDefault(e => e != null && e.prefab == prefab)
-            : null;
-        if (entry == null)
-            throw new InvalidOperationException(
-                $"The catalog has no entry for {AddTestAiRobot.AiPrefabPath}, so the player cannot be given that robot.");
-
-        Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.LiteScene, OpenSceneMode.Single);
-        AddTestAiRobot.AddFresh(scene, out List<string> blockers);
-        if (blockers.Count > 0)
-            throw new InvalidOperationException(
-                "The test AI robot's spot is not clear: it would spawn inside " + string.Join(", ", blockers));
-
-        SessionState.SetBool(HadModelKey, PlayerPrefs.HasKey(RobotModelCatalog.SelectedModelPrefKey));
-        SessionState.SetString(ModelKey, PlayerPrefs.GetString(RobotModelCatalog.SelectedModelPrefKey, string.Empty));
-        PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, entry.id);
-        PlayerPrefs.Save();
+        StartAiSession(Name);
 
         Begin(Name);
     }
 
-    private static void Restore()
-    {
-        if (SessionState.GetBool(HadModelKey, false))
-            PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, SessionState.GetString(ModelKey, string.Empty));
-        else PlayerPrefs.DeleteKey(RobotModelCatalog.SelectedModelPrefKey);
-        PlayerPrefs.Save();
-    }
+    private static void Restore() => RestoreSelectedModel(Name);
 
     // --- The robot, measured here ---------------------------------------------------------------
 
@@ -117,20 +89,10 @@ public static class AiPickupSessionValidation
     private static IntakePull ground;   // the intake on the motor this robot calls GroundIntake
     private static float grab;          // the motor input that runs it inwards
 
-    private static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
-
-    // Where the AI robot is and which way it points, worked out HERE — the middle of its wheels and
-    // the drivetrain's own forward — and not asked of the driver.
-    private static Vector3 Middle()
-    {
-        Vector3 sum = Vector3.zero;
-        int count = 0;
-        foreach (ArticulationBody wheel in ai.leftWheels.Concat(ai.rightWheels)) { sum += wheel.transform.position; count++; }
-        return sum / count;
-    }
-
+    // Where the AI robot is and which way it points, worked out HERE and not asked of the driver.
+    private static Vector3 Middle() => WheelMiddle(ai);
     private static Vector2 Where() => Flat(Middle());
-    private static Vector2 Facing() => Flat(ai.DriveForwardWorld).normalized;
+    private static Vector2 Facing() => FacingOf(ai);
     private static float Speed() => Flat(root.GetPointVelocity(Middle())).magnitude;
     // ...and how fast it is rolling forwards: turning swings the middle of the wheels sideways too.
     private static float ForwardSpeed() => Vector2.Dot(Flat(root.GetPointVelocity(Middle())), Facing());
@@ -159,14 +121,6 @@ public static class AiPickupSessionValidation
         return Mathf.Abs(Vector3.Dot(t.right, right)) * size.x + Mathf.Abs(Vector3.Dot(t.up, right)) * size.y + Mathf.Abs(Vector3.Dot(t.forward, right)) * size.z;
     }
 
-    // Where a piece is: where its intake is carrying it, or else its own centre of mass. Never its
-    // transform, which on the field's pieces is 9 to 15 units from the piece.
-    private static Vector3 At(Rigidbody piece)
-    {
-        IntakePull carrier = IntakePull.CarrierOf(piece);
-        return carrier != null ? carrier.CarriedCenter(piece) : piece.worldCenterOfMass;
-    }
-
     // How far a carried piece is from the nearest of its intake's slots.
     private static float FromItsSlot(Rigidbody piece)
     {
@@ -176,31 +130,7 @@ public static class AiPickupSessionValidation
         return carrier.slotAnchors.Where(s => s != null).Min(s => (s.position - at).magnitude);
     }
 
-    // The world box round everything solid on `thing`.
-    private static Bounds SolidBounds(GameObject thing)
-    {
-        Collider[] colliders = thing.GetComponentsInChildren<Collider>().Where(k => !k.isTrigger && k.enabled).ToArray();
-        if (colliders.Length == 0) return new Bounds(thing.transform.position, Vector3.zero);
-        Bounds bounds = colliders[0].bounds;
-        foreach (Collider k in colliders) bounds.Encapsulate(k.bounds);
-        return bounds;
-    }
-
     // --- Arranging the field --------------------------------------------------------------------
-
-    // Puts a loose piece somewhere, at rest: its centre of mass at `at` on the floor and `height`
-    // up, turned to `rotation`. By its centre of mass, because its transform is nowhere near it.
-    private static void Put(Rigidbody piece, Vector2 at, float height, Quaternion rotation)
-    {
-        piece.linearVelocity = Vector3.zero;
-        piece.angularVelocity = Vector3.zero;
-        piece.rotation = rotation;
-        piece.transform.rotation = rotation;
-        Physics.SyncTransforms();
-        piece.position += new Vector3(at.x, height, at.y) - piece.worldCenterOfMass;
-        piece.transform.position = piece.position;
-        Physics.SyncTransforms();
-    }
 
     // Has the robot's floor intake let go of everything, the way a player would: run it backwards.
     private static IEnumerable LetGo()
@@ -466,7 +396,7 @@ public static class AiPickupSessionValidation
         Claim(IntakePull.CarrierOf(cup) == null && ground.HeldCount == 0,
             $"run backwards, the intake lets go of everything (holding {ground.HeldCount})");
         Vector2 forward = Facing(), right = new Vector2(forward.y, -forward.x);
-        Put(cup, Where() - forward * 3.6f + right * 0.5f, cupHeight, standing);
+        PutAtRest(cup, Where() - forward * 3.6f + right * 0.5f, cupHeight, standing);
         foreach (object _ in Hold(1.5f)) yield return null;
         var behind = new Fetched();
         foreach (object _ in Fetch("the cup behind it", cup, behind)) yield return null;
@@ -478,7 +408,7 @@ public static class AiPickupSessionValidation
         // --- Knocked over, across the field, through the fixture ---------------------------------
         foreach (object _ in LetGo()) yield return null;
         Vector2 fallen = new Vector2(-6f, 12f), dropOff = new Vector2(9f, 0f);
-        Put(cup, fallen, floor + 0.5f, Quaternion.AngleAxis(90f, Vector3.right) * standing);
+        PutAtRest(cup, fallen, floor + 0.5f, Quaternion.AngleAxis(90f, Vector3.right) * standing);
         foreach (object _ in Hold(1.5f)) yield return null;
         Bounds lying = SolidBounds(cup.gameObject);
         Claim(lying.size.y < 1f, $"the cup is lying on its side ({lying.size.y:F2} units tall)");
@@ -510,11 +440,11 @@ public static class AiPickupSessionValidation
         // --- Moved while it is on its way -------------------------------------------------------
         foreach (object _ in LetGo()) yield return null;
         Vector2 firstSpot = new Vector2(-8f, 8f), secondSpot = new Vector2(-4f, 14f);
-        Put(cup, firstSpot, cupHeight, standing);
+        PutAtRest(cup, firstSpot, cupHeight, standing);
         foreach (object _ in Hold(1.5f)) yield return null;
         float standOff = picker.lineUp;
         var moved = new Fetched();
-        foreach (object _ in Fetch("the cup moved on the way", cup, moved, null, () => Put(cup, secondSpot, cupHeight, standing), 0.7f)) yield return null;
+        foreach (object _ in Fetch("the cup moved on the way", cup, moved, null, () => PutAtRest(cup, secondSpot, cupHeight, standing), 0.7f)) yield return null;
         Claim(moved.ended == AiPickup.PickupState.Holding && moved.carrier == ground && moved.shoved < Shoved,
             $"with the cup moved {(secondSpot - firstSpot).magnitude:F1} units while the robot is on its way, it picks it up from where it now is ({Outcome(moved)}; pushed {moved.shoved:F2} units)");
         Claim(Mathf.Abs(moved.rangeAtClose - standOff) < 1f,
@@ -523,14 +453,14 @@ public static class AiPickupSessionValidation
         // --- Nudged aside as it closes ------------------------------------------------------
         // Less than it would plan again for, and too late for that anyway: the reach has to follow it.
         foreach (object _ in LetGo()) yield return null;
-        Put(cup, firstSpot, cupHeight, standing);
+        PutAtRest(cup, firstSpot, cupHeight, standing);
         foreach (object _ in Hold(1.5f)) yield return null;
         const float nudge = 0.9f;
         var nudged = new Fetched();
         foreach (object _ in Fetch("the cup nudged as it closes", cup, nudged, null, () =>
                  {
                      Vector2 f = Facing();
-                     Put(cup, Flat(cup.worldCenterOfMass) + new Vector2(f.y, -f.x) * nudge, cupHeight, standing);
+                     PutAtRest(cup, Flat(cup.worldCenterOfMass) + new Vector2(f.y, -f.x) * nudge, cupHeight, standing);
                  })) yield return null;
         Claim(nudge < picker.retargetWhenMoved && nudge > mouthWide * 0.4f,
             $"a nudge of {nudge} units is less than the robot plans again for ({picker.retargetWhenMoved}) and most of half its mouth ({mouthWide * 0.5f:F2})");
@@ -540,7 +470,7 @@ public static class AiPickupSessionValidation
         // --- Cut short, three ways, each from the same place across the field -------------------
         foreach (object _ in LetGo()) yield return null;
         foreach (object _ in DriveTo(a)) yield return null;
-        Put(cup, home, cupHeight, standing);
+        PutAtRest(cup, home, cupHeight, standing);
         foreach (object _ in Hold(1.5f)) yield return null;
         var calledOff = new CutShort();
         foreach (object _ in Interrupt("called off", cup, () => picker.Cancel(), calledOff)) yield return null;
@@ -572,7 +502,7 @@ public static class AiPickupSessionValidation
             $"with the piece it is going for gone from the field, it gives up and says so ({vanished.Detail})");
 
         // --- Once more from where it spawned, and then THE CONTROL ------------------------------
-        Put(cup, home, cupHeight, standing);
+        PutAtRest(cup, home, cupHeight, standing);
         foreach (object _ in DriveTo(spawnedAt)) yield return null;
         var again = new Fetched();
         foreach (object _ in Fetch("from its spawn spot again", cup, again)) yield return null;
@@ -584,7 +514,7 @@ public static class AiPickupSessionValidation
         // The robot away from the cup's spot first, THEN the cup stood back on it.
         foreach (object _ in LetGo()) yield return null;
         foreach (object _ in DriveTo(spawnedAt)) yield return null;
-        Put(cup, home, cupHeight, standing);
+        PutAtRest(cup, home, cupHeight, standing);
         foreach (object _ in Hold(1.5f)) yield return null;
         float listensAbove = ground.inputThreshold;
         ground.inputThreshold = 2f; // no input a motor can be given is above this: the intake never runs

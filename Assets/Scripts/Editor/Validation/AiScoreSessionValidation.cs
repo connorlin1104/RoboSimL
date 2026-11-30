@@ -56,8 +56,6 @@ public static class AiScoreSessionValidation
 {
     private const string Name = "AiScoreSessionValidation";
     private const string Prefix = Name + ".";
-    private const string ModelKey = Prefix + "Model";
-    private const string HadModelKey = Prefix + "HadModel";
 
     private const float FetchSeconds = 20f; // game time a pickup is given
     private const float ScoreSeconds = 40f; // ...and a score, all of it
@@ -74,38 +72,12 @@ public static class AiScoreSessionValidation
 
     public static void RunBatch()
     {
-        RequireBatchMode(Name);
-
-        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
-        RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
-        RobotModelCatalog.Entry entry = catalog != null && prefab != null
-            ? catalog.models.FirstOrDefault(e => e != null && e.prefab == prefab)
-            : null;
-        if (entry == null)
-            throw new InvalidOperationException(
-                $"The catalog has no entry for {AddTestAiRobot.AiPrefabPath}, so the player cannot be given that robot.");
-
-        Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.LiteScene, OpenSceneMode.Single);
-        AddTestAiRobot.AddFresh(scene, out List<string> blockers);
-        if (blockers.Count > 0)
-            throw new InvalidOperationException(
-                "The test AI robot's spot is not clear: it would spawn inside " + string.Join(", ", blockers));
-
-        SessionState.SetBool(HadModelKey, PlayerPrefs.HasKey(RobotModelCatalog.SelectedModelPrefKey));
-        SessionState.SetString(ModelKey, PlayerPrefs.GetString(RobotModelCatalog.SelectedModelPrefKey, string.Empty));
-        PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, entry.id);
-        PlayerPrefs.Save();
+        StartAiSession(Name);
 
         Begin(Name);
     }
 
-    private static void Restore()
-    {
-        if (SessionState.GetBool(HadModelKey, false))
-            PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, SessionState.GetString(ModelKey, string.Empty));
-        else PlayerPrefs.DeleteKey(RobotModelCatalog.SelectedModelPrefKey);
-        PlayerPrefs.Save();
-    }
+    private static void Restore() => RestoreSelectedModel(Name);
 
     // --- The robot, measured here ---------------------------------------------------------------
 
@@ -121,47 +93,18 @@ public static class AiScoreSessionValidation
     private static Collider[] body;             // everything solid on the robot as it spawned
     private static float floor;
 
-    private static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
-
-    // Where the AI robot is and which way it points, worked out HERE — the middle of its wheels and
-    // the drivetrain's own forward — and not asked of the driver.
-    private static Vector3 Middle()
-    {
-        Vector3 sum = Vector3.zero;
-        int count = 0;
-        foreach (ArticulationBody wheel in ai.leftWheels.Concat(ai.rightWheels)) { sum += wheel.transform.position; count++; }
-        return sum / count;
-    }
-
+    // Where the AI robot is and which way it points, worked out HERE and not asked of the driver.
+    private static Vector3 Middle() => WheelMiddle(ai);
     private static Vector2 Where() => Flat(Middle());
-    private static Vector2 Facing() => Flat(ai.DriveForwardWorld).normalized;
+    private static Vector2 Facing() => FacingOf(ai);
     private static float Speed() => Flat(root.GetPointVelocity(Middle())).magnitude;
     private static float WristDegrees() => wristMotor.body.jointPosition[0] * Mathf.Rad2Deg;
     private static bool Stowed() => lift.Progress < 0.03f && WristDegrees() < 2f;
-
-    // Where a piece is: where its intake is carrying it, or else its own centre of mass. Never its
-    // transform, which on the field's pieces is 9 to 15 units from the piece.
-    private static Vector3 At(Rigidbody piece)
-    {
-        if (piece == null) return Vector3.zero; // destroyed
-        IntakePull carrier = IntakePull.CarrierOf(piece);
-        return carrier != null ? carrier.CarriedCenter(piece) : piece.worldCenterOfMass;
-    }
 
     private static string Carrier(Rigidbody piece)
     {
         IntakePull c = IntakePull.CarrierOf(piece);
         return c == null ? "nothing" : c == ground ? "its floor intake" : c == scoring ? "its scoring intake" : "'" + c.name + "'";
-    }
-
-    // The world box round everything solid on `thing`.
-    private static Bounds SolidBounds(GameObject thing)
-    {
-        Collider[] colliders = thing.GetComponentsInChildren<Collider>().Where(k => !k.isTrigger && k.enabled).ToArray();
-        if (colliders.Length == 0) return new Bounds(thing.transform.position, Vector3.zero);
-        Bounds bounds = colliders[0].bounds;
-        foreach (Collider k in colliders) bounds.Encapsulate(k.bounds);
-        return bounds;
     }
 
     // How near the robot's body is to the goal's stack axis, on the floor, over the height of the
@@ -199,16 +142,8 @@ public static class AiScoreSessionValidation
     // Stands a piece on the floor at `at`, at rest, upright — taking it off whatever goal has it.
     private static void Stand(Stood s, Vector2 at)
     {
-        Rigidbody piece = s.piece;
-        GoalStackMagnet.ReleaseIfSeated(piece);
-        piece.linearVelocity = Vector3.zero;
-        piece.angularVelocity = Vector3.zero;
-        piece.rotation = s.standing;
-        piece.transform.rotation = s.standing;
-        Physics.SyncTransforms();
-        piece.position += new Vector3(at.x, s.height, at.y) - piece.worldCenterOfMass;
-        piece.transform.position = piece.position;
-        Physics.SyncTransforms();
+        GoalStackMagnet.ReleaseIfSeated(s.piece);
+        PutAtRest(s.piece, at, s.height, s.standing);
     }
 
     private static IEnumerable DriveTo(Vector2 to)

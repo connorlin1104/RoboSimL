@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -81,6 +82,42 @@ internal static class HeadlessPlaySession
     }
 
     // Enters Play and runs the session registered as `name`. The last call of a RunBatch.
+    // The common start of an AI Play session: the player is given the test AI robot's model (so the
+    // player's robot is the robot the AI drives), LiteScene opens with a fresh test AI robot in it, and
+    // the player's own selection is kept under `name` for RestoreSelectedModel. Returns the spawner.
+    public static AiRobotSpawner StartAiSession(string name)
+    {
+        RequireBatchMode(name);
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
+        RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
+        RobotModelCatalog.Entry entry = catalog != null && prefab != null
+            ? catalog.models.FirstOrDefault(e => e != null && e.prefab == prefab)
+            : null;
+        if (entry == null)
+            throw new InvalidOperationException(
+                $"The catalog has no entry for {AddTestAiRobot.AiPrefabPath}, so the player cannot be given that robot.");
+
+        UnityEngine.SceneManagement.Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.LiteScene, OpenSceneMode.Single);
+        AiRobotSpawner spawner = AddTestAiRobot.AddFresh(scene, out List<string> blockers);
+        if (blockers.Count > 0)
+            throw new InvalidOperationException(
+                "The test AI robot's spot is not clear: it would spawn inside " + string.Join(", ", blockers));
+
+        SessionState.SetBool(name + ".HadModel", PlayerPrefs.HasKey(RobotModelCatalog.SelectedModelPrefKey));
+        SessionState.SetString(name + ".Model", PlayerPrefs.GetString(RobotModelCatalog.SelectedModelPrefKey, string.Empty));
+        PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, entry.id);
+        PlayerPrefs.Save();
+        return spawner;
+    }
+
+    public static void RestoreSelectedModel(string name)
+    {
+        if (SessionState.GetBool(name + ".HadModel", false))
+            PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, SessionState.GetString(name + ".Model", string.Empty));
+        else PlayerPrefs.DeleteKey(RobotModelCatalog.SelectedModelPrefKey);
+        PlayerPrefs.Save();
+    }
+
     public static void Begin(string name)
     {
         RequireBatchMode(name);
@@ -232,6 +269,53 @@ internal static class PlayRobot
     public enum Which { All, Wheels, Mechanisms }
 
     public static Vector3 At(RobotMotorController robot) => robot.transform.position;
+
+    public static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
+
+    // Where a robot is and which way it points, worked out by the session — the middle of its drive
+    // wheels and the drivetrain's own forward — and not asked of the code under test.
+    public static Vector3 WheelMiddle(RobotMotorController robot)
+    {
+        Vector3 sum = Vector3.zero;
+        int count = 0;
+        foreach (ArticulationBody wheel in robot.leftWheels.Concat(robot.rightWheels)) { sum += wheel.transform.position; count++; }
+        return sum / count;
+    }
+
+    public static Vector2 FacingOf(RobotMotorController robot) => Flat(robot.DriveForwardWorld).normalized;
+
+    // Where a piece is: where its intake is carrying it, or else its own centre of mass. Never its
+    // transform, which on the field's pieces is 9 to 15 units from the piece.
+    public static Vector3 At(Rigidbody piece)
+    {
+        if (piece == null) return Vector3.zero; // destroyed
+        IntakePull carrier = IntakePull.CarrierOf(piece);
+        return carrier != null ? carrier.CarriedCenter(piece) : piece.worldCenterOfMass;
+    }
+
+    // The world box round everything solid and enabled on `thing`.
+    public static Bounds SolidBounds(GameObject thing)
+    {
+        Collider[] colliders = thing.GetComponentsInChildren<Collider>().Where(k => !k.isTrigger && k.enabled).ToArray();
+        if (colliders.Length == 0) return new Bounds(thing.transform.position, Vector3.zero);
+        Bounds bounds = colliders[0].bounds;
+        foreach (Collider k in colliders) bounds.Encapsulate(k.bounds);
+        return bounds;
+    }
+
+    // Puts a loose piece somewhere, at rest: its centre of mass at `at` on the floor and `height`
+    // up, turned to `rotation`. By its centre of mass, because its transform is nowhere near it.
+    public static void PutAtRest(Rigidbody piece, Vector2 at, float height, Quaternion rotation)
+    {
+        piece.linearVelocity = Vector3.zero;
+        piece.angularVelocity = Vector3.zero;
+        piece.rotation = rotation;
+        piece.transform.rotation = rotation;
+        Physics.SyncTransforms();
+        piece.position += new Vector3(at.x, height, at.y) - piece.worldCenterOfMass;
+        piece.transform.position = piece.position;
+        Physics.SyncTransforms();
+    }
 
     public static float Planar(Vector3 from, Vector3 to)
     {
