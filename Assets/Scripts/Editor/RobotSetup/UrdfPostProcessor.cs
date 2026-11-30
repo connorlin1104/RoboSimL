@@ -764,7 +764,7 @@ public static class UrdfPostProcessor
                         "is Assets/RobotControls.inputactions missing the button actions?");
             }
 
-            RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
             RobotModelCatalog.Entry entry = catalog != null
                 ? catalog.models.Find(e => e != null && e.id == catalogEntryId) : null;
             if (catalog != null && (entry == null || entry.mechanisms == null || entry.mechanisms.Count != 2))
@@ -936,7 +936,7 @@ public static class UrdfPostProcessor
                 throw new InvalidOperationException(
                     "Joint-tool validation FAILED: 'arm' is not a wired motor mechanism after Apply.");
 
-            RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
             RobotModelCatalog.Entry entry = catalog != null
                 ? catalog.models.Find(e => e != null && e.id == catalogEntryId) : null;
             if (catalog != null && (entry == null || entry.mechanisms == null ||
@@ -1048,7 +1048,7 @@ public static class UrdfPostProcessor
 
         if (!hadCatalogEntry)
         {
-            RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
             if (catalog != null && catalog.models != null &&
                 catalog.models.RemoveAll(e => e != null && e.id == catalogEntryId) > 0)
             {
@@ -1117,7 +1117,7 @@ public static class UrdfPostProcessor
     private static bool UpsertCatalogEntry(string id, string displayName,
         List<RobotModelCatalog.MechanismInfo> mechanisms)
     {
-        RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+        RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
         if (catalog == null) return false;
 
         if (catalog.models == null) catalog.models = new List<RobotModelCatalog.Entry>();

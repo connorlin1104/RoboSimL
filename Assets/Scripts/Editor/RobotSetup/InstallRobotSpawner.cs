@@ -44,7 +44,7 @@ public static class InstallRobotSpawner
 
     private static void Build()
     {
-        RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+        RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
 
         // The lite field carries a COPY of this spawner, made when it was pruned out of SampleScene,
         // so a reference fixed here is still missing there until Build Lite Field Scene is re-run —

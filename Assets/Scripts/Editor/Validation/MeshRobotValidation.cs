@@ -96,7 +96,7 @@ public static class MeshRobotValidation
                 throw new InvalidOperationException(
                     "Mesh validation FAILED: 'arm' is not a wired motor mechanism after the split.");
 
-            RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
             RobotModelCatalog.Entry entry = catalog != null
                 ? catalog.models.Find(e => e != null && e.id == catalogEntryId) : null;
             if (catalog != null && (entry == null || entry.mechanisms == null ||

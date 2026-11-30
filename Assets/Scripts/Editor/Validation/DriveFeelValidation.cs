@@ -914,7 +914,7 @@ public static class DriveFeelValidation
 
             // The watts on the drive motors live in two places — this controller, which drives with
             // them, and the Model Catalog, whose home-screen chip shows them — and must agree.
-            var catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            var catalog = RoboSimPaths.LoadRobotCatalog();
             if (catalog != null)
                 foreach (RobotModelCatalog.Entry entry in catalog.models)
                     if (entry != null && entry.prefab == prefab && entry.highlights != null && entry.highlights.driveWatts > 0f)

@@ -38,14 +38,14 @@ public class ModelCatalogWindow : EditorWindow
     {
         ModelCatalogWindow window = GetWindow<ModelCatalogWindow>(false, "Model Catalog", true);
         window.minSize = new Vector2(560f, 380f);
-        window.catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+        window.catalog = RoboSimPaths.LoadRobotCatalog();
         window.status = null;
         window.Show();
     }
 
     private void OnGUI()
     {
-        if (catalog == null) catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+        if (catalog == null) catalog = RoboSimPaths.LoadRobotCatalog();
         if (catalog == null)
         {
             EditorGUILayout.HelpBox($"No robot catalog at {RoboSimPaths.RobotModelCatalog}. Run " +
