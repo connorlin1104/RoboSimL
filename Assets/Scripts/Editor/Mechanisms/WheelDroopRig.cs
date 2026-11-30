@@ -51,7 +51,7 @@ using UnityEngine;
 // already a droop link is left alone.
 public static class WheelDroopRig
 {
-    // The runtime needs this name too (RobotMotorController.IgnoreAcrossDroop), and the runtime
+    // The runtime needs this name too (RobotSelfCollision.IgnoreAcrossDroop), and the runtime
     // assembly cannot see this one, so the constant lives there and this is the alias.
     public const string DroopNamePrefix = RobotMotorController.WheelDroopNamePrefix;
     private const string UndoName = "Insert Wheel Droop";

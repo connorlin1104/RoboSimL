@@ -474,7 +474,7 @@ public class RigDrivetrainArticulation
         //     because WheelDroopRig reads the drive wheels off it; and after the wheel links are
         //     jointed straight to the chassis, so the guard above still checks the thing that
         //     matters — that a wheel is not jointed to a MECHANISM. The droop link then slides in
-        //     between, and RobotMotorController.IgnoreAcrossDroop restores the collision exemption
+        //     between, and RobotSelfCollision.IgnoreAcrossDroop restores the collision exemption
         //     PhysX only grants a joint's immediate parent and child.
         WheelDroopRig.Insert(robot, out string droopReport);
 

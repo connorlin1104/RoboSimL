@@ -305,7 +305,7 @@ public static class DrivetrainRigValidation
     // link goes BETWEEN them, so the wheel and the chassis become grandchild and grandparent and
     // that exemption stops applying — and the whole point of the droop joint is that the wheel MOVES,
     // straight up into frame it did not overlap when it was parked, so clearing only the rest-pose
-    // overlaps is not enough either. RobotMotorController.IgnoreAcrossDroop restores it.
+    // overlaps is not enough either. RobotSelfCollision.IgnoreAcrossDroop restores it.
     //
     // WHAT IT LOOKS LIKE WHEN IT IS MISSING, measured 2026-09-07: 654V_v2 threw itself onto its back
     // within 1.5 s of landing, GAINING height as it went, with every wheel reading 100 mm off the
@@ -348,7 +348,7 @@ public static class DrivetrainRigValidation
                 $"'{prefab.name}': {colliding} of {pairs} wheel-to-chassis collider pairs still collide " +
                 $"after Initialise (e.g. {first}). A wheel on a droop link travels UP into the frame; " +
                 "if the chassis is still solid to it, the robot fights itself and throws itself over. " +
-                "RobotMotorController.IgnoreAcrossDroop is what clears them.");
+                "RobotSelfCollision.IgnoreAcrossDroop is what clears them.");
             lines.AppendLine($"  {prefab.name}: {pairs} wheel-to-chassis pairs, all cleared across the droop.");
             checks++;
         }

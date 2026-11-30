@@ -408,7 +408,7 @@ public static class TipOverValidation
                 "That is chatter, not a lean, and it reads to a driver as the robot wobbling all over the " +
                 $"place. It travelled {result.rollTravel:0.0} degrees of roll to end up at " +
                 $"{result.finalTilt:0.0}. First thing to check is parts of the robot that sit inside " +
-                "each other once the lift is raised (RobotMotorController.IgnoreBuiltInSelfOverlaps with a " +
+                "each other once the lift is raised (RobotSelfCollision.IgnoreBuiltInSelfOverlaps with a " +
                 "report list names them): a permanent overlap is a contact the solver fights every step.");
             ValidationUtil.Assert(result.rollTravel <= MaxRollTravelDeg,
                 $"'{prefab.name}' accumulated {result.rollTravel:0.0} degrees of roll travel in a turn " +
@@ -586,7 +586,7 @@ public static class TipOverValidation
             motor.Initialise();
             // Initialise already cleared them; re-running reports how many there were and is a
             // no-op the second time (an ignored pair no longer reports a penetration).
-            result.overlapsCleared = RobotMotorController.IgnoreBuiltInSelfOverlaps(root, pairs);
+            result.overlapsCleared = RobotSelfCollision.IgnoreBuiltInSelfOverlaps(root, pairs);
         }
 
         // AFTER Initialise, deliberately: IgnoreBuiltInSelfOverlaps has already run, so a jam added
