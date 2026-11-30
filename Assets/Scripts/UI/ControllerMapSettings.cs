@@ -115,28 +115,17 @@ public static class ControllerMapSettings
     public static ButtonMap Load(string robotId)
     {
         if (string.IsNullOrEmpty(robotId)) return new ButtonMap();
-        string json = PlayerPrefs.GetString(PrefKey(robotId), string.Empty);
-        if (string.IsNullOrEmpty(json)) return new ButtonMap();
-        try
-        {
-            ButtonMap map = JsonUtility.FromJson<ButtonMap>(json);
-            if (map == null) return new ButtonMap();
-            if (map.assignments == null) map.assignments = new List<ButtonAssignment>();
-            // Maps saved before control styles existed have no "styles" key at all.
-            if (map.styles == null) map.styles = new List<MechanismStyle>();
-            return map;
-        }
-        catch (Exception)
-        {
-            return new ButtonMap(); // a hand-edited/corrupt pref must not brick the config UI
-        }
+        ButtonMap map = SettingsPrefs.GetJson<ButtonMap>(PrefKey(robotId));
+        if (map.assignments == null) map.assignments = new List<ButtonAssignment>();
+        // Maps saved before control styles existed have no "styles" key at all.
+        if (map.styles == null) map.styles = new List<MechanismStyle>();
+        return map;
     }
 
     public static void Save(string robotId, ButtonMap map)
     {
         if (string.IsNullOrEmpty(robotId) || map == null) return;
-        PlayerPrefs.SetString(PrefKey(robotId), JsonUtility.ToJson(map));
-        PlayerPrefs.Save(); // flush now so a force-quit doesn't lose the layout
+        SettingsPrefs.SetJson(PrefKey(robotId), map);
     }
 
     // Assigning always replaces the button's previous assignment (one function per button). Used

@@ -14,6 +14,22 @@ using UnityEngine;
 // a stale or hand-edited pref can't smuggle an out-of-range value into the game.
 internal static class SettingsPrefs
 {
+    // An object kept as JSON. A missing or corrupt value reads as a fresh one: a bad pref must never
+    // throw on the launch path or lock the player out of a screen.
+    public static T GetJson<T>(string key) where T : new()
+    {
+        string json = PlayerPrefs.GetString(key, string.Empty);
+        if (string.IsNullOrEmpty(json)) return new T();
+        try { return JsonUtility.FromJson<T>(json) ?? new T(); }
+        catch (Exception) { return new T(); }
+    }
+
+    public static void SetJson(string key, object value)
+    {
+        PlayerPrefs.SetString(key, JsonUtility.ToJson(value));
+        PlayerPrefs.Save(); // flush now so a force-quit doesn't lose it
+    }
+
     public static bool GetBool(string key, bool defaultValue)
         => PlayerPrefs.GetInt(key, defaultValue ? 1 : 0) != 0;
 
@@ -399,28 +415,12 @@ public static class RobotOwnerSettings
 
     private static CodeList Load()
     {
-        string json = PlayerPrefs.GetString(CodesPrefKey, string.Empty);
-        if (string.IsNullOrEmpty(json)) return new CodeList();
-
-        try
-        {
-            CodeList list = JsonUtility.FromJson<CodeList>(json);
-            if (list == null) return new CodeList();
-            if (list.codes == null) list.codes = new List<string>();
-            return list;
-        }
-        catch (Exception)
-        {
-            // A corrupt pref must not lock the player out of the picker entirely — start clean.
-            return new CodeList();
-        }
+        CodeList list = SettingsPrefs.GetJson<CodeList>(CodesPrefKey);
+        if (list.codes == null) list.codes = new List<string>();
+        return list;
     }
 
-    private static void Save(CodeList list)
-    {
-        PlayerPrefs.SetString(CodesPrefKey, JsonUtility.ToJson(list));
-        PlayerPrefs.Save(); // flush now so a force-quit doesn't lose an unlock the player just typed
-    }
+    private static void Save(CodeList list) => SettingsPrefs.SetJson(CodesPrefKey, list);
 }
 
 // Which inbox notices this device has already read.
@@ -476,29 +476,12 @@ public static class RobotInboxSettings
 
     private static KeyList Load()
     {
-        string json = PlayerPrefs.GetString(SeenPrefKey, string.Empty);
-        if (string.IsNullOrEmpty(json)) return new KeyList();
-
-        try
-        {
-            KeyList list = JsonUtility.FromJson<KeyList>(json);
-            if (list == null) return new KeyList();
-            if (list.keys == null) list.keys = new List<string>();
-            return list;
-        }
-        catch (Exception)
-        {
-            // A corrupt pref re-shows an old notice, which is a far smaller harm than throwing on
-            // the launch path — so start clean rather than propagate.
-            return new KeyList();
-        }
+        KeyList list = SettingsPrefs.GetJson<KeyList>(SeenPrefKey);
+        if (list.keys == null) list.keys = new List<string>();
+        return list;
     }
 
-    private static void Save(KeyList list)
-    {
-        PlayerPrefs.SetString(SeenPrefKey, JsonUtility.ToJson(list));
-        PlayerPrefs.Save();
-    }
+    private static void Save(KeyList list) => SettingsPrefs.SetJson(SeenPrefKey, list);
 }
 
 // Whether the performance readout (PerfOverlay) is on: frame times, heat and memory in the corner of every screen,
