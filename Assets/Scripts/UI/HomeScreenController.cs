@@ -470,135 +470,54 @@ public class HomeScreenController : MonoBehaviour
         }
     }
 
-    // --- Joystick size ---
+    // --- Settings controls ---
+    //
+    // Each starts at the saved value without writing it back, and saves every change. Guarded, so a
+    // HomeScene built before a control existed (field unassigned) still runs. The field scene reads
+    // these when it loads (ControlsAppearance, MatchLoaderController); RobotMotorController reads
+    // Reverse Drive live and snapshots the sensitivities at Awake, so those land on the next Drive.
 
-    // Point the slider at the saved size and keep the label in sync. Guarded so an older
-    // HomeScene built before this control existed (slider unassigned) still runs without error.
-    private void InitJoystickSizeControl()
-    {
-        if (joystickSizeSlider == null) return;
+    private void InitJoystickSizeControl() =>
+        BindPercentSlider(joystickSizeSlider, joystickSizeLabel, "Joystick Size", JoystickSettings.MinScale,
+            JoystickSettings.MaxScale, JoystickSettings.Scale, v => JoystickSettings.Scale = v);
 
-        joystickSizeSlider.minValue = JoystickSettings.MinScale;
-        joystickSizeSlider.maxValue = JoystickSettings.MaxScale;
-        joystickSizeSlider.wholeNumbers = false;
-        joystickSizeSlider.SetValueWithoutNotify(JoystickSettings.Scale); // don't persist on the initial set
-        joystickSizeSlider.onValueChanged.AddListener(OnJoystickSizeChanged);
-        UpdateJoystickSizeLabel(JoystickSettings.Scale);
-    }
+    private void InitControlsOpacityControl() =>
+        BindPercentSlider(controlsOpacitySlider, controlsOpacityLabel, "Controls Opacity", ControlsOpacitySettings.MinOpacity,
+            ControlsOpacitySettings.MaxOpacity, ControlsOpacitySettings.Opacity, v => ControlsOpacitySettings.Opacity = v);
 
-    private void OnJoystickSizeChanged(float value)
-    {
-        JoystickSettings.Scale = value; // ControlsAppearance applies this when the field scene loads
-        UpdateJoystickSizeLabel(value);
-    }
+    private void InitAutomaticMatchloadControl() =>
+        BindToggle(automaticMatchloadToggle, MatchLoadSettings.Automatic, v => MatchLoadSettings.Automatic = v);
 
-    private void UpdateJoystickSizeLabel(float value)
-    {
-        if (joystickSizeLabel != null)
-            joystickSizeLabel.text = $"Joystick Size — {Mathf.RoundToInt(value * 100f)}%";
-    }
+    private void InitReverseDriveControl() =>
+        BindToggle(reverseDriveToggle, ReverseDriveSettings.Reversed, v => ReverseDriveSettings.Reversed = v);
 
-    // --- Controls opacity ---
-
-    // Same pattern as the size control; guarded so an older HomeScene still runs without it.
-    private void InitControlsOpacityControl()
-    {
-        if (controlsOpacitySlider == null) return;
-
-        controlsOpacitySlider.minValue = ControlsOpacitySettings.MinOpacity;
-        controlsOpacitySlider.maxValue = ControlsOpacitySettings.MaxOpacity;
-        controlsOpacitySlider.wholeNumbers = false;
-        controlsOpacitySlider.SetValueWithoutNotify(ControlsOpacitySettings.Opacity);
-        controlsOpacitySlider.onValueChanged.AddListener(OnControlsOpacityChanged);
-        UpdateControlsOpacityLabel(ControlsOpacitySettings.Opacity);
-    }
-
-    private void OnControlsOpacityChanged(float value)
-    {
-        ControlsOpacitySettings.Opacity = value; // ControlsAppearance reads this in the field scene
-        UpdateControlsOpacityLabel(value);
-    }
-
-    private void UpdateControlsOpacityLabel(float value)
-    {
-        if (controlsOpacityLabel != null)
-            controlsOpacityLabel.text = $"Controls Opacity — {Mathf.RoundToInt(value * 100f)}%";
-    }
-
-    // --- Automatic matchloading ---
-
-    // Same pattern as the sliders; guarded so an older HomeScene still runs without the toggle.
-    // MatchLoadButton and MatchLoaderController read the setting when the field scene loads.
-    private void InitAutomaticMatchloadControl()
-    {
-        if (automaticMatchloadToggle == null) return;
-
-        automaticMatchloadToggle.SetIsOnWithoutNotify(MatchLoadSettings.Automatic);
-        automaticMatchloadToggle.onValueChanged.AddListener(value => MatchLoadSettings.Automatic = value);
-    }
-
-    // --- Reverse drive direction ---
-
-    // Same pattern as the matchloading toggle; guarded so an older HomeScene still runs without it.
-    // RobotMotorController reads the setting live when driving in the field scene.
-    private void InitReverseDriveControl()
-    {
-        if (reverseDriveToggle == null) return;
-
-        reverseDriveToggle.SetIsOnWithoutNotify(ReverseDriveSettings.Reversed);
-        reverseDriveToggle.onValueChanged.AddListener(value => ReverseDriveSettings.Reversed = value);
-    }
-
-    // --- Drive feel ---
-
-    // Same guarded pattern as the other settings controls. RobotMotorController snapshots these at
-    // Awake rather than reading them live at 100 Hz, so a change lands on the next Drive — the same
-    // contract Joystick Size and Lite Field already have.
     private void InitDriveFeelControls()
     {
-        if (driveSensitivitySlider != null)
-        {
-            driveSensitivitySlider.minValue = DriveFeelSettings.MinDriveSensitivity;
-            driveSensitivitySlider.maxValue = DriveFeelSettings.MaxDriveSensitivity;
-            driveSensitivitySlider.wholeNumbers = false;
-            driveSensitivitySlider.SetValueWithoutNotify(DriveFeelSettings.DriveSensitivity);
-            driveSensitivitySlider.onValueChanged.AddListener(OnDriveSensitivityChanged);
-            UpdateDriveSensitivityLabel(DriveFeelSettings.DriveSensitivity);
-        }
-
-        if (turnSensitivitySlider != null)
-        {
-            turnSensitivitySlider.minValue = DriveFeelSettings.MinTurnSensitivity;
-            turnSensitivitySlider.maxValue = DriveFeelSettings.MaxTurnSensitivity;
-            turnSensitivitySlider.wholeNumbers = false;
-            turnSensitivitySlider.SetValueWithoutNotify(DriveFeelSettings.TurnSensitivity);
-            turnSensitivitySlider.onValueChanged.AddListener(OnTurnSensitivityChanged);
-            UpdateTurnSensitivityLabel(DriveFeelSettings.TurnSensitivity);
-        }
+        BindPercentSlider(driveSensitivitySlider, driveSensitivityLabel, "Drive Sensitivity", DriveFeelSettings.MinDriveSensitivity,
+            DriveFeelSettings.MaxDriveSensitivity, DriveFeelSettings.DriveSensitivity, v => DriveFeelSettings.DriveSensitivity = v);
+        BindPercentSlider(turnSensitivitySlider, turnSensitivityLabel, "Turn Sensitivity", DriveFeelSettings.MinTurnSensitivity,
+            DriveFeelSettings.MaxTurnSensitivity, DriveFeelSettings.TurnSensitivity, v => DriveFeelSettings.TurnSensitivity = v);
     }
 
-    private void OnDriveSensitivityChanged(float value)
+    // A slider whose label reads "<caption> — N%".
+    private static void BindPercentSlider(Slider slider, TMP_Text label, string caption, float min, float max,
+        float saved, System.Action<float> save)
     {
-        DriveFeelSettings.DriveSensitivity = value;
-        UpdateDriveSensitivityLabel(value);
+        if (slider == null) return;
+        void Show(float v) { if (label != null) label.text = $"{caption} — {Mathf.RoundToInt(v * 100f)}%"; }
+        slider.minValue = min;
+        slider.maxValue = max;
+        slider.wholeNumbers = false;
+        slider.SetValueWithoutNotify(saved);
+        slider.onValueChanged.AddListener(v => { save(v); Show(v); });
+        Show(saved);
     }
 
-    private void UpdateDriveSensitivityLabel(float value)
+    private static void BindToggle(Toggle toggle, bool saved, System.Action<bool> save)
     {
-        if (driveSensitivityLabel != null)
-            driveSensitivityLabel.text = $"Drive Sensitivity — {Mathf.RoundToInt(value * 100f)}%";
-    }
-
-    private void OnTurnSensitivityChanged(float value)
-    {
-        DriveFeelSettings.TurnSensitivity = value;
-        UpdateTurnSensitivityLabel(value);
-    }
-
-    private void UpdateTurnSensitivityLabel(float value)
-    {
-        if (turnSensitivityLabel != null)
-            turnSensitivityLabel.text = $"Turn Sensitivity — {Mathf.RoundToInt(value * 100f)}%";
+        if (toggle == null) return;
+        toggle.SetIsOnWithoutNotify(saved);
+        toggle.onValueChanged.AddListener(v => save(v));
     }
 
     // --- Robot codes (private robots) ---
@@ -923,29 +842,19 @@ public class HomeScreenController : MonoBehaviour
 
     // Same pattern again; guarded so an older HomeScene still runs without the toggle. OnDrivePressed
     // reads the setting at load time, so flipping it takes effect on the next Drive.
-    private void InitLiteFieldControl()
-    {
-        if (liteFieldToggle == null) return;
-
-        liteFieldToggle.SetIsOnWithoutNotify(FieldSceneSettings.UseLiteField);
-        liteFieldToggle.onValueChanged.AddListener(value => FieldSceneSettings.UseLiteField = value);
-    }
+    private void InitLiteFieldControl() =>
+        BindToggle(liteFieldToggle, FieldSceneSettings.UseLiteField, v => FieldSceneSettings.UseLiteField = v);
 
     // --- Performance stats ---
 
     // Same pattern again, except that flipping it acts at once: the readout goes up or comes down now, rather than at the
     // next Drive. PerfOverlay puts itself up at launch when the switch was left on.
-    private void InitPerformanceStatsControl()
-    {
-        if (performanceStatsToggle == null) return;
-
-        performanceStatsToggle.SetIsOnWithoutNotify(PerformanceStatsSettings.Show);
-        performanceStatsToggle.onValueChanged.AddListener(value =>
+    private void InitPerformanceStatsControl() =>
+        BindToggle(performanceStatsToggle, PerformanceStatsSettings.Show, v =>
         {
-            PerformanceStatsSettings.Show = value;
-            PerfOverlay.SetShown(value);
+            PerformanceStatsSettings.Show = v;
+            PerfOverlay.SetShown(v);
         });
-    }
 
     // A button rather than a checkbox, because the stage has three modes. The saved one goes onto the stage here, before
     // the stage puts its first robot up, so a player who chose Off never sees it turn first.
