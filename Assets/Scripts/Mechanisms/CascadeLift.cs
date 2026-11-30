@@ -77,7 +77,7 @@ public class CascadeLift : MonoBehaviour
 
     void Awake()
     {
-        if (chassis == null) chassis = ResolveChassis();
+        if (chassis == null) chassis = RobotRoot.Chassis(this);
         restRad = DriverRad();
         BakeDrives();
         ApplyLiftSpeed();
@@ -164,17 +164,5 @@ public class CascadeLift : MonoBehaviour
         // than poisoning every stage target with NaN on the first frame.
         float rad = p.dofCount > 0 ? p[0] : 0f;
         return float.IsNaN(rad) ? restRad : rad;
-    }
-
-    // The robot's rigid base — same rule as Dr4bLift/IntakePull (topmost AB, else the RobotMechanisms
-    // holder, else the hierarchy root).
-    private Transform ResolveChassis()
-    {
-        ArticulationBody top = null;
-        foreach (ArticulationBody ab in GetComponentsInParent<ArticulationBody>(true)) top = ab;
-        if (top != null) return top.transform;
-        RobotMechanisms rm = GetComponentInParent<RobotMechanisms>();
-        if (rm != null) return rm.transform;
-        return transform.root;
     }
 }

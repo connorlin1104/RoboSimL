@@ -50,7 +50,7 @@ public static class GoalWrapProbe
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, 100);
+            TestRobot.StepDriven(motor, 0f, 0f, 100);
             Vector3 fwd = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up).normalized;
             Vector3 right = Vector3.Cross(Vector3.up, fwd);
             Vector3 start = root.worldCenterOfMass; start.y = 0f;
@@ -73,7 +73,7 @@ public static class GoalWrapProbe
             Collider[] hits = new Collider[64];
             for (int i = 0; i < 600; i++)
             {
-                TipOverValidation.StepDriven(motor, 1f, 0f, 1);
+                TestRobot.StepDriven(motor, 1f, 0f, 1);
                 float speed = Vector3.ProjectOnPlane(root.linearVelocity, Vector3.up).magnitude;
                 Vector3 now = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up);
                 float d = Vector3.SignedAngle(last, now, Vector3.up);

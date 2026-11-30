@@ -58,7 +58,6 @@ public class RobotStage : MonoBehaviour
     private float aspect = 1.5f;
     private bool initialised;
 
-    public bool HasRobot => current != null;
     public float Yaw => yaw;
 
     void Awake() => Initialise();

@@ -121,7 +121,7 @@ public static class ReduceRobotMeshes
     // command would get used before anyone had looked at the first one.
     public static void RunBatch()
     {
-        string name = Argument("-robot");
+        string name = EditorUtil.Argument("-robot");
         if (string.IsNullOrEmpty(name))
             throw new System.ArgumentException("ReduceRobotMeshes.RunBatch needs -robot <prefab name>.");
 
@@ -130,22 +130,14 @@ public static class ReduceRobotMeshes
         if (prefab == null) throw new System.ArgumentException($"No robot prefab at {path}.");
 
         var options = new MeshDecimator.Options();
-        string keep = Argument("-keep");
+        string keep = EditorUtil.Argument("-keep");
         if (!string.IsNullOrEmpty(keep) && float.TryParse(keep, out float ratio)) options.targetRatio = ratio;
-        string error = Argument("-maxError");
+        string error = EditorUtil.Argument("-maxError");
         if (!string.IsNullOrEmpty(error) && float.TryParse(error, out float maxError))
             options.maxErrorFraction = maxError;
 
         bool lookTheSame = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-lookTheSame") >= 0;
         Debug.Log(Run(prefab, options, lookTheSame));
-    }
-
-    private static string Argument(string flag)
-    {
-        string[] args = System.Environment.GetCommandLineArgs();
-        for (int i = 0; i < args.Length - 1; i++)
-            if (args[i] == flag) return args[i + 1];
-        return null;
     }
 
     // Decimates every render mesh under `robot` and repoints it at the results. Works on a scene

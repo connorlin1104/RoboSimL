@@ -28,10 +28,7 @@ public static class StoreScreenshotValidation
         ShotNumbers(checks);
         GameViewList(checks);
 
-        if (checks.Failures.Count == 0) return $"{Title}: PASSED ({checks.Count} checks).";
-        var report = new StringBuilder($"{checks.Failures.Count} of {checks.Count} checks failed:");
-        foreach (string failure in checks.Failures) report.Append("\n  - ").Append(failure);
-        throw new InvalidOperationException(report.ToString());
+        return checks.Report(Title);
     }
 
     // A made-up capture with alpha running from clear to nearly opaque, in colours that would show any mix-up:

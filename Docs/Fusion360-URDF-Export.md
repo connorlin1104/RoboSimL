@@ -205,8 +205,7 @@ picker spawns the entry's **prefab**, which a fresh import doesn't have yet. One
 That's it: the robot now appears in the home-screen picker and spawns when selected.
 
 > By hand instead: drag the robot into `Assets/Robots/` to make a prefab, then set that prefab on
-> the robot's entry (Id = slug of its name) in `Assets/Settings/RobotModelCatalog.asset`. (The
-> **Build Robot Prefabs & Spawner** tool only handles the built-in 360 drivetrain.)
+> the robot's entry (Id = slug of its name) in `Assets/Settings/RobotModelCatalog.asset`.
 
 ## 7. Known caveats
 

@@ -24,19 +24,9 @@ using UnityEditor;
 public static class RobotInboxValidation
 {
     [MenuItem("Tools/RoboSim/Validate/Validate Robot Inbox", false, 54)]
-    private static void RunFromMenu()
-    {
-        string result = Validate();
-        EditorUtility.DisplayDialog("Validate Robot Inbox", result, "OK");
-        Debug.Log(result);
-    }
+    private static void RunFromMenu() => ValidationUtil.RunInteractive("Validate Robot Inbox", Validate);
 
-    public static void RunBatchValidate()
-    {
-        string result = Validate();
-        Debug.Log(result);
-        if (result.StartsWith("FAILED")) throw new System.InvalidOperationException(result);
-    }
+    public static void RunBatchValidate() => ValidationUtil.RunBatch("Validate Robot Inbox", Validate);
 
     private static RobotInboxService.Item Arrival(string name, string code)
         => new RobotInboxService.Item { robotName = name, code = code, message = string.Empty };
@@ -64,13 +54,7 @@ public static class RobotInboxValidation
             PlayerPrefs.Save();
         }
 
-        if (checks.Failures.Count == 0)
-            return $"PASSED: robot inbox validation ({checks.Count} checks).";
-
-        var report = new StringBuilder();
-        report.AppendLine($"FAILED: robot inbox validation ({checks.Failures.Count} of {checks.Count} checks).");
-        foreach (string failure in checks.Failures) report.AppendLine("  - " + failure);
-        return report.ToString();
+        return checks.Report("Validate Robot Inbox");
     }
 
     // An item is an arrival, a note, or neither — and the home screen does something different for

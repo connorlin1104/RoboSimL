@@ -50,19 +50,9 @@ public static class ModelStoreValidation
     };
 
     [MenuItem("Tools/RoboSim/Validate/Validate Model Store", false, 52)]
-    private static void RunFromMenu()
-    {
-        string result = Validate();
-        EditorUtility.DisplayDialog("Validate Model Store", result, "OK");
-        Debug.Log(result);
-    }
+    private static void RunFromMenu() => ValidationUtil.RunInteractive("Validate Model Store", Validate);
 
-    public static void RunBatchValidate()
-    {
-        string result = Validate();
-        Debug.Log(result);
-        if (result.StartsWith("FAILED")) throw new InvalidOperationException(result);
-    }
+    public static void RunBatchValidate() => ValidationUtil.RunBatch("Validate Model Store", Validate);
 
     private static string Validate()
     {
@@ -74,13 +64,7 @@ public static class ModelStoreValidation
         CheckCensusCounts(checks);
         CheckFingerprint(checks);
 
-        if (checks.Failures.Count == 0)
-            return $"PASSED: model store validation ({checks.Count} checks).";
-
-        var report = new StringBuilder();
-        report.AppendLine($"FAILED: model store validation ({checks.Failures.Count} of {checks.Count} checks).");
-        foreach (string failure in checks.Failures) report.AppendLine("  - " + failure);
-        return report.ToString();
+        return checks.Report("Validate Model Store");
     }
 
     // ---------------------------------------------------------------------------------------------

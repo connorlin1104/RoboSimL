@@ -41,13 +41,13 @@ public static class DecimationPreview
 
     public static void RunBatch()
     {
-        string pairs = Argument("-pairs");
-        string outFolder = Argument("-out");
+        string pairs = EditorUtil.Argument("-pairs");
+        string outFolder = EditorUtil.Argument("-out");
         if (string.IsNullOrEmpty(pairs) || string.IsNullOrEmpty(outFolder))
             throw new ArgumentException($"{Title}.RunBatch needs -pairs <json> and -out <folder>.");
 
-        int shots = int.TryParse(Argument("-shots"), out int s) ? s : 6;
-        int size = int.TryParse(Argument("-size"), out int p) ? p : 900;
+        int shots = int.TryParse(EditorUtil.Argument("-shots"), out int s) ? s : 6;
+        int size = int.TryParse(EditorUtil.Argument("-size"), out int p) ? p : 900;
 
         try
         {
@@ -60,14 +60,6 @@ public static class DecimationPreview
             return;
         }
         EditorApplication.Exit(0);
-    }
-
-    private static string Argument(string flag)
-    {
-        string[] args = Environment.GetCommandLineArgs();
-        for (int i = 0; i < args.Length - 1; i++)
-            if (args[i] == flag) return args[i + 1];
-        return null;
     }
 
     private static string Run(string pairsJson, string outFolder, int shots, int size)

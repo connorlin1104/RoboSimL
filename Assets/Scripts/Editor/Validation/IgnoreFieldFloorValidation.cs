@@ -51,9 +51,11 @@ public static class IgnoreFieldFloorValidation
             }
         }
 
+        // Thrown, not returned: the batch wrapper exits 0 on any returned text, so a returned
+        // "FAILED" could never fail a headless run.
         if (failures.Count > 0)
-            return $"Ignore Field Floor: FAILED ({failures.Count} of {checks} checks)\n    " +
-                   string.Join("\n    ", failures);
+            throw new System.InvalidOperationException($"Ignore Field Floor: FAILED ({failures.Count} of {checks} checks)\n    " +
+                   string.Join("\n    ", failures));
 
         return $"Ignore Field Floor: PASSED ({checks} checks). {components} link(s) across the " +
                "robots are muted against the field floor, and the field still calls its floor what " +

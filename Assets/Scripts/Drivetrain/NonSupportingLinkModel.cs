@@ -10,7 +10,7 @@ using UnityEngine;
 // pitches onto it ends up standing on it. That fix mutes the link against the ground slab by name,
 // and it works — for the ground slab. The field has other things to stand on.
 //
-// Measured on 654V_v3, six laps of a scripted match on the field (WheelGroundContactProbe,
+// Measured on 654V_v3, six laps of a scripted match on the field (a wheel-contact probe,
 // 2026-09-06). For 35 s the robot dips to two loaded wheels and recovers every time. Then it climbs
 // and never gets off, right through the settle phases where it is stationary with no input:
 //     34.5s  loaded 5/6  tilt 0.0 deg  height -0.19
@@ -90,26 +90,9 @@ public static class NonSupportingLinkModel
         System.Array.Clear(coneBelow, 0, 9);
     }
 
-    // ROBOSIM_NONSUPPORT_OFF=1 runs any harness with this model disabled, for a single-variable
-    // A/B. Same shape as ROBOSIM_TYRE_OFF.
-    private static bool envChecked, disabled;
-
-    public static bool Disabled
-    {
-        get
-        {
-            if (!envChecked)
-            {
-                envChecked = true;
-                disabled = System.Environment.GetEnvironmentVariable("ROBOSIM_NONSUPPORT_OFF") == "1";
-            }
-            return disabled;
-        }
-    }
-
     public static void Register(NonSupportingLink link)
     {
-        if (link == null || Disabled) return;
+        if (link == null) return;
         var ids = new List<EntityId>();
         foreach (Collider c in link.GetComponentsInChildren<Collider>(true))
         {

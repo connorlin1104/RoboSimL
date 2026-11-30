@@ -37,12 +37,6 @@ public sealed class HeldPieceProxies
     public bool Has(Rigidbody piece) => piece != null && proxies.ContainsKey(piece);
     public int Count => proxies.Count;
 
-    public IEnumerable<Collider> AllProxyColliders()
-    {
-        foreach (List<Collider> list in proxies.Values)
-            foreach (Collider c in list) if (c != null) yield return c;
-    }
-
     // Copy the piece's solid colliders under `parent`, posed as if the piece's pivot sat at
     // pivotPos/pivotRot (where it rides once seated). Muted against every collider of the robot that
     // owns `parent`, earlier copies included.

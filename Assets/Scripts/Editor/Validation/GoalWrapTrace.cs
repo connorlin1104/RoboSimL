@@ -25,7 +25,7 @@ public static class GoalWrapTrace
         ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
         motor.Initialise();
         Physics.simulationMode = SimulationMode.Script;
-        TipOverValidation.StepDriven(motor, 0f, 0f, 100);
+        TestRobot.StepDriven(motor, 0f, 0f, 100);
 
         Vector3 fwd0 = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up).normalized;
         Vector3 start = root.worldCenterOfMass; start.y = 0f;
@@ -67,7 +67,7 @@ public static class GoalWrapTrace
         {
             bool let = release >= 0 && contactStep >= 0 && i - contactStep >= release;
             if (let && releasedAt < 0) { releasedAt = i; sb.AppendLine($"RELEASE at contact+{release} steps"); }
-            TipOverValidation.StepDriven(motor, let ? 0f : 1f, 0f, 1);
+            TestRobot.StepDriven(motor, let ? 0f : 1f, 0f, 1);
             if (releasedAt >= 0 && stoppedAt < 0)
             {
                 travel += Vector3.ProjectOnPlane(root.linearVelocity, Vector3.up).magnitude * ValidationUtil.StepSeconds;

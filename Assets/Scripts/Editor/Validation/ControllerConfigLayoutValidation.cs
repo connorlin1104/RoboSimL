@@ -121,12 +121,7 @@ public static class ControllerConfigLayoutValidation
             if (!string.IsNullOrEmpty(previousScene)) EditorSceneManager.OpenScene(previousScene, OpenSceneMode.Single);
         }
 
-        if (checks.Failures.Count == 0)
-            return $"{Title}: PASSED ({checks.Count} checks over {layouts} robot layouts at {Screens.Length} screen sizes).";
-        var report = new StringBuilder($"{checks.Failures.Count} of {checks.Count} checks failed:");
-        foreach (string failure in checks.Failures.Take(60)) report.Append("\n  - ").Append(failure);
-        if (checks.Failures.Count > 60) report.Append($"\n  ... and {checks.Failures.Count - 60} more");
-        throw new InvalidOperationException(report.ToString());
+        return checks.Report(Title, $" over {layouts} robot layouts at {Screens.Length} screen sizes.");
     }
 
     // A robot nobody would build but anyone could upload: long mechanism names, and every button driving more

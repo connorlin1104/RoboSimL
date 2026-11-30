@@ -85,7 +85,7 @@ public static class HomeThemeSprites
 
     private static int Build(bool force)
     {
-        EnsureFolder();
+        EditorUtil.EnsureFolder(RoboSimPaths.UiSpritesFolder);
         int written = 0;
         written += EnsureRounded(RoboSimPaths.UiPanelSprite, PanelSize, PanelRadius, PanelBorder, force);
         written += EnsureRounded(RoboSimPaths.UiButtonSprite, ButtonSize, ButtonRadius, ButtonBorder, force);
@@ -95,16 +95,6 @@ public static class HomeThemeSprites
         written += EnsureArrow(RoboSimPaths.UiArrowSprite, ArrowSize, force);
         if (written > 0) AssetDatabase.SaveAssets();
         return written;
-    }
-
-    private static void EnsureFolder()
-    {
-        if (AssetDatabase.IsValidFolder(RoboSimPaths.UiSpritesFolder)) return;
-        string parent = Path.GetDirectoryName(RoboSimPaths.UiSpritesFolder).Replace('\\', '/');
-        if (!AssetDatabase.IsValidFolder(parent))
-            AssetDatabase.CreateFolder(Path.GetDirectoryName(parent).Replace('\\', '/'),
-                Path.GetFileName(parent));
-        AssetDatabase.CreateFolder(parent, Path.GetFileName(RoboSimPaths.UiSpritesFolder));
     }
 
     // --- The shapes ---

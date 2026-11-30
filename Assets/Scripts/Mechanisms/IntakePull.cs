@@ -862,6 +862,25 @@ public class IntakePull : MonoBehaviour
     // intake, which is how a handoff can be checked from both ends.)
     public bool IsCarrying(Rigidbody rb) => IsHeld(rb);
 
+    // How many pieces this intake is carrying, of the maxHeld it has room for. What something that
+    // works the intake from code waits on: a player sees the stack, code has to be told.
+    public int HeldCount => held.Count;
+
+    // The middle of the mouth — the zone a loose piece has to be touching to be grabbed — in the world.
+    public Vector3 MouthCentre => MouthWorldPos();
+
+    // Every piece this intake is carrying, the bottom of its stack first: the order they leave in
+    // when it is run backwards. `into` is emptied first. For code that has to line the stack up
+    // over something before it lets go — a player just looks.
+    public void HeldPieces(List<Rigidbody> into)
+    {
+        into.Clear();
+        heldScratch.Clear();
+        heldScratch.AddRange(held);
+        heldScratch.Sort((a, b) => a.slot.CompareTo(b.slot));
+        foreach (Held h in heldScratch) if (h.rb != null) into.Add(h.rb);
+    }
+
     // The held piece lowest in the stack (smallest slot index = bottom, nearest the mouth) — the one
     // ejected first. Includes null-rb entries so stale ones get cleaned up rather than blocking the queue.
     private Held LowestSlotHeld()
@@ -919,7 +938,7 @@ public class IntakePull : MonoBehaviour
     // is the only caller in the game.
     public void StabilizeAnchors()
     {
-        Transform chassis = ResolveStableChassis();
+        Transform chassis = RobotRoot.Chassis(this);
         if (chassis == null) return;
 
         // Parents before children: the markers can be children of the mouth, and one whose chain is
@@ -944,28 +963,13 @@ public class IntakePull : MonoBehaviour
         t.SetParent(chassis, true);
     }
 
-    // The robot's rigid base: the topmost ArticulationBody ancestor (the articulation root — it drives
-    // WITH the bot but never spins a joint), else the RobotMechanisms holder, else the hierarchy root.
-    private Transform ResolveStableChassis()
-    {
-        ArticulationBody top = null;
-        foreach (ArticulationBody ab in GetComponentsInParent<ArticulationBody>(true))
-            top = ab;                       // ordered nearest-first, so the last is the topmost
-        if (top != null) return top.transform;
-
-        RobotMechanisms rm = GetComponentInParent<RobotMechanisms>();
-        if (rm != null) return rm.transform;
-        return transform.root;
-    }
-
     // True if t would be whirled around by a FREE-SPINNING link between it and the chassis, or isn't
     // under the chassis at all.
     //
     // "Any ArticulationBody above it" was the old test, and it was too broad by a long way: it caught
     // every limited joint too, so an intake bolted to a pivoting arm had its anchors torn off the arm
     // and pinned to the chassis at Play. A LIMITED joint cannot whirl — it only goes where the driver
-    // drives it, and an anchor riding it is the whole point of mounting an intake on an arm (the same
-    // reason the LiftCarriage bypass below exists, generalized). What actually breaks pieces is an
+    // drives it, and an anchor riding it is the whole point of mounting an intake on an arm. What actually breaks pieces is an
     // unbounded spin: the roller/flywheel the intake is built around. So that, and only that, is what
     // gets rescued. A fixed link is bounded to the point of not moving at all, so it rides too.
     //
@@ -974,14 +978,6 @@ public class IntakePull : MonoBehaviour
     {
         reason = null;
         if (t == null || chassis == null || t == chassis) return false;
-
-        // The lift's end-effector (tray) is a moving link the anchors are DELIBERATELY parented to, so
-        // the held stack rides up as the lift raises. If ANY ancestor up to the chassis is a
-        // LiftCarriage-marked link, the anchor is meant to ride the lift subtree — never reanchor it,
-        // even across the intermediate moving links (the DR4B driver/follower bars) between the anchor
-        // and that carriage.
-        for (Transform p = t.parent; p != null && p != chassis; p = p.parent)
-            if (p.GetComponent<LiftCarriage>() != null) return false;
 
         for (Transform p = t.parent; p != null; p = p.parent)
         {
@@ -1039,7 +1035,7 @@ public class IntakePull : MonoBehaviour
     {
         Transform h = HoldTf;
         int intakeCount = 0;
-        Transform chassis = ResolveStableChassis();
+        Transform chassis = RobotRoot.Chassis(this);
         if (chassis != null)
             intakeCount = chassis.GetComponentsInChildren<IntakePull>(true).Length;
 

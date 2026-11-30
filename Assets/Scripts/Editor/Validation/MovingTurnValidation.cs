@@ -230,15 +230,15 @@ public static class MovingTurnValidation
             motor.Initialise();
 
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
             TipOverValidation.RaiseLifts(root, motor);
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
 
             // "Starts going forwards and immediately goes into a spin" versus "was previously
             // completely stopped". This one flag is the entire difference between the two cases.
-            if (accelFirst) TipOverValidation.StepDriven(motor, 1f, 0f, AccelSteps);
+            if (accelFirst) TestRobot.StepDriven(motor, 1f, 0f, AccelSteps);
 
-            ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root, out _, out _);
+            ArticulationBody[] wheels = TestRobot.FindWheels(root, out _, out _);
             float radius = DrivetrainTuning.MeasureWheelRadius(wheels);
             var lastSpin = new float[wheels.Length];
             var spinSum = new float[wheels.Length];
@@ -251,7 +251,7 @@ public static class MovingTurnValidation
 
             for (int i = 0; i < TurnSteps; i++)
             {
-                TipOverValidation.StepDriven(motor, throttleInTurn, 1f, 1);
+                TestRobot.StepDriven(motor, throttleInTurn, 1f, 1);
 
                 // Recomputed each step: the robot is yawing, so a rolling direction captured before
                 // the turn would be pointing somewhere else entirely two seconds later. It is the
@@ -335,8 +335,8 @@ public static class MovingTurnValidation
 
             // PER WHEEL, ALWAYS — everything above this line is a total or a mean over all wheels,
             // and a mean is exactly how a dead wheel hides: one wheel at +5 deg/s beside two at
-            // +1440 reads as a healthy +960. TurnAfterInteractionProbe learned this twice and says so
-            // at its own per-wheel loop; this file went on averaging anyway, and the fault Connor
+            // +1440 reads as a healthy +960. An earlier probe learned this twice; this file went on
+            // averaging anyway, and the fault Connor
             // reported on 2026-09-06 was three wheels on one rail held at zero. So the quietest wheel
             // is named, against the busiest, and it costs one line of output.
             float busiest = 0f, quietest = float.PositiveInfinity;

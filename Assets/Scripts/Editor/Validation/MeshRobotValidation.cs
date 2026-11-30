@@ -34,7 +34,7 @@ public static class MeshRobotValidation
     public static void RunBatchValidateMeshRobot()
     {
         const string robotName = "MeshBot";
-        string catalogEntryId = UrdfPostProcessor.Slugify(robotName);
+        string catalogEntryId = MechanismRegistry.Slugify(robotName);
         bool hadCatalogEntry = RoboSimPaths.HasCatalogEntry(catalogEntryId);
         SimulationMode previousSimulationMode = Physics.simulationMode;
 
@@ -96,7 +96,7 @@ public static class MeshRobotValidation
                 throw new InvalidOperationException(
                     "Mesh validation FAILED: 'arm' is not a wired motor mechanism after the split.");
 
-            RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
             RobotModelCatalog.Entry entry = catalog != null
                 ? catalog.models.Find(e => e != null && e.id == catalogEntryId) : null;
             if (catalog != null && (entry == null || entry.mechanisms == null ||
@@ -106,7 +106,7 @@ public static class MeshRobotValidation
 
             // 3) Edit-mode physics: the split arm must actually sweep under its motor.
             Physics.simulationMode = SimulationMode.Script;
-            for (int i = 0; i < 100; i++) Physics.Simulate(0.01f); // settle onto the ground
+            for (int i = 0; i < 100; i++) Physics.Simulate(ValidationUtil.StepSeconds); // settle onto the ground
 
             if (armBody.dofCount < 1)
                 throw new InvalidOperationException(
@@ -115,7 +115,7 @@ public static class MeshRobotValidation
 
             float armStart = armBody.jointPosition[0];
             armMech.motor.SetInput(1f);
-            for (int i = 0; i < 200; i++) Physics.Simulate(0.01f);
+            for (int i = 0; i < 200; i++) Physics.Simulate(ValidationUtil.StepSeconds);
             float armDelta = armBody.jointPosition[0] - armStart;
             armMech.motor.SetInput(0f);
 

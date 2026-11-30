@@ -814,7 +814,7 @@ public class RobotBalanceWindow : EditorWindow
             // goal aligner — a 34 g polycarbonate plate — which is not re-running the builder's rule,
             // it is inventing a new one. The DR4B's ballast is likewise excluded: it is a mass PROXY
             // for geometry that lives elsewhere in the hierarchy, so measuring its own empty node
-            // would zero it, and ApplyDr4bBallastTool owns that number.
+            // would zero it, and Build DR4B Lift (Dr4bLiftSetup.EnsureBallast) owns that number.
             var liftLinks = new HashSet<ArticulationBody>();
             foreach (CascadeLift lift in root.GetComponentsInChildren<CascadeLift>(true))
             {

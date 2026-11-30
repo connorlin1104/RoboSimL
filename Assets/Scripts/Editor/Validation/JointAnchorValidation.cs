@@ -15,7 +15,7 @@ using UnityEngine;
 // link's own local position — purely along X, which is also the joint's travel axis. Every working
 // prismatic on the same robot (CascadeStage1/2/3) matched to 0.0 mm. So the aligner started 25.4 mm
 // off, ran its 90 mm stroke from the wrong zero, and finished deep enough into the drive wheels for
-// RobotMotorController.IgnoreBuiltInSelfOverlaps to have to clear it — which it could not, because
+// RobotSelfCollision.IgnoreBuiltInSelfOverlaps to have to clear it — which it could not, because
 // that scan runs once at spawn with everything stowed. The part looked fine and behaved as if its
 // collider were somewhere else, because it was.
 //

@@ -1041,63 +1041,32 @@ public static class GeneratePartColliders
         return sb.Length > 0 ? sb.ToString() : "part";
     }
 
-    // True when the node or any ancestor up to (and including) root is deny-listed hardware.
-    private static bool IsUnderFastener(Transform node, Transform root)
+    // The first node on the chain node..root (inclusive) whose name passes `test`, or null.
+    private static Transform FirstOnChain(Transform node, Transform root, System.Func<string, bool> test)
     {
         for (Transform t = node; t != null; t = t.parent)
         {
-            if (RobotPartClassifier.IsFastener(t.name)) return true;
+            if (test(t.name)) return t;
             if (t == root) break;
         }
-        return false;
+        return null;
     }
 
-    // True when the node or any ancestor up to (and including) root reads as a plastic part.
-    private static bool IsUnderPlastic(Transform node, Transform root)
-    {
-        for (Transform t = node; t != null; t = t.parent)
-        {
-            if (RobotPartClassifier.IsPlastic(t.name)) return true;
-            if (t == root) break;
-        }
-        return false;
-    }
+    // Whether the node or an ancestor up to root is deny-listed hardware / reads as plastic / is a
+    // motor or gearbox that should stay a single simple box.
+    private static bool IsUnderFastener(Transform node, Transform root) =>
+        FirstOnChain(node, root, RobotPartClassifier.IsFastener) != null;
+    private static bool IsUnderPlastic(Transform node, Transform root) =>
+        FirstOnChain(node, root, RobotPartClassifier.IsPlastic) != null;
+    private static bool IsUnderSimpleShape(Transform node, Transform root) =>
+        FirstOnChain(node, root, RobotPartClassifier.IsSimpleShape) != null;
 
-    // True when the node or any ancestor up to (and including) root is a motor/gearbox that should
-    // stay a single simple box.
-    private static bool IsUnderSimpleShape(Transform node, Transform root)
-    {
-        for (Transform t = node; t != null; t = t.parent)
-        {
-            if (RobotPartClassifier.IsSimpleShape(t.name)) return true;
-            if (t == root) break;
-        }
-        return false;
-    }
-
-    // The first node on the chain node..root (inclusive) whose name reads as a motor/gear/sensor — the
-    // ancestor responsible for a plastic part being forced to a single box. Diagnostics only.
-    private static string FirstSimpleShapeAncestorName(Transform node, Transform root)
-    {
-        for (Transform t = node; t != null; t = t.parent)
-        {
-            if (RobotPartClassifier.IsSimpleShape(t.name)) return t.name;
-            if (t == root) break;
-        }
-        return "(unknown)";
-    }
-
-    // A readable label for a mesh: the nearest non-generic ("BodyN") named ancestor up to root, else the
-    // mesh's own node name. Diagnostics only — so a note names "Goal Aligner", not its "Body3" leaf.
-    private static string NamedPartLabel(Transform node, Transform root)
-    {
-        for (Transform t = node; t != null; t = t.parent)
-        {
-            if (!IsGenericBodyName(t.name)) return t.name;
-            if (t == root) break;
-        }
-        return node.name;
-    }
+    // Diagnostics only: the ancestor that forced a plastic part to a single box, and a readable label
+    // for a mesh (its nearest non-generic "BodyN" name), so a note names "Goal Aligner", not "Body3".
+    private static string FirstSimpleShapeAncestorName(Transform node, Transform root) =>
+        FirstOnChain(node, root, RobotPartClassifier.IsSimpleShape)?.name ?? "(unknown)";
+    private static string NamedPartLabel(Transform node, Transform root) =>
+        FirstOnChain(node, root, n => !IsGenericBodyName(n))?.name ?? node.name;
 
     // One Console warning listing every plastic part that kept a box (and why), so the reason is visible
     // after a rebuild instead of requiring a dig through the hierarchy. No-op when every plastic hulled.

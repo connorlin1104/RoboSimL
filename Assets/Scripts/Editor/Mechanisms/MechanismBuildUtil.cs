@@ -89,7 +89,7 @@ internal static class MechanismBuildUtil
     }
 
     // Strip any prior mechanism/follower wiring so a part becomes an inert transform a follower can
-    // pose: JointCoupler, LiftCarriage, LinkageBarFollower, both DR4B followers, both cosmetic
+    // pose: JointCoupler, both DR4B followers, both cosmetic
     // cylinder followers, and the ArticulationBody itself (a transform follower can't move an AB
     // link — PhysX owns it). Two followers on one part would fight over its transform, so a part
     // being reassigned to a new role must arrive clean. Safe when none are present.
@@ -97,8 +97,6 @@ internal static class MechanismBuildUtil
     {
         if (go == null) return;
         RemoveComponents<JointCoupler>(go, useUndo);
-        RemoveComponents<LiftCarriage>(go, useUndo);
-        RemoveComponents<LinkageBarFollower>(go, useUndo);
         RemoveComponents<Dr4bMoveFollower>(go, useUndo);
         RemoveComponents<PivotRotateFollower>(go, useUndo);
         RemoveComponents<PneumaticCylinderFollower>(go, useUndo);
@@ -147,9 +145,7 @@ internal static class MechanismBuildUtil
         // means no joint to derive, and the method returns on its own.
         if (body == null) return;
         body.matchAnchors = false;   // cleared whether or not a parent is found, as the inline code did
-        ArticulationBody parent = null;
-        for (Transform p = body.transform.parent; p != null && parent == null; p = p.parent)
-            parent = p.GetComponent<ArticulationBody>();
+        ArticulationBody parent = RobotRoot.JointParent(body);
         if (parent == null) return;
 
         Transform pt = parent.transform, ct = body.transform;
@@ -275,6 +271,25 @@ internal static class MechanismBuildUtil
         return Selection.activeGameObject != null
             ? Selection.activeGameObject.GetComponentInParent<RobotMechanisms>()
             : null;
+    }
+
+    // A mechanism's button bindings, so a rebuild with auto-assign OFF can carry them across the
+    // builder's internal clean (which releases them). PlayerPrefs-backed, so ordering against the
+    // scene edits does not matter.
+    public static System.Collections.Generic.List<ButtonAssignment> SnapshotBindings(string robotId, string mechanismId)
+    {
+        ButtonMap map = ControllerMapSettings.Load(robotId);
+        return map.assignments.FindAll(a => a != null && a.mechanismId == mechanismId);
+    }
+
+    public static void RestoreBindings(string robotId, System.Collections.Generic.List<ButtonAssignment> kept)
+    {
+        if (kept == null || kept.Count == 0) return;
+        ButtonMap map = ControllerMapSettings.Load(robotId);
+        foreach (ButtonAssignment a in kept)
+            if (System.Enum.TryParse(a.button, out ControllerButton button))
+                ControllerMapSettings.AddAssignment(map, button, a.mechanismId, a.mode);
+        ControllerMapSettings.Save(robotId, map);
     }
 
     // First descendant of root (inclusive) with this exact name — how the builders find the helper

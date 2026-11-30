@@ -1,0 +1,132 @@
+using UnityEngine;
+
+// Puts one AI robot on the field beside the player's.
+//
+// A TEST FIXTURE for now — slice 1 of Docs/Autonomous-Opponents.md, "one AI robot scores on its
+// own". No shipped scene carries one: Tools > RoboSim > AI > Add Test AI Robot drops it into the
+// open field scene and Remove Test AI Robot takes it out again. The real thing is the four-slot
+// match spawner (alliances, start poses, AI or human per slot), which replaces this.
+//
+// Its own component rather than a second RobotSpawner in the scene, because the editor tools and
+// the validators look up "the" RobotSpawner of a field scene and expect exactly one. The placing
+// and the fall recovery are still RobotSpawner's — see RobotSpawner.Watching.
+//
+// TO WATCH IT DRIVE: give it a Drive Target (Add Test AI Robot makes one, "AI Drive Target"). The
+// robot drives to it when the game starts and again every time it is moved, so dragging the target
+// about in the Scene view while playing sends the robot after it.
+//
+// TO WATCH IT PICK SOMETHING UP: give it a piece to Pick Up (Add Test AI Robot picks a cup). The
+// robot fetches that first, and only then goes to its Drive Target — carrying it. Drop a different
+// piece into the field while playing and it goes for that one.
+//
+// TO WATCH IT SCORE: give it a goal to Score On as well (Add Test AI Robot picks the one nearest
+// the cup). Each piece it fetches it takes to that goal and puts on, before it goes anywhere else.
+public class AiRobotSpawner : MonoBehaviour
+{
+    [Tooltip("The robot the AI drives. 654V_v3 for now: the AI's task controllers are written " +
+             "against that robot's mechanisms.")]
+    [SerializeField] private GameObject prefab;
+
+    [Tooltip("World position the AI robot's footprint is centred on. Y is ignored — the robot is " +
+             "dropped onto the floor by its own lowest collider, the way RobotSpawner places the " +
+             "player's.")]
+    [SerializeField] private Vector3 spawnPosition;
+
+    [Tooltip("Extra world rotation (Euler degrees) applied on top of the prefab root's own rotation, " +
+             "as on RobotSpawner.")]
+    [SerializeField] private Vector3 spawnEuler;
+
+    [Tooltip("Where the AI robot drives to once it is on the field, and again whenever this is " +
+             "moved: drag it about in the Scene view while playing. None = the robot waits where it spawned.")]
+    [SerializeField] private Transform driveTarget;
+
+    [Tooltip("A cup or pin the AI robot fetches before it goes anywhere else: it drives to it and " +
+             "picks it up, then carries on to its Drive Target with it. Give it a different piece " +
+             "while playing and it goes for that. None = it fetches nothing.")]
+    [SerializeField] private Rigidbody pickUp;
+
+    [Tooltip("A goal the AI robot scores each piece it fetches on, before it goes on to its Drive " +
+             "Target. None = it keeps what it fetched.")]
+    [SerializeField] private GoalStackMagnet scoreOn;
+
+    // The AI robot this spawner made, or null if it made none.
+    public GameObject SpawnedRobot { get; private set; }
+
+    private const float SettleSeconds = 1f;   // the robot is dropped onto the floor; let it land first
+    private const float MovedBy = 0.25f;      // units the target has to move to count as moved
+
+    private AiDriver driver;
+    private AiPickup picker;
+    private AiScore scorer;
+    private Rigidbody askedFor;
+    private bool fetched;       // a piece has been asked for and not yet taken to the goal
+    private float spawnedAt;
+    private bool sent;
+    private Vector3 sentTo;
+
+    // Start, not Awake: every Awake in the scene has run by now, the player's RobotSpawner among
+    // them, so the player's robot is the first one on the field whichever order Unity picked.
+    void Start()
+    {
+        if (prefab == null)
+        {
+            Debug.LogWarning("AiRobotSpawner: no prefab assigned — no AI robot spawned.", this);
+            return;
+        }
+
+        // Any spawner on the field will do as the template: one made by Watching carries the numbers
+        // of the spawner it was made from.
+        RobotSpawner fieldRules = FindAnyObjectByType<RobotSpawner>();
+
+        SpawnedRobot = AiRobot.Spawn(prefab, spawnPosition, RobotSpawner.SpawnRotation(spawnEuler, prefab));
+        RobotSpawner.Watching(SpawnedRobot, spawnPosition, fieldRules, transform);
+        driver = SpawnedRobot.GetComponent<AiDriver>();
+        picker = SpawnedRobot.GetComponent<AiPickup>();
+        scorer = SpawnedRobot.GetComponent<AiScore>();
+        spawnedAt = Time.time;
+    }
+
+    void Update()
+    {
+        if (driver == null || Time.time - spawnedAt < SettleSeconds) return;
+
+        // The piece first, each time it is given one — and nowhere else until that is over, one way
+        // or the other. Then to the Drive Target afresh, from wherever fetching the piece left it.
+        if (picker != null && pickUp != null && pickUp != askedFor)
+        {
+            askedFor = pickUp;
+            picker.PickUp(pickUp);
+            fetched = true;
+            sent = false;
+        }
+        if (picker != null && (picker.State == AiPickup.PickupState.Approaching || picker.State == AiPickup.PickupState.Closing)) return;
+
+        // Then to the goal, once for each piece it went for. (If it came away with nothing, the
+        // scorer says so and goes nowhere.)
+        if (fetched)
+        {
+            fetched = false;
+            if (scorer != null && scoreOn != null)
+            {
+                scorer.ScoreOn(scoreOn);
+                sent = false;
+            }
+        }
+        if (scorer != null && scorer.Busy) return;
+
+        if (driveTarget == null) return;
+        Vector3 to = driveTarget.position;
+        if (sent && (to - sentTo).magnitude < MovedBy) return;
+        sent = true;
+        sentTo = to;
+        driver.DriveTo(to);
+    }
+
+    void OnDrawGizmos()
+    {
+        if (driveTarget == null) return;
+        Gizmos.color = Color.magenta;
+        Gizmos.DrawWireSphere(driveTarget.position, 0.5f);
+        Gizmos.DrawLine(driveTarget.position, driveTarget.position + Vector3.up * 3f);
+    }
+}

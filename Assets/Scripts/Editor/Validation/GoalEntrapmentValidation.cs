@@ -70,11 +70,8 @@ public static class GoalEntrapmentValidation
     // is roughly the robots' own top speed. 1 u/s is "it stopped, and settled".
     private const float MaxReboundSpeed = 1f;
 
-    // The bare-floor rig, matching TipOverValidation's.
-    private const float FloorSize = 400f;
-    private const float DropHeight = 2f;
+    // The bare-floor rig's floor and drop (ValidationUtil), with a goal ring copied onto it.
     private const float ApproachRunUp = 8f;     // enough to reach full speed, with only the goal ahead
-    private const string FloorMaterialPath = "Assets/ZeroBounce.physicMaterial";
 
     [MenuItem("Tools/RoboSim/Validate/Validate Goal Entrapment", false, 44)]
     private static void RunInteractive()
@@ -265,8 +262,8 @@ public static class GoalEntrapmentValidation
         var floor = new GameObject("Floor");
         floor.transform.position = new Vector3(0f, -0.5f, 0f);
         BoxCollider fc = floor.AddComponent<BoxCollider>();
-        fc.size = new Vector3(FloorSize, 1f, FloorSize);
-        fc.sharedMaterial = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(FloorMaterialPath);
+        fc.size = new Vector3(ValidationUtil.RigFloorSize, 1f, ValidationUtil.RigFloorSize);
+        fc.sharedMaterial = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(ValidationUtil.RigFloorMaterialPath);
 
         var goalRoot = new GameObject("GoalUnderTest");
         var ring = new List<BoxCollider>();
@@ -285,11 +282,11 @@ public static class GoalEntrapmentValidation
         Physics.SyncTransforms();
 
         GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, SceneManager.GetActiveScene());
-        instance.transform.position = new Vector3(0f, DropHeight, ApproachRunUp);
+        instance.transform.position = new Vector3(0f, ValidationUtil.RigDropHeight, ApproachRunUp);
         Physics.SyncTransforms();
         ArticulationBody root = instance.GetComponent<ArticulationBody>()
             ?? throw new System.InvalidOperationException($"'{prefab.name}' has no ArticulationBody");
-        ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root, out _, out _);
+        ArticulationBody[] wheels = TestRobot.FindWheels(root, out _, out _);
 
         // Awake's work, and specifically IgnoreBuiltInSelfOverlaps. Without it this drives a robot
         // whose own parts are permanently jammed inside each other — 654V_v3's goal aligner sits
@@ -318,7 +315,7 @@ public static class GoalEntrapmentValidation
             // dropping it when this moved to the bare-floor rig cost two robots their whole run:
             // 654V_v2 and 654V_v3 probed while still airborne, measured no travel, defaulted their
             // heading to +forward and reported "hit at 0.0 u/s, stopped 2.6 m short".
-            RobotPhysicsValidation.Step(SettleSteps * 2);
+            TestRobot.Step(SettleSteps * 2);
 
             float full = root.GetComponent<RobotMotorController>().maxWheelRpm * 6f;
 
@@ -330,9 +327,9 @@ public static class GoalEntrapmentValidation
             Vector3 probeStart = root.transform.position;
             Quaternion probeRotation = root.transform.rotation;
             foreach (ArticulationBody w in wheels) w.SetDriveTargetVelocity(ArticulationDriveAxis.X, full);
-            RobotPhysicsValidation.Step(60);
+            TestRobot.Step(60);
             foreach (ArticulationBody w in wheels) w.SetDriveTargetVelocity(ArticulationDriveAxis.X, 0f);
-            RobotPhysicsValidation.Step(40);
+            TestRobot.Step(40);
 
             Vector3 travel = root.transform.position - probeStart; travel.y = 0f;
             result.probe = travel.magnitude;
@@ -361,7 +358,7 @@ public static class GoalEntrapmentValidation
                 new Vector3(ringCentre.x, root.transform.position.y, ringCentre.z) - approach * ApproachRunUp,
                 Quaternion.FromToRotation(travelLocal, approach));
             Physics.SyncTransforms();
-            RobotPhysicsValidation.Step(50);   // settle onto the floor at the new pose
+            TestRobot.Step(50);   // settle onto the floor at the new pose
 
             // THE ALIGNER. Connor's report separates cleanly on this: retracted it gets stuck inside,
             // extended it bounces off — so the two states are different failures and have to be
@@ -390,9 +387,9 @@ public static class GoalEntrapmentValidation
                     b.SetDriveTarget(ArticulationDriveAxis.X, extendAligner
                         ? Mathf.Lerp(b.xDrive.lowerLimit, b.xDrive.upperLimit, t)
                         : b.xDrive.lowerLimit);
-                RobotPhysicsValidation.Step(1);
+                TestRobot.Step(1);
             }
-            RobotPhysicsValidation.Step(50);
+            TestRobot.Step(50);
 
             // THE LIFT, RAMPED. A raised lift is the state Connor actually drives in and it changes
             // this collision, not just the tipping: it moves mass up and back, so the same impulse
@@ -415,9 +412,9 @@ public static class GoalEntrapmentValidation
                     foreach (ArticulationBody b in lifts)
                         b.SetDriveTarget(ArticulationDriveAxis.X,
                             Mathf.Lerp(b.xDrive.lowerLimit, b.xDrive.upperLimit, t));
-                    RobotPhysicsValidation.Step(1);
+                    TestRobot.Step(1);
                 }
-                RobotPhysicsValidation.Step(SettleSteps);
+                TestRobot.Step(SettleSteps);
             }
 
             float startDistance = Planar(root.transform.position - ringCentre);
@@ -429,7 +426,7 @@ public static class GoalEntrapmentValidation
             // FURTHER from the goal than it started. Correcting the heading every step is both more
             // robust and closer to what a driver does, and it means the tautology guard below fails
             // only when the robot genuinely cannot get there.
-            ArticulationBody[] left = RobotPhysicsValidation.FindWheels(root, out ArticulationBody[] ls, out ArticulationBody[] rs);
+            ArticulationBody[] left = TestRobot.FindWheels(root, out ArticulationBody[] ls, out ArticulationBody[] rs);
             ArticulationBody[] bodies = root.GetComponentsInChildren<ArticulationBody>(true);
             DrivetrainTuning.TryMeasureCompositeCom(bodies, out Vector3 comPrev);
             for (int i = 0; i < ApproachSteps; i++)
@@ -443,7 +440,7 @@ public static class GoalEntrapmentValidation
                 float turn = Mathf.Clamp(error, -0.5f, 0.5f);
                 foreach (ArticulationBody w in ls) w.SetDriveTargetVelocity(ArticulationDriveAxis.X, full * (1f + turn));
                 foreach (ArticulationBody w in rs) w.SetDriveTargetVelocity(ArticulationDriveAxis.X, full * (1f - turn));
-                RobotPhysicsValidation.Step(1);
+                TestRobot.Step(1);
 
                 // Speed along the approach line, signed: positive is closing on the goal, negative is
                 // being thrown back off it. The peak of each is the whole point of this pass — "it
@@ -473,7 +470,7 @@ public static class GoalEntrapmentValidation
             }
             foreach (ArticulationBody w in wheels)
                 w.SetDriveTargetVelocity(ArticulationDriveAxis.X, 0f);
-            RobotPhysicsValidation.Step(SettleSteps);
+            TestRobot.Step(SettleSteps);
 
             result.approach = startDistance - Planar(root.transform.position - ringCentre);
             MeasureIntrusion(root, ring, ringCentre, ref result);

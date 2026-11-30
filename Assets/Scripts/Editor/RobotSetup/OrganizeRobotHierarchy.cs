@@ -207,7 +207,7 @@ public static class OrganizeRobotHierarchy
         foreach (Transform child in node)
         {
             if (child.GetComponent<MeshFilter>() != null) continue; // a mesh leaf doesn't make node a container
-            if (IsGenericBodyName(child.name)) continue;            // generic "BodyN" mesh node
+            if (GeneratePartColliders.IsGenericBodyName(child.name)) continue;            // generic "BodyN" mesh node
             return true;                                            // a named, non-mesh child -> sub-assembly/folder
         }
         return false;
@@ -215,14 +215,6 @@ public static class OrganizeRobotHierarchy
 
     // Mirrors GeneratePartColliders.IsGenericBodyName: "Body", "Body1", "Body23" — the importer's
     // generic mesh-leaf names that carry no part identity.
-    private static bool IsGenericBodyName(string rawName)
-    {
-        string n = RobotPartClassifier.NormalizeName(rawName);
-        if (n.Length < 4 || !n.StartsWith("Body", System.StringComparison.OrdinalIgnoreCase)) return false;
-        for (int i = 4; i < n.Length; i++) if (!char.IsDigit(n[i])) return false;
-        return true;
-    }
-
     private class Stats
     {
         public int skippedRigged;

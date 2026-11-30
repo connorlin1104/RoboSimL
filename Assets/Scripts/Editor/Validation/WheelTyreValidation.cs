@@ -182,10 +182,10 @@ public static class WheelTyreValidation
             motor.tractionPair = pair;
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
 
             ArticulationBody[] bodies = root.GetComponentsInChildren<ArticulationBody>(true);
-            ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root, out _, out _);
+            ArticulationBody[] wheels = TestRobot.FindWheels(root, out _, out _);
             float mass = DrivetrainTuning.MeasureTotalMass(root);
             float weight = mass * Mathf.Abs(Physics.gravity.y);
             Vector3 right = motor.DriveRightWorld;
@@ -212,7 +212,7 @@ public static class WheelTyreValidation
             {
                 if (pusher != null) pusher.AddForce(push * (PushWeightFraction * weight), ForceMode.Force);
                 else root.AddForceAtPosition(push * (PushWeightFraction * weight), Com(bodies), ForceMode.Force);
-                TipOverValidation.StepDriven(motor, 0f, 0f, 1);
+                TestRobot.StepDriven(motor, 0f, 0f, 1);
                 foreach (ArticulationBody w in wheels)
                 {
                     float mu = WheelTyreModel.PeekLastMu(w);
@@ -414,7 +414,7 @@ public static class WheelTyreValidation
             motor.tractionPair = pair;
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
 
             ArticulationBody[] bodies = root.GetComponentsInChildren<ArticulationBody>(true);
             float mass = DrivetrainTuning.MeasureTotalMass(root);
@@ -432,7 +432,7 @@ public static class WheelTyreValidation
                 fraction = BreakawayRampPerSecond * (i * dt);
                 if (pusher != null) pusher.AddForce(push * (fraction * weight), ForceMode.Force);
                 else root.AddForceAtPosition(push * (fraction * weight), Com(bodies), ForceMode.Force);
-                TipOverValidation.StepDriven(motor, 0f, 0f, 1);
+                TestRobot.StepDriven(motor, 0f, 0f, 1);
                 moved = Vector3.Dot(Com(bodies) - start, push);
                 roll = Mathf.Max(roll, Vector3.Angle(root.transform.up, Vector3.up));
                 if (broke < 0f && moved > BreakawayTravel) broke = fraction;
@@ -460,7 +460,7 @@ public static class WheelTyreValidation
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
 
             float gate = RobotMotorController.ParkGateSpeed(
                 motor.Tuning.brakeG, Physics.gravity.y, ValidationUtil.StepSeconds);
@@ -468,7 +468,7 @@ public static class WheelTyreValidation
             int parked = 0, samples = 0;
             for (int i = 0; i < SettleSteps; i++)
             {
-                TipOverValidation.StepDriven(motor, 0f, 0f, 1);
+                TestRobot.StepDriven(motor, 0f, 0f, 1);
                 Vector3 v = root.linearVelocity;
                 float planar = new Vector2(v.x, v.z).magnitude;
                 worst = Mathf.Max(worst, planar);
@@ -776,7 +776,7 @@ public static class WheelTyreValidation
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
             return AccumulateYaw(root, motor, 0f, 1f, PivotSteps, out _);
         }
         finally { Physics.simulationMode = previous; }
@@ -791,8 +791,8 @@ public static class WheelTyreValidation
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
-            TipOverValidation.StepDriven(motor, 1f, 0f, ArcRunUpSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 1f, 0f, ArcRunUpSteps);
             return AccumulateYaw(root, motor, 0.5f, 1f, ArcSteps, out meanSpeed);
         }
         finally { Physics.simulationMode = previous; }
@@ -807,7 +807,7 @@ public static class WheelTyreValidation
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
             AccumulateYaw(root, motor, 0f, 1f, PivotSteps, out _);
 
             float dt = ValidationUtil.StepSeconds;
@@ -816,7 +816,7 @@ public static class WheelTyreValidation
             stopSeconds = 3f;
             for (int i = 0; i < 300; i++)
             {
-                TipOverValidation.StepDriven(motor, 0f, 0f, 1);
+                TestRobot.StepDriven(motor, 0f, 0f, 1);
                 float yawNow = root.transform.eulerAngles.y;
                 float delta = Mathf.DeltaAngle(lastYaw, yawNow);
                 lastYaw = yawNow;
@@ -838,7 +838,7 @@ public static class WheelTyreValidation
         Vector3 lastCom = Com(bodies);
         for (int i = 0; i < steps; i++)
         {
-            TipOverValidation.StepDriven(motor, throttle, turn, 1);
+            TestRobot.StepDriven(motor, throttle, turn, 1);
             float yawNow = root.transform.eulerAngles.y;
             yaw += Mathf.Abs(Mathf.DeltaAngle(lastYaw, yawNow));
             lastYaw = yawNow;
@@ -861,10 +861,10 @@ public static class WheelTyreValidation
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
-            TipOverValidation.StepDriven(motor, 1f, turnDuringDrive, DriveSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 1f, turnDuringDrive, DriveSteps);
 
-            ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root, out ArticulationBody[] left, out _);
+            ArticulationBody[] wheels = TestRobot.FindWheels(root, out ArticulationBody[] left, out _);
             ArticulationBody[] bodies = root.GetComponentsInChildren<ArticulationBody>(true);
             int n = wheels.Length;
             var isLeft = new bool[n];
@@ -879,7 +879,7 @@ public static class WheelTyreValidation
             Vector3 lastCom = Com(bodies);
             for (int i = 0; i < ReleaseSteps; i++)
             {
-                TipOverValidation.StepDriven(motor, 0f, 0f, 1);
+                TestRobot.StepDriven(motor, 0f, 0f, 1);
                 Vector3 com = Com(bodies);
                 float speed = Planar(com - lastCom).magnitude / dt;
                 lastCom = com;
@@ -920,15 +920,15 @@ public static class WheelTyreValidation
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
             ArticulationBody[] bodies = root.GetComponentsInChildren<ArticulationBody>(true);
 
             Vector3 start = Com(bodies);
-            TipOverValidation.StepDriven(motor, 1f, 0f, 100);
+            TestRobot.StepDriven(motor, 1f, 0f, 100);
             float launch = Planar(Com(bodies) - start).magnitude;
-            TipOverValidation.StepDriven(motor, 1f, 0f, DriveSteps - 100);
+            TestRobot.StepDriven(motor, 1f, 0f, DriveSteps - 100);
             Vector3 release = Com(bodies);
-            TipOverValidation.StepDriven(motor, 0f, 0f, ReleaseSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, ReleaseSteps);
             float rollout = Planar(Com(bodies) - release).magnitude;
             return new StraightLine { launch = launch, rollout = rollout };
         }
@@ -1005,10 +1005,10 @@ public static class WheelTyreValidation
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
 
             ArticulationBody[] bodies = root.GetComponentsInChildren<ArticulationBody>(true);
-            ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root, out _, out _);
+            ArticulationBody[] wheels = TestRobot.FindWheels(root, out _, out _);
             int n = wheels.Length;
             float dt = ValidationUtil.StepSeconds;
             float mass = DrivetrainTuning.MeasureTotalMass(root);
@@ -1063,7 +1063,7 @@ public static class WheelTyreValidation
                 for (int i = 0; i < m.steps; i++, step++)
                 {
                     if (m.push) pusher.AddForce(-motor.DriveRightWorld * (PushWeightFraction * weight), ForceMode.Force);
-                    TipOverValidation.StepDriven(motor, m.throttle, m.turn, 1);
+                    TestRobot.StepDriven(motor, m.throttle, m.turn, 1);
                     Vector3 com = Com(bodies);
                     float speed = Planar(com - lastCom).magnitude / dt;
                     lastCom = com;
@@ -1262,12 +1262,12 @@ public static class WheelTyreValidation
                 ValidationUtil.Assert(rig == "mech" || rig == "field",
                     $"unknown rig '{rig}' — expected bare, mech or field");
                 // Prepare() inside these already calls Initialise, along with every other one-time hook.
-                root = TurnAfterInteractionProbe.SpawnPrepared(prefab, rig == "field", out motor, out floorY);
+                root = TestRobot.SpawnPrepared(prefab, rig == "field", out motor, out floorY);
             }
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
 
-            ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root,
+            ArticulationBody[] wheels = TestRobot.FindWheels(root,
                 out ArticulationBody[] left, out ArticulationBody[] right);
             ArticulationBody[] bodies = root.GetComponentsInChildren<ArticulationBody>(true);
             int n = wheels.Length;
@@ -1317,7 +1317,7 @@ public static class WheelTyreValidation
                     var load = new float[n];
                     for (int w = 0; w < n; w++) load[w] = WheelTyreModel.PeekNormalImpulse(wheels[w]) / dt;
 
-                    TipOverValidation.StepDriven(motor, driving ? 1f : 0f, driving ? turnDuringDrive : 0f, 1);
+                    TestRobot.StepDriven(motor, driving ? 1f : 0f, driving ? turnDuringDrive : 0f, 1);
                     Vector3 com = Com(bodies);
                     float speed = Planar(com - lastCom).magnitude / dt;
                     lastCom = com;

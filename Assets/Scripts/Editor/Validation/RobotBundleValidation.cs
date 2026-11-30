@@ -44,17 +44,10 @@ public static class RobotBundleValidation
         // thrown away without a word. Everything else here is pure logic and needed no prompt.
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
 
-        string result = Validate();
-        EditorUtility.DisplayDialog("Validate Robot Bundles", result, "OK");
-        Debug.Log(result);
+        ValidationUtil.RunInteractive("Validate Robot Bundles", Validate);
     }
 
-    public static void RunBatchValidate()
-    {
-        string result = Validate();
-        Debug.Log(result);
-        if (result.StartsWith("FAILED")) throw new System.InvalidOperationException(result);
-    }
+    public static void RunBatchValidate() => ValidationUtil.RunBatch("Validate Robot Bundles", Validate);
 
     private static string Validate()
     {
@@ -69,13 +62,7 @@ public static class RobotBundleValidation
         CheckSceneWiring(checks);
         CheckScriptLayout(checks);
 
-        if (checks.Failures.Count == 0)
-            return $"PASSED: robot bundle validation ({checks.Count} checks).";
-
-        var report = new StringBuilder();
-        report.AppendLine($"FAILED: robot bundle validation ({checks.Failures.Count} of {checks.Count} checks).");
-        foreach (string failure in checks.Failures) report.AppendLine("  - " + failure);
-        return report.ToString();
+        return checks.Report("Validate Robot Bundles");
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -426,18 +413,18 @@ public static class RobotBundleValidation
 
                 checks.That(spawner != null,
                     $"{scenePath} has no RobotSpawner, so nothing puts a robot on the field at all. " +
-                    "Run Tools > RoboSim > Robot > Advanced > Build Robot Prefabs & Spawner.");
+                    "Run Tools > RoboSim > Robot > Advanced > Wire Robot Spawner.");
                 if (spawner == null) continue;
 
                 var so = new SerializedObject(spawner);
-                checks.That(IsRefSet(so, "catalog"),
+                checks.That(EditorUtil.IsRefSet(so, "catalog"),
                     $"The RobotSpawner in {scenePath} has no RobotModelCatalog, so no robot spawns.");
-                checks.That(IsRefSet(so, "uploadConfig"),
+                checks.That(EditorUtil.IsRefSet(so, "uploadConfig"),
                     $"The RobotSpawner in {scenePath} has no RobotUploadConfig, so a robot that has " +
                     "to be DOWNLOADED never starts downloading — every robot that arrives by catalog " +
                     "sync or owner code is remote-only, and each one spawns as a different robot with " +
                     "nothing but a console warning to say why. Run Tools > RoboSim > Robot > Advanced " +
-                    "> Build Robot Prefabs & Spawner, which re-wires both field scenes.");
+                    "> Wire Robot Spawner, which re-wires both field scenes.");
                 so.Dispose();
             }
         }
@@ -448,12 +435,6 @@ public static class RobotBundleValidation
             if (!string.IsNullOrEmpty(restoreTo) && SceneManager.GetActiveScene().path != restoreTo)
                 EditorSceneManager.OpenScene(restoreTo, OpenSceneMode.Single);
         }
-    }
-
-    private static bool IsRefSet(SerializedObject so, string propertyName)
-    {
-        SerializedProperty property = so.FindProperty(propertyName);
-        return property != null && property.objectReferenceValue != null;
     }
 
     // ---------------------------------------------------------------------------------------------

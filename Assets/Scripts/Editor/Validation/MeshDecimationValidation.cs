@@ -27,19 +27,9 @@ using UnityEngine;
 public static class MeshDecimationValidation
 {
     [MenuItem("Tools/RoboSim/Validate/Validate Mesh Decimation", false, 51)]
-    private static void RunFromMenu()
-    {
-        string result = Validate();
-        EditorUtility.DisplayDialog("Validate Mesh Decimation", result, "OK");
-        Debug.Log(result);
-    }
+    private static void RunFromMenu() => ValidationUtil.RunInteractive("Validate Mesh Decimation", Validate);
 
-    public static void RunBatchValidate()
-    {
-        string result = Validate();
-        Debug.Log(result);
-        if (result.StartsWith("FAILED")) throw new System.InvalidOperationException(result);
-    }
+    public static void RunBatchValidate() => ValidationUtil.RunBatch("Validate Mesh Decimation", Validate);
 
     private static string Validate()
     {
@@ -56,13 +46,7 @@ public static class MeshDecimationValidation
         CheckSourceIsNotModified(checks);
         CheckUnreadableMeshIsRefused(checks);
 
-        if (checks.Failures.Count == 0)
-            return $"PASSED: mesh decimation validation ({checks.Count} checks).";
-
-        var report = new StringBuilder();
-        report.AppendLine($"FAILED: mesh decimation validation ({checks.Failures.Count} of {checks.Count} checks).");
-        foreach (string failure in checks.Failures) report.AppendLine("  - " + failure);
-        return report.ToString();
+        return checks.Report("Validate Mesh Decimation");
     }
 
     private static MeshDecimator.Options Options(float ratio = 0.1f, float maxError = 0.01f,

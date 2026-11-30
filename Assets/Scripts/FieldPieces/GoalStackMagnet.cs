@@ -3,9 +3,8 @@ using UnityEngine;
 
 // Magnetic stacking for a goal: pulls a cup/pin that lands on (or near) the goal onto the stack —
 // centered on the stack axis, at the right height for its place — and HOLDS it there so imperfect
-// collider meshes can't let it get nudged out. By default (keepDroppedOrientation) it holds each piece
-// in the ATTITUDE IT WAS DROPPED IN and seats pieces in the order they land (lowest first), so a stack
-// looks the way you built it; the old mode instead stood every piece bolt-upright to a fixed pose.
+// collider meshes can't let it get nudged out. It holds each piece in the ATTITUDE IT WAS DROPPED IN
+// and seats pieces in the order they land (lowest first), so a stack looks the way you built it.
 //
 // The hold is a STRONG MAGNET, not a weld: seated pieces stay dynamic (gravity on, still solid to the
 // robot — you can knock the whole stack), but each physics step the magnet velocity-corrects the piece
@@ -18,7 +17,7 @@ using UnityEngine;
 // it's ordinary physics again (deliberate ram-descoring — you have to hit hard, high up). Pieces above
 // an unseated piece re-target one slot down.
 //
-// RIGID SEATED HOLD (rigidSeatedHold, default on): once a piece is seated it STOPS COLLIDING WITH THE
+// RIGID SEATED HOLD: once a piece is seated it STOPS COLLIDING WITH THE
 // OTHER PIECES IN ITS OWN STACK, and the magnet then snaps it to its exact slot (position AND attitude)
 // from EVERY direction — including pulling a bumped piece back DOWN. Without that, a bump could shove
 // one ring up through the ring above it (the meshes are imperfect and low-friction, so the solver can't
@@ -70,12 +69,8 @@ public class GoalStackMagnet : MonoBehaviour
     public float maxCaptureAngularSpeed = 4f;
 
     [Header("Hold strength (the magnet)")]
-    [Tooltip("How fast the magnet pulls a captured piece toward its slot (world units/sec) — the seek speed while it glides the last bit in.")]
-    public float maxPullSpeed = 8f;
     [Tooltip("Error → seek-speed gain (per second). Higher = the last few centimeters snap in faster.")]
     public float pullGain = 8f;
-    [Tooltip("THE magnet strength once a piece is SEATED: the most velocity correction applied per physics step (world units/sec). Must roughly match gravity-per-step (~2 at 100 Hz under -98 gravity) so a piece balanced on a stacked rim can't slowly slide off; casual bumps are undone; a shove that out-accelerates this knocks the piece off (ram-descoring).")]
-    public float maxPullPerStep = 2f;
     [Tooltip("Pull-in strength while a freshly-captured piece is still traveling to its slot (world units/sec per step). Much stronger than the seated hold — a piece dropped into the goal arrives hot (~15 u/s) and must be caught decisively, or one ricochet off the snug pocket flings it away. Once it first arrives, the seated strength above takes over.")]
     public float pullInPerStep = 4f;
     [Tooltip("SIDEWAYS glide speed while pulling a captured piece onto the stack axis (world units/sec), and the speed it settles the last fraction of a unit onto its slot. Deliberately slow so a piece lands SOFTLY on an occupied stack — colliding with a held piece at speed deflects hard enough to escape the magnet. How fast it DESCENDS the post is Pull In Fall Speed.")]
@@ -96,25 +91,12 @@ public class GoalStackMagnet : MonoBehaviour
     public float stackClearance = 0.15f;
 
     [Header("Rigid seated hold")]
-    [Tooltip("Lock seated pieces into a rigid column: a piece that has settled stops colliding with the " +
-             "OTHER pieces in its stack, and the magnet then holds it to its exact slot from all " +
-             "directions (a bump can't shove one piece up through the piece above it). It stays solid to " +
-             "the robot and a hard ram still knocks a piece off. Off = the older soft one-directional magnet.")]
-    public bool rigidSeatedHold = true;
     [Tooltip("How firmly a SEATED piece is locked to its slot in rigid mode: the most per-step velocity/spin " +
              "correction applied (world units/sec and rad/sec). Big on purpose — a seated piece snaps back to " +
              "its slot within a step, so bumps barely register and the stack reads as one solid column. A ram " +
              "that shoves a piece faster than this, long enough to clear Release Radius, still knocks it off " +
              "(that's descoring — you have to hit it hard, high up). Lower it to make pieces easier to tip.")]
     public float rigidHoldPerStep = 25f;
-
-    [Header("Orientation")]
-    [Tooltip("Hold each piece the way it was DROPPED instead of standing it upright — a piece goes onto " +
-             "the goal in the attitude it fell in, and pieces seat in the order they land (lowest " +
-             "first), so a cup that fell under a pin stays under it. The magnet still centres pieces on " +
-             "the goal and spaces them, it just no longer rotates them to a fixed pose. Off = the old " +
-             "look: every piece is turned so its long axis stands along the stack.")]
-    public bool keepDroppedOrientation = true;
 
     [Header("Stack")]
     [Tooltip("Most pieces this goal holds; further pieces are simply not captured (they stay loose on top). " +
@@ -131,12 +113,11 @@ public class GoalStackMagnet : MonoBehaviour
     private class Seated
     {
         public Rigidbody rb;
-        public Vector3 localUpAxis;   // the piece's standing axis in its rigidbody-local frame
         public PieceProfile profile;
         public bool arrived;          // reached its slot once → the gentler seated hold applies
         public float pullInTime;      // seconds spent in the pull-in phase (timeout guard)
         public List<Collider> colliders; // this piece's solid colliders, cached so rigid-mode muting is stable
-        public Quaternion heldRotation;  // attitude captured at seating — held as-is when keepDroppedOrientation
+        public Quaternion heldRotation;  // attitude captured at seating — held as-is
     }
 
     // How far off the slot a timed-out pull-in may settle and still count as seated (world units).
@@ -220,6 +201,29 @@ public class GoalStackMagnet : MonoBehaviour
 
     public int SeatedCount => stack.Count;
 
+    // Where `piece` would be held if it were scored on this goal now: the centre of the next free
+    // place on the stack. False if the goal has no place for it — it is full, or `piece` is not a
+    // kind of piece it stacks. What something scoring from code aims at and judges its height by.
+    public bool TryGetSeat(Rigidbody piece, out Vector3 seat)
+    {
+        seat = default;
+        if (piece == null || stackAnchor == null || stack.Count >= maxStack) return false;
+        PieceProfile profile = MatchProfile(piece.name);
+        if (profile == null) return false;
+        float baseHeight = 0f;
+        foreach (Seated s in stack) baseHeight += s.profile.stackAdvance;
+        seat = stackAnchor.position + stackAnchor.up * (baseHeight + profile.restHeight + stackClearance);
+        return true;
+    }
+
+    // Is `piece` on this goal's stack, IN its place? Not merely caught and still on its way down:
+    // a piece the goal has caught can still be let go of if it never gets there.
+    public bool IsSeated(Rigidbody piece)
+    {
+        foreach (Seated s in stack) if (s.rb == piece) return s.arrived;
+        return false;
+    }
+
     // Human-readable stack contents ("Cup7@0.43, Pin3@1.29"), for diagnostics and the smoke test.
     public string DescribeStack()
     {
@@ -257,8 +261,7 @@ public class GoalStackMagnet : MonoBehaviour
             }
 
             // Spacing comes from the per-type profile the tool baked (already nested for how these
-            // pieces sit on the stake). keepDroppedOrientation only affects the ATTITUDE the piece is
-            // held in, not where along the stack it seats.
+            // pieces sit on the stake).
             Vector3 slot = stackAnchor.position + up * (baseHeight + s.profile.restHeight + stackClearance);
             Vector3 posError = slot - s.rb.worldCenterOfMass;
 
@@ -301,40 +304,27 @@ public class GoalStackMagnet : MonoBehaviour
     }
 
     // The magnet itself: move the piece's velocity toward "seek the slot" and its spin toward the
-    // orientation it should hold — the attitude it was DROPPED in (keepDroppedOrientation, default) or
-    // standing upright (old mode) — each capped per step. Purely velocity-space, so contacts and gravity
+    // attitude it was DROPPED in, each capped per step. Purely velocity-space, so contacts and gravity
     // keep working — the piece's weight still rests on whatever is under it.
     private void HoldOnSlot(Seated s, Vector3 slot, Vector3 up, float dt)
     {
         Rigidbody rb = s.rb;
         float step = Mathf.Max(dt, 1e-4f);
-        bool rigidHold = s.arrived && rigidSeatedHold;
-        float pullCap = !s.arrived ? pullInPerStep : (rigidSeatedHold ? rigidHoldPerStep : maxPullPerStep);
-        float tiltCap = rigidHold ? rigidHoldPerStep : (s.arrived ? maxTiltCorrectionPerStep : maxTiltCorrectionPerStep * 4f);
+        bool rigidHold = s.arrived;
+        float pullCap = s.arrived ? rigidHoldPerStep : pullInPerStep;
+        float tiltCap = s.arrived ? rigidHoldPerStep : maxTiltCorrectionPerStep * 4f;
 
         Vector3 desiredVel;
         if (s.arrived)
         {
             Vector3 toSlot = slot - rb.worldCenterOfMass;
-            if (rigidSeatedHold)
-            {
-                // RIGID hold: seated pieces don't collide with each other (muted at capture), so the
-                // magnet can seek the slot from EVERY direction — including pulling a bumped piece back
-                // DOWN — without the two meshes fighting. Aim to sit EXACTLY on the slot next step
-                // (toSlot/step), capped at rigidHoldPerStep: any bump is erased within a step, so the
-                // stack reads as one rigid column. The cap is also the descore threshold — a ram that
-                // shoves the piece faster than this, long enough to clear releaseRadius, still drops it.
-                desiredVel = Vector3.ClampMagnitude(toSlot / step, rigidHoldPerStep);
-            }
-            else
-            {
-                // Older soft, ONE-DIRECTIONAL hold: pull toward the slot sideways AND firmly LIFT a piece
-                // that has sunk below its slot, but NEVER pull one DOWN into the piece beneath it. With
-                // collisions on, the downward half of the pull was the clipping.
-                float along = Vector3.Dot(toSlot, up);
-                Vector3 lateral = toSlot - up * along;
-                desiredVel = Vector3.ClampMagnitude((lateral + up * Mathf.Max(along, 0f)) * pullGain, maxPullSpeed);
-            }
+            // RIGID hold: seated pieces don't collide with each other (muted at capture), so the
+            // magnet can seek the slot from EVERY direction — including pulling a bumped piece back
+            // DOWN — without the two meshes fighting. Aim to sit EXACTLY on the slot next step
+            // (toSlot/step), capped at rigidHoldPerStep: any bump is erased within a step, so the
+            // stack reads as one rigid column. The cap is also the descore threshold — a ram that
+            // shoves the piece faster than this, long enough to clear releaseRadius, still drops it.
+            desiredVel = Vector3.ClampMagnitude(toSlot / step, rigidHoldPerStep);
         }
         else
         {
@@ -371,32 +361,15 @@ public class GoalStackMagnet : MonoBehaviour
         float angSpeedCap = rigidHold ? rigidHoldPerStep : maxTiltSpeed;
 
         Vector3 desiredAngVel;
-        if (keepDroppedOrientation)
-        {
-            // Hold the attitude the piece was DROPPED in — never stand it upright (that mid-air turn to a
-            // fixed pose is exactly what looked wrong). Drive the spin toward the frozen capture
-            // orientation so it stops tumbling but keeps precisely the way it fell in.
-            Quaternion delta = s.heldRotation * Quaternion.Inverse(rb.rotation);
-            delta.ToAngleAxis(out float angleDeg, out Vector3 axis);
-            if (angleDeg > 180f) { angleDeg = 360f - angleDeg; axis = -axis; } // shortest arc back to held
-            desiredAngVel = (angleDeg > 1e-3f && axis.sqrMagnitude > 1e-8f && !float.IsInfinity(axis.x))
-                ? Vector3.ClampMagnitude(axis.normalized * (angleDeg * Mathf.Deg2Rad * angGain), angSpeedCap)
-                : Vector3.zero;
-        }
-        else
-        {
-            if (s.localUpAxis.sqrMagnitude < 1e-6f) return; // no mesh was measurable — hold position only
-
-            // Stand the measured axis along the stack axis. FromToRotation's axis is perpendicular to
-            // both, so the desired spin has no component about the stack axis — but tracking against the
-            // CURRENT angular velocity also brakes free spin, which is what "held" should look like.
-            Vector3 currentUp = rb.rotation * s.localUpAxis;
-            float tiltDeg = Vector3.Angle(currentUp, up);
-            Vector3 tiltAxis = Vector3.Cross(currentUp, up);
-            desiredAngVel = tiltAxis.sqrMagnitude > 1e-8f
-                ? Vector3.ClampMagnitude(tiltAxis.normalized * (tiltDeg * Mathf.Deg2Rad * angGain), angSpeedCap)
-                : Vector3.zero;
-        }
+        // Hold the attitude the piece was DROPPED in — never stand it upright (that mid-air turn to a
+        // fixed pose is exactly what looked wrong). Drive the spin toward the frozen capture
+        // orientation so it stops tumbling but keeps precisely the way it fell in.
+        Quaternion delta = s.heldRotation * Quaternion.Inverse(rb.rotation);
+        delta.ToAngleAxis(out float angleDeg, out Vector3 axis);
+        if (angleDeg > 180f) { angleDeg = 360f - angleDeg; axis = -axis; } // shortest arc back to held
+        desiredAngVel = (angleDeg > 1e-3f && axis.sqrMagnitude > 1e-8f && !float.IsInfinity(axis.x))
+            ? Vector3.ClampMagnitude(axis.normalized * (angleDeg * Mathf.Deg2Rad * angGain), angSpeedCap)
+            : Vector3.zero;
         Vector3 angCorrection = Vector3.ClampMagnitude(desiredAngVel - rb.angularVelocity, tiltCap);
         rb.AddTorque(angCorrection, ForceMode.VelocityChange);
     }
@@ -500,10 +473,9 @@ public class GoalStackMagnet : MonoBehaviour
         Seated seated = new Seated
         {
             rb = best,
-            localUpAxis = ComputeUpAxis(best),
             profile = bestProfile,
-            // Freeze the attitude RIGHT NOW, in the pose it was dropped in — then hold it as-is
-            // (keepDroppedOrientation), so nothing turns after capture.
+            // Freeze the attitude RIGHT NOW, in the pose it was dropped in — then hold it as-is,
+            // so nothing turns after capture.
             heldRotation = best.rotation,
         };
         CacheColliders(seated);
@@ -523,12 +495,6 @@ public class GoalStackMagnet : MonoBehaviour
         }
         return best;
     }
-
-    // The piece's "standing" axis in its RIGIDBODY-local frame: the longest axis of the mesh's
-    // local bounds, mapped through the mesh child's rotation. Same measurement IntakePull's
-    // auto-upright uses — per instance, because the field's pins share one mesh baked at many
-    // different child rotations. Zero if there's no mesh to measure (then only position is held).
-    private static Vector3 ComputeUpAxis(Rigidbody rb) => PieceGeometry.MeasureUpAxis(rb);
 
     // --- Rigid seated hold: seated pieces in the same stack don't collide with each other ---
 
@@ -557,10 +523,9 @@ public class GoalStackMagnet : MonoBehaviour
         }
     }
 
-    // Mute the just-seated piece against every other piece already on this stack (rigid mode only).
+    // Mute the just-seated piece against every other piece already on this stack.
     private void MuteSeatedAgainstStack(Seated s)
     {
-        if (!rigidSeatedHold) return;
         foreach (Seated other in stack)
             if (!ReferenceEquals(other, s)) SetIgnorePair(s, other, true);
     }

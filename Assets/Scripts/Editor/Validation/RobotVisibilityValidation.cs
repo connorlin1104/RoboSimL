@@ -22,19 +22,9 @@ public static class RobotVisibilityValidation
     private const string SoloCode = "CLAW-9F2K";
 
     [MenuItem("Tools/RoboSim/Validate/Validate Robot Visibility", false, 50)]
-    private static void RunFromMenu()
-    {
-        string result = Validate();
-        EditorUtility.DisplayDialog("Validate Robot Visibility", result, "OK");
-        Debug.Log(result);
-    }
+    private static void RunFromMenu() => ValidationUtil.RunInteractive("Validate Robot Visibility", Validate);
 
-    public static void RunBatchValidate()
-    {
-        string result = Validate();
-        Debug.Log(result);
-        if (result.StartsWith("FAILED")) throw new System.InvalidOperationException(result);
-    }
+    public static void RunBatchValidate() => ValidationUtil.RunBatch("Validate Robot Visibility", Validate);
 
     private static string Validate()
     {
@@ -186,13 +176,7 @@ public static class RobotVisibilityValidation
             PlayerPrefs.Save();
         }
 
-        if (checks.Failures.Count == 0)
-            return $"Robot visibility validation PASSED ({checks.Count} checks).";
-
-        var message = new StringBuilder($"FAILED: {checks.Failures.Count} of {checks.Count} robot " +
-                                        "visibility check(s):\n");
-        foreach (string failure in checks.Failures) message.AppendLine("  - " + failure);
-        return message.ToString();
+        return checks.Report("Validate Robot Visibility");
     }
 
     private static List<string> VisibleIds(RobotModelCatalog catalog)

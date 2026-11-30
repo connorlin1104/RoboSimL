@@ -217,7 +217,7 @@ public class RobotSetupOverviewWindow : EditorWindow
                         Undo.RecordObject(registry, "Rename Mechanism");
                         m.displayName = newName;
                         EditorUtility.SetDirty(registry);
-                        UrdfPostProcessor.RefreshCatalogMechanisms(registry.robotId, registry.gameObject.name, registry);
+                        MechanismRegistry.RefreshCatalogMechanisms(registry.robotId, registry.gameObject.name, registry);
                     }
                     GUILayout.Label(m.type == RobotMechanisms.TypePneumatic ? "pneumatic" : "motor",
                         EditorStyles.miniLabel, GUILayout.Width(72));
@@ -478,7 +478,7 @@ public class MechanismEditWindow : EditorWindow
             {
                 EditorGUI.indentLevel++;
                 partName = EditorGUILayout.TextField("Part name", partName);
-                EditorGUILayout.LabelField($"new id: {UrdfPostProcessor.Slugify(partName)}",
+                EditorGUILayout.LabelField($"new id: {MechanismRegistry.Slugify(partName)}",
                     EditorStyles.miniLabel);
                 EditorGUI.indentLevel--;
             }
@@ -516,7 +516,7 @@ public class MechanismEditWindow : EditorWindow
 
         if (renamePart && host != null && partName != host.name)
         {
-            newId = UrdfPostProcessor.Slugify(partName);
+            newId = MechanismRegistry.Slugify(partName);
             if (string.IsNullOrEmpty(newId))
             {
                 problem = "That part name has no usable characters for an id.";
@@ -547,7 +547,7 @@ public class MechanismEditWindow : EditorWindow
         m.displayName = displayName;
 
         EditorUtility.SetDirty(registry);
-        UrdfPostProcessor.RefreshCatalogMechanisms(registry.robotId, registry.gameObject.name, registry);
+        MechanismRegistry.RefreshCatalogMechanisms(registry.robotId, registry.gameObject.name, registry);
         AssetDatabase.SaveAssets(); // flush the catalog so Configure Controller shows the new name
         if (registry.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(registry.gameObject.scene);
         Undo.CollapseUndoOperations(group);
@@ -575,7 +575,7 @@ public class MechanismEditWindow : EditorWindow
         ControllerMapSettings.RemoveStyle(map, m.id);
         ControllerMapSettings.Save(registry.robotId, map);
 
-        UrdfPostProcessor.RemoveMechanism(registry, m.id, useUndo: true);
+        MechanismRegistry.RemoveMechanism(registry, m.id, useUndo: true);
 
         if (alsoJoint && host != null)
         {
@@ -588,7 +588,7 @@ public class MechanismEditWindow : EditorWindow
             MechanismBuildUtil.NeutralizeToPlainTransform(host, useUndo: true);
         }
 
-        UrdfPostProcessor.RefreshCatalogMechanisms(registry.robotId, registry.gameObject.name, registry);
+        MechanismRegistry.RefreshCatalogMechanisms(registry.robotId, registry.gameObject.name, registry);
         AssetDatabase.SaveAssets(); // flush the catalog so Configure Controller stops listing it
         EditorUtility.SetDirty(registry);
         if (registry.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(registry.gameObject.scene);

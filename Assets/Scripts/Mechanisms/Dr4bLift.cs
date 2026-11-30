@@ -72,7 +72,7 @@ public class Dr4bLift : MonoBehaviour
 
     void Awake()
     {
-        if (chassis == null) chassis = ResolveChassis();
+        if (chassis == null) chassis = RobotRoot.Chassis(this);
         restRad = DriverRad();
         ApplyLiftSpeed();
         if (autoLateralAxis && chassis != null)
@@ -137,18 +137,6 @@ public class Dr4bLift : MonoBehaviour
         Recompute();
         foreach (Dr4bMoveFollower t in translators) if (t != null) t.Apply(this);   // sprockets/channels/tray FIRST
         foreach (PivotRotateFollower r in rotators) if (r != null) r.Apply(this);    // arms read the moved pivots
-    }
-
-    // The robot's rigid base — same rule as IntakePull.ResolveStableChassis (topmost AB, else the
-    // RobotMechanisms holder, else the hierarchy root).
-    private Transform ResolveChassis()
-    {
-        ArticulationBody top = null;
-        foreach (ArticulationBody ab in GetComponentsInParent<ArticulationBody>(true)) top = ab;
-        if (top != null) return top.transform;
-        RobotMechanisms rm = GetComponentInParent<RobotMechanisms>();
-        if (rm != null) return rm.transform;
-        return transform.root;
     }
 
     private Vector3 DrivetrainLateralWorld()

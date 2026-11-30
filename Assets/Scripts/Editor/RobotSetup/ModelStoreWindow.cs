@@ -450,7 +450,7 @@ public class ModelStoreWindow : EditorWindow
 
     private static RobotModelCatalog.Entry EntryFor(string prefabPath)
     {
-        var catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+        var catalog = RoboSimPaths.LoadRobotCatalog();
         if (catalog == null) return null;
 
         string prefabGuid = AssetDatabase.AssetPathToGUID(prefabPath);

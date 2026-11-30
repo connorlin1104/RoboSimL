@@ -146,8 +146,6 @@ public class PerfOverlay : MonoBehaviour
         else if (!shown && instance != null) Destroy(instance.gameObject);
     }
 
-    public static bool IsShown => instance != null;
-
     // The store screenshot tool hides the panel while it captures, so no screenshot can carry it.
     public static bool HiddenForCapture
     {

@@ -50,7 +50,7 @@ public class MechanismNamesWindow : EditorWindow
     {
         MechanismNamesWindow window = GetWindow<MechanismNamesWindow>(false, "Mechanism Names", true);
         window.minSize = new Vector2(560f, 400f);
-        window.catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+        window.catalog = RoboSimPaths.LoadRobotCatalog();
         window.robotEdits.Clear();
         window.mechanismEdits.Clear();
         window.Show();
@@ -58,7 +58,7 @@ public class MechanismNamesWindow : EditorWindow
 
     private void OnGUI()
     {
-        if (catalog == null) catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+        if (catalog == null) catalog = RoboSimPaths.LoadRobotCatalog();
         if (catalog == null)
         {
             EditorGUILayout.HelpBox($"No robot catalog at {RoboSimPaths.RobotModelCatalog}. Run " +

@@ -78,48 +78,16 @@ public static class PassiveArmValidation
     private static string Run()
     {
         // ApplyPassiveArm refreshes the robot CATALOG, a real project asset, and the fixture's
-        // button map lands in PlayerPrefs — both swept back out exactly as StartingPoseValidation
-        // sweeps its own.
-        bool hadEntry = RoboSimPaths.HasCatalogEntry(TestRobotId);
-        SimulationMode previousSimulation = Physics.simulationMode;
-        Vector3 previousGravity = Physics.gravity;
-        try
+        // button map lands in PlayerPrefs — both swept back out by the scope.
+        using (new ValidationUtil.SyntheticRobotScope(TestRobotId))
         {
             Physics.simulationMode = SimulationMode.Script;
-
-            // A fresh scene per case: Physics.Simulate moves real transforms, and every case here
-            // builds from the authored pose.
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string built = BuiltThroughTheRealPath();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string unit = TheStiffnessUnitIsMeasured();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string returns = TheBandReturnsTheArm();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string isolated = TheArmIsIsolatedFromItsRobot();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string window = TheWindowRecognisesIt();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string pose = TheDrawnPoseSurvivesPlay();
-
+            string cases = ValidationUtil.EachInFreshScene("\n",
+                BuiltThroughTheRealPath, TheStiffnessUnitIsMeasured, TheBandReturnsTheArm,
+                TheArmIsIsolatedFromItsRobot, TheWindowRecognisesIt, TheDrawnPoseSurvivesPlay);
+            // In the scene the last case left: it moves that arm.
             string reanchor = MovingItThenReanchoringMatchesPlay();
-
-            return "Validate Passive Arm: PASSED\n\n" + built + "\n" + unit + "\n" + returns + "\n" +
-                   isolated + "\n" + window + "\n" + pose + "\n" + reanchor;
-        }
-        finally
-        {
-            Physics.simulationMode = previousSimulation;
-            Physics.gravity = previousGravity;
-            PlayerPrefs.DeleteKey(ControllerMapSettings.PrefKey(TestRobotId));
-            PlayerPrefs.Save();
-            if (!hadEntry) RoboSimPaths.RemoveCatalogEntry(TestRobotId);
-            // The scratch scenes are never saved, so the synthetic robots die with them.
+            return "Validate Passive Arm: PASSED\n\n" + cases + "\n" + reanchor;
         }
     }
 
@@ -140,11 +108,11 @@ public static class PassiveArmValidation
             new Vector3(2f, 0f, 0f), new Vector3(2f, 0.4f, 0.4f));
         AddMechanismJoint.Apply(roller, AddMechanismJoint.JointType.Continuous, Vector3.forward,
             Vector3.zero, 0f, 0f, useUndo: false);
-        string rollerId = UrdfPostProcessor.Slugify(roller.name);
+        string rollerId = MechanismRegistry.Slugify(roller.name);
 
         GameObject flap = MakeLink(root.transform, "Flap", new Vector3(0f, 2f, 0f), SkewedMeshOffset, ArmMeshSize);
         AddMechanismJoint.Apply(flap, AddMechanismJoint.JointType.Revolute, ArmAxis, Vector3.zero, 0f, 90f, useUndo: false);
-        string id = UrdfPostProcessor.Slugify(flap.name);
+        string id = MechanismRegistry.Slugify(flap.name);
         MechanismAutoDetect.AssignButtons(TestRobotId, id, AddMechanismJoint.JointType.Revolute);
         ButtonMap map = ControllerMapSettings.Load(TestRobotId);
         ControllerMapSettings.SetStyle(map, id, RobotMechanisms.TypeMotor, ControllerMapSettings.StyleOneButton);
@@ -483,7 +451,7 @@ public static class PassiveArmValidation
         GameObject root = MakeChassis(out RobotMechanisms registry);
         GameObject flap = MakeLink(root.transform, "Flap", new Vector3(0f, 2f, 0f), ArmMeshOffset, ArmMeshSize);
         BuildArm(flap, 0f, 90f, returnToRest: true, strength: 3f);
-        string id = UrdfPostProcessor.Slugify(flap.name);
+        string id = MechanismRegistry.Slugify(flap.name);
 
         ValidationUtil.Assert(AddMechanismJointWindow.KindOf(flap) == AddMechanismJointWindow.MechanismKind.PassiveArm,
             $"the window must read the built link back as a passive arm (it read {AddMechanismJointWindow.KindOf(flap)}) " +

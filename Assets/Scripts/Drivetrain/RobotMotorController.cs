@@ -340,99 +340,12 @@ public class RobotMotorController : MonoBehaviour
 
     void Awake() => Initialise();
 
-    // --- Built-in self-overlap ----------------------------------------------------------------
-
-    // Stop the robot's own parts fighting each other.
-    //
-    // A robot is one articulation, and PhysX collides any two links that are not parent and child.
-    // GeneratePartColliders wraps every component in its own tight box, and on a real assembly
-    // neighbouring components are bolted THROUGH one another — so a handful of those boxes
-    // interpenetrate in the robot's rest pose and never stop. That is not a collision, it is a
-    // permanent contact the solver pushes apart every single step.
-    //
-    // WHAT IT COSTS, measured on a clean floor at full throttle into a full-stick turn:
-    //   654V_v3 had its 34 g goal aligner permanently 6.5 mm inside TWO drive wheels, plus two
-    //   outtake links inside each other. Clearing four pairs took the roll direction from 115
-    //   reversals in 3 s to ZERO, the accumulated rocking from 7.4 degrees to 0.0, and the speed it
-    //   kept through the turn from 1.83 u/s to 5.86. That chatter is what "wobbling all over the
-    //   place" is, and the two dragged wheels are why the same robot turned so badly.
-    //   654V_v1 had five pairs: its turn went from 62 to 162 degrees and 0.76 to 5.98 u/s.
-    //   654V_v2 and 360RpmDrivetrain have none, and measure bit-for-bit identically either way —
-    //   which is the control that says this changes nothing on a robot that was already clean.
-    //
-    // ONLY pairs that already overlap in the REST POSE are ignored, and that scoping is the whole
-    // argument for doing it at all: parts built into each other are parts real hardware bolts
-    // together, and bolted parts do not push each other apart. Anything that collides only once a
-    // mechanism moves — a claw closing onto the frame — still collides, because it does not overlap
-    // here. Robots arrive from player CAD (see the upload pipeline), so this has to be automatic
-    // rather than a note in a README. Pass a report list (RaisedLiftOverlapProbe does) to get the
-    // offending pairs back, so the geometry can be corrected at the source.
-    public static int IgnoreBuiltInSelfOverlaps(ArticulationBody root, List<string> report = null)
-    {
-        if (root == null) return 0;
-        Physics.SyncTransforms();
-
-        var colliders = new List<Collider>();
-        foreach (Collider c in root.GetComponentsInChildren<Collider>(true))
-            if (c != null && c.enabled && !c.isTrigger && c.gameObject.activeInHierarchy) colliders.Add(c);
-
-        // The owning link of each collider, resolved once. GetComponentInParent walks the hierarchy
-        // and this is an O(n^2) pass over a few hundred colliders.
-        var owners = new ArticulationBody[colliders.Count];
-        for (int i = 0; i < colliders.Count; i++)
-            owners[i] = colliders[i].GetComponentInParent<ArticulationBody>(true);
-
-        // The link each one is JOINTED to — its nearest ancestor body, which is not the same thing
-        // as its nearest ancestor. See the exemption below.
-        var jointParents = new Dictionary<ArticulationBody, ArticulationBody>();
-        foreach (ArticulationBody body in root.GetComponentsInChildren<ArticulationBody>(true))
-        {
-            ArticulationBody parent = null;
-            for (Transform t = body.transform.parent; t != null && parent == null; t = t.parent)
-                parent = t.GetComponent<ArticulationBody>();
-            jointParents[body] = parent;
-        }
-
-        int ignored = 0;
-        for (int i = 0; i < colliders.Count; i++)
-        {
-            for (int j = i + 1; j < colliders.Count; j++)
-            {
-                ArticulationBody a = owners[i], b = owners[j];
-                if (a == null || b == null || a == b) continue;
-                // Parent and child of the same JOINT are never collided by PhysX anyway. This used
-                // to ask whether one was a hierarchy descendant of the other, which is a different
-                // question and was only accidentally the same one: every link was jointed straight
-                // to the chassis, so descendant and child coincided. The moment a link went in
-                // BETWEEN — the wheel droop links, WheelDroopRig — the chassis and the wheels became
-                // grandparent and grandchild, PhysX started colliding them, and this exemption
-                // silently skipped exactly the pairs that needed clearing: 654V_v2 threw itself onto
-                // its back inside 1.5 s, gaining height as it went.
-                if (jointParents.TryGetValue(a, out ArticulationBody aParent) && aParent == b) continue;
-                if (jointParents.TryGetValue(b, out ArticulationBody bParent) && bParent == a) continue;
-                if (!OverlapsAtRest(colliders[i], colliders[j], out float depth)) continue;
-
-                Physics.IgnoreCollision(colliders[i], colliders[j], true);
-                ignored++;
-                report?.Add($"{a.name}/{colliders[i].name} <-> {b.name}/{colliders[j].name} " +
-                            $"({depth * 100f:0.0} mm)");
-            }
-        }
-        return ignored;
-    }
-
     // Size every droop spring from the mass this robot actually measures, the way the wheel drives
     // are sized. The rig tool bakes a value too — edit-mode simulation never runs Awake — but a
     // robot that has since gained a mechanism, or arrived from a player's CAD at a different weight,
     // must not be left holding a spring tuned for someone else's robot: sag scales with the share of
     // the weight each wheel carries, so the wrong stiffness is the wrong ride height and the wrong
     // split. Travel and the stops are geometry and stay exactly as the rig built them.
-    // ROBOSIM_DROOP_OFF=1 locks every droop joint rigid, so any batch validator can be run against
-    // the drivetrain as it was before the travel existed. The A/B switch, as ROBOSIM_TYRE_OFF is for
-    // the tyre: two changes landed together here and only a switch can say which one moved a number.
-    private static bool DroopDisabled =>
-        System.Environment.GetEnvironmentVariable("ROBOSIM_DROOP_OFF") == "1";
-
     private void BakeDroopSprings(ArticulationBody root)
     {
         if (root == null || allWheels.Length == 0) return;
@@ -446,12 +359,6 @@ public class RobotMotorController : MonoBehaviour
             if (droop == null || droop.jointType != ArticulationJointType.PrismaticJoint) continue;
             if (!droop.name.StartsWith(WheelDroopNamePrefix)) continue;
 
-            if (DroopDisabled)
-            {
-                droop.linearLockX = ArticulationDofLock.LockedMotion;
-                continue;
-            }
-
             ArticulationDrive d = droop.xDrive;
             d.stiffness = stiffness;
             d.damping = damping;
@@ -459,72 +366,9 @@ public class RobotMotorController : MonoBehaviour
         }
     }
 
-    // A wheel on a droop link has to be allowed to move up into the frame.
-    //
-    // PhysX never collides the two links of a joint, which is why a wheel bolted straight to the
-    // chassis can sit inside the frame rails as it does on every real robot. WheelDroopRig puts a
-    // link BETWEEN them, and that exemption does not reach across it: the wheel and the chassis
-    // become grandchild and grandparent, and PhysX starts collidng them. Clearing the pairs that
-    // already overlap at rest is not enough either, because the whole point of the droop joint is
-    // that the wheel MOVES — a few millimetres up, straight into frame it did not overlap when it
-    // was parked.
-    //
-    // So the exemption is restored explicitly across the droop: a wheel link and the link its droop
-    // joints to never collide, whatever the travel does. They are millimetres apart by construction
-    // and mechanically one assembly; nothing is being hidden that a real robot would feel.
-    public static int IgnoreAcrossDroop(ArticulationBody root)
-    {
-        if (root == null) return 0;
-        int cleared = 0;
-        foreach (ArticulationBody droop in root.GetComponentsInChildren<ArticulationBody>(true))
-        {
-            if (droop == null || droop == root) continue;
-            if (droop.jointType != ArticulationJointType.PrismaticJoint) continue;
-            if (!droop.name.StartsWith(WheelDroopNamePrefix)) continue;
-
-            ArticulationBody above = null;
-            for (Transform t = droop.transform.parent; t != null && above == null; t = t.parent)
-                above = t.GetComponent<ArticulationBody>();
-            if (above == null) continue;
-
-            foreach (Collider below in droop.GetComponentsInChildren<Collider>(true))
-            {
-                if (below == null || below.isTrigger) continue;
-                foreach (Collider other in above.GetComponentsInChildren<Collider>(true))
-                {
-                    if (other == null || other.isTrigger) continue;
-                    // Only colliders the LINK above owns: anything under another body of its own is
-                    // that body's business, and jointing across it is not what this is about.
-                    if (other.GetComponentInParent<ArticulationBody>(true) != above) continue;
-                    Physics.IgnoreCollision(below, other, true);
-                    cleared++;
-                }
-            }
-        }
-        return cleared;
-    }
-
     // The name the drivetrain rig gives a droop link. Kept here rather than reaching into the editor
     // assembly, which the runtime cannot see; WheelDroopRig.DroopNamePrefix is pinned to it.
     public const string WheelDroopNamePrefix = "WheelDroop_";
-
-    // Below this, an "overlap" is two boxes touching at a shared face, not one part inside another.
-    // 0.001 units is 0.1 mm at this project's scale.
-    public const float RestPoseOverlapEpsilon = 0.001f;
-
-    // Do these two colliders interpenetrate where the robot stands right now, by more than a
-    // touching face? The AABB reject comes first because ComputePenetration is a real geometry
-    // query and the pass above asks it of tens of thousands of pairs.
-    public static bool OverlapsAtRest(Collider a, Collider b, out float depth)
-    {
-        depth = 0f;
-        if (a == null || b == null || !a.bounds.Intersects(b.bounds)) return false;
-        if (!Physics.ComputePenetration(a, a.transform.position, a.transform.rotation,
-                b, b.transform.position, b.transform.rotation, out _, out depth)) return false;
-        return depth > RestPoseOverlapEpsilon;
-    }
-
-    public static bool OverlapsAtRest(Collider a, Collider b) => OverlapsAtRest(a, b, out _);
 
     // Everything Awake does, minus the input actions — public for the same reason
     // Dr4bBallast.BakeDrive and JointCoupler.BakeDrive are: edit-mode Physics.Simulate never runs
@@ -545,8 +389,8 @@ public class RobotMotorController : MonoBehaviour
         {
             root.solverIterations = solverIterations;
             root.solverVelocityIterations = solverVelocityIterations;
-            IgnoreBuiltInSelfOverlaps(root);
-            IgnoreAcrossDroop(root);
+            RobotSelfCollision.IgnoreBuiltInSelfOverlaps(root);
+            RobotSelfCollision.IgnoreAcrossDroop(root);
         }
 
         // Snapshot the player's feel prefs once. Entering the field scene always re-runs Awake, so
@@ -997,11 +841,13 @@ public class RobotMotorController : MonoBehaviour
 
     void OnEnable()
     {
+        // A robot already under manual input (an AI robot — see AiRobot.MakeAi) has no stick
+        // actions on purpose, so their absence is only worth a warning on a robot meant to be driven.
         if (leftJoystickAction != null) leftJoystickAction.action.Enable();
-        else Debug.LogWarning("RobotMotorController: 'Left Joystick Action' is not assigned in the Inspector.", this);
+        else if (!manualInput) Debug.LogWarning("RobotMotorController: 'Left Joystick Action' is not assigned in the Inspector.", this);
 
         if (rightJoystickAction != null) rightJoystickAction.action.Enable();
-        else Debug.LogWarning("RobotMotorController: 'Right Joystick Action' is not assigned in the Inspector.", this);
+        else if (!manualInput) Debug.LogWarning("RobotMotorController: 'Right Joystick Action' is not assigned in the Inspector.", this);
 
         Application.onBeforeRender += PoseForRender;
     }
@@ -1065,6 +911,10 @@ public class RobotMotorController : MonoBehaviour
             // expo and the player's sensitivity prefs — a scripted routine must not drive
             // differently on a device where someone dropped Turn Sensitivity to 30%. It still
             // goes through the slew and the brake, because that IS the drivetrain.
+            //
+            // It skips Reverse Drive for the same reason: that setting is which end of the robot the
+            // PLAYER's sticks call the front, and a command is already in the robot's own frame. An AI
+            // robot must not start driving backwards because the player flipped their own controls.
             throttleTarget = Mathf.Clamp(manualThrottle, -1f, 1f);
             turnTarget = Mathf.Clamp(manualTurn, -1f, 1f);
         }
@@ -1075,14 +925,14 @@ public class RobotMotorController : MonoBehaviour
             // would skew the slew's notion of "how far from done" and overdrive the mix's turn budget.
             turnTarget = Mathf.Clamp(Shape(rightStickInput.x, inputDeadzone, turnExpo)
                 * turnSensitivity * DriveFeelSettings.TurnStickGain, -1f, 1f);
-        }
 
-        // "Reverse Drive Direction" (Settings): flip which end is "front". That's a 180° rotation of
-        // the control frame, so BOTH the forward axis and the steering axis invert — negating throttle
-        // alone would mirror-image the steering when driving from the new front. Read live from
-        // PlayerPrefs so no spawner/instance wiring is needed. Applied to the TARGET, before the
-        // slew, so flipping it mid-drive ramps across instead of snapping.
-        if (ReverseDriveSettings.Reversed) { throttleTarget = -throttleTarget; turnTarget = -turnTarget; }
+            // "Reverse Drive Direction" (Settings): flip which end is "front". That's a 180° rotation of
+            // the control frame, so BOTH the forward axis and the steering axis invert — negating throttle
+            // alone would mirror-image the steering when driving from the new front. Read live from
+            // PlayerPrefs so no spawner/instance wiring is needed. Applied to the TARGET, before the
+            // slew, so flipping it mid-drive ramps across instead of snapping. STICKS ONLY (see above).
+            if (ReverseDriveSettings.Reversed) { throttleTarget = -throttleTarget; turnTarget = -turnTarget; }
+        }
 
         // There is deliberately NO special neutral path: centred sticks are just targets of zero.
         // The slew decays the commands, the wheels are commanded 0 deg/s, the authority rule limits
@@ -1378,31 +1228,6 @@ public class RobotMotorController : MonoBehaviour
     private const float StickCentredThrow = 1e-3f;
     private bool parkHoldLatched;
 
-    // SHARING A RAIL'S TORQUE BY THE LOAD EACH WHEEL CARRIES — built, measured, removed. Do not
-    // rebuild it without reading this.
-    //
-    // The reasoning was sound and the asymmetry it aimed at is real: brakeTorque is mu*m*g*f*r/N, one
-    // N-th of what it takes to stop the ROBOT, and a rigid chassis on a rail of three unevenly spaced
-    // wheels rests on two of them — 654V_v3's right rail measures 220% / 56% / 1% of the even share
-    // and repeats to the percent every run. So a wheel carrying almost nothing was being handed a
-    // robot-sized brake. WheelTyreModel.ConsumeNormalImpulse exists for this and nothing else.
-    //
-    // It cost far more than it bought. A contact impulse is a per-step quantity and it is violently
-    // noisy — the same wheel reads 0, then 699, then 244 on consecutive samples of a turn — so using
-    // it as a torque multiplier is a force limit dithering at 100 Hz. 654V_v1's moving turn went
-    // 455 -> 155 degrees, its "spinning, then throttle" case 453 -> 9, and mean slip 0.45 -> 1.85 u/s
-    // with 14 wheel direction changes where there had been none. Filtering the load onto a 0.2 s time
-    // constant recovered most of the yaw (317 / 421) but still left slip at 3.66 against 0.45: better,
-    // never as good, and still a robot sliding where it used to grip.
-    //
-    // And the fault it was built for turned out to be the parking hold instead. Once DriveForceLimit
-    // asked whether the ROBOT was parked rather than one wheel, every symptom went: 654V_v3 on the
-    // field, released out of a full turn, went from its right rail crossing the park gate at +0.00 s
-    // with four wheels LOCKED, to all six crossing together at +0.51 s with none locked. With the
-    // share removed on top of that, MovingTurnValidation is bit-for-bit the pre-change baseline.
-    // A wheel carrying no load is not, in the end, a wheel that needs less brake — it is a wheel
-    // whose contact cannot transmit the brake it is given, which the contact already handles.
-
     // --- Force limits ---------------------------------------------------------------------------
     // Same struct-swap shape as MotorActuator.EnterHold/ExitHold, including the per-wheel tracker
     // that keeps it from rewriting six drives on every one of the 100 physics steps a second.
@@ -1600,25 +1425,8 @@ public class RobotMotorController : MonoBehaviour
         return Mathf.Lerp(brakeTorque, stallTorque, Mathf.Clamp01(stickThrow));
     }
 
-    // THE MOTOR CURVE — built and measured out, 2026-11-12. Read before rebuilding it.
-    //
-    // A DC motor at a fraction s of full voltage makes stall * (s - w/free). DrivetrainTuning
-    // describes exactly that (damping = stall/free), but a PhysX velocity drive is a velocity
-    // constraint bounded by forceLimit (see the parking-gate note above), so the drive gives full
-    // stall torque at every speed below its target and the damping shapes nothing. Visible pushing
-    // a wall: at 0.3 stick 360RpmDrivetrain's wheels spin at the commanded 643 deg/s where a real
-    // motor would stall with them gripping, and a spinning wheel has no sideways grip, so the robot
-    // wanders along the wall (WallPushProbe: 0.46-1.12 u in 3 s at 0.3-0.6 stick).
-    //
-    // Capping the accelerating quadrant's force limit on the curve every step fixed that (0.01-0.06 u)
-    // and cost far too much everywhere else, measured on the bare floor (curve off -> on):
-    //     standing pivot, deg in 1.5 s     360Rpm 549 -> 360   v1 469 -> 293   v2 342 -> 222   v3 336 -> 224
-    //     arc, full throttle + half turn   360Rpm 130 -> 61    v1 104 -> 31    v2  69 -> 16    v3  69 -> 13
-    //     1 s launch, u                    360Rpm 14.5 -> 13.3 ... v3 8.1 -> 7.9
-    // Turning while driving is the outer rail pushing past the inner, and an outer rail already at its
-    // commanded speed has no torque left on the curve. Every turn rate the drivetrain was tuned and
-    // driven against would have to be re-derived. Not worth it for a wall push at part throttle.
-
+    // (Capping the force limit on the motor curve was built and measured out 2026-11-12: see
+    // Docs/Drivetrain-Experiments.md.)
 
     // The wheel is turning the motor rather than the other way round: commanded into reverse,
     // commanded to a dead stop, or commanded SLOWER than it is turning. One definition, in one

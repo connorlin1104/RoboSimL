@@ -98,7 +98,7 @@ public static class StripRobotRig
 
         // Mirror the now-empty mechanism list into the home-screen catalog.
         if (registry != null && !string.IsNullOrEmpty(robotId))
-            UrdfPostProcessor.RefreshCatalogMechanisms(robotId, robot.name, registry);
+            MechanismRegistry.RefreshCatalogMechanisms(robotId, robot.name, registry);
 
         if (useUndo)
         {

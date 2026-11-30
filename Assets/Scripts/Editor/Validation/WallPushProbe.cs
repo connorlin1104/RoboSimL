@@ -55,10 +55,10 @@ public static class WallPushProbe
             ArticulationBody root = ValidationUtil.SpawnOnBareFloor(prefab, out RobotMotorController motor);
             motor.Initialise();
             Physics.simulationMode = SimulationMode.Script;
-            TipOverValidation.StepDriven(motor, 0f, 0f, SettleSteps);
+            TestRobot.StepDriven(motor, 0f, 0f, SettleSteps);
 
             ArticulationBody[] bodies = root.GetComponentsInChildren<ArticulationBody>(true);
-            ArticulationBody[] wheels = RobotPhysicsValidation.FindWheels(root, out _, out _);
+            ArticulationBody[] wheels = TestRobot.FindWheels(root, out _, out _);
             float weight = DrivetrainTuning.MeasureTotalMass(root) * Mathf.Abs(Physics.gravity.y);
             Vector3 fwd = Vector3.ProjectOnPlane(motor.DriveForwardWorld, Vector3.up).normalized;
             Vector3 right = Vector3.Cross(Vector3.up, fwd);
@@ -93,7 +93,7 @@ public static class WallPushProbe
             Vector3 last = Com(bodies);
             for (int i = 0; i < ApproachSteps && contactStep < 0; i++)
             {
-                TipOverValidation.StepDriven(motor, 1f, 0f, 1);
+                TestRobot.StepDriven(motor, 1f, 0f, 1);
                 Vector3 now = Com(bodies);
                 float distance = Vector3.Dot(centre - wallNormal * (-thickness / 2f) - now, -wallNormal);
                 if (i > 50 && distance < front + 1f && Vector3.Dot(now - last, -wallNormal) / ValidationUtil.StepSeconds < 1f)
@@ -104,7 +104,7 @@ public static class WallPushProbe
             if (Trace != null) Trace.AppendLine($"      reached the wall at step {contactStep}; stall {motor.Tuning.stallTorque:0.0}, grip {motor.Tuning.gripTorque:0.0}, damping {motor.Tuning.damping:0.0000}, weight {weight:0}");
 
             // Pressed: skip the first 0.5 s of the impact, then measure.
-            TipOverValidation.StepDriven(motor, throttle, 0f, 50);
+            TestRobot.StepDriven(motor, throttle, 0f, 50);
             if (Trace != null)
             {
                 var touching = new StringBuilder("      touching the wall:");
@@ -121,7 +121,7 @@ public static class WallPushProbe
             int yawFlips = 0, slideFlips = 0;
             for (int i = 0; i < PressSteps; i++)
             {
-                TipOverValidation.StepDriven(motor, throttle, 0f, 1);
+                TestRobot.StepDriven(motor, throttle, 0f, 1);
                 float a = Vector3.Dot(Com(bodies) - start, along);
                 float y = Mathf.DeltaAngle(startYaw, Yaw(root, fwd));
                 minAlong = Mathf.Min(minAlong, a); maxAlong = Mathf.Max(maxAlong, a);

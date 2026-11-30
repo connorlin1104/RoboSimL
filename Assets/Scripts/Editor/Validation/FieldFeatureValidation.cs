@@ -38,7 +38,6 @@ public static class FieldFeatureValidation
     // held piece; a piece the hold has stopped gripping tumbles through hundreds.
     private const float MaxSeatedRotationPerSecond = 2f;
     private const float MaxSeatedAxisError = 0.15f;   // world units off the stack axis once seated
-    private const float MinUprightDot = 0.95f;        // cos of allowed tilt once seated
     private const float MaxDetentErrorDeg = 2f;
     private const float MaxDetentRestSpeed = 0.3f;    // rad/s about the axle once settled
     private const float MaxCupAxisError = 0.2f;       // world units off a cup's stack axis once held
@@ -49,24 +48,12 @@ public static class FieldFeatureValidation
     private static void ValidateMenu()
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-        try
-        {
-            Run();
-            EditorUtility.DisplayDialog("Validate Field Features",
-                "All field-feature smoke tests PASSED (magnet hit, hold, miss; roller latch: holds a face, catches a\n" +
-                "spin, one hit is one face at any speed, two hits two faces; cup magnet; seated pieces sit still; scene\n" +
-                "rollers match the code).\n" +
-                "See the Console for details.", "OK");
-        }
-        catch (System.Exception e)
-        {
-            EditorUtility.DisplayDialog("Validate Field Features", "Validation failed:\n\n" + e.Message, "OK");
-        }
+        ValidationUtil.RunInteractive("Validate Field Features", Run);
     }
 
-    public static void RunBatch() => Run();
+    public static void RunBatch() => ValidationUtil.RunBatch("Validate Field Features", Run);
 
-    private static void Run()
+    private static string Run()
     {
         EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
 
@@ -119,9 +106,9 @@ public static class FieldFeatureValidation
         if (failures.Count > 0)
             throw new System.InvalidOperationException(
                 "Field-feature smoke tests FAILED:\n  - " + string.Join("\n  - ", failures));
-        Debug.Log("FieldFeatureValidation: PASSED (magnet hit, hold, miss; roller latch: holds a face, catches a "
-                  + "spin, one hit is one face at any speed, two hits two faces; cup magnet; seated pieces sit still; "
-                  + "scene rollers match the code).");
+        return "FieldFeatureValidation: PASSED (magnet hit, hold, miss; roller latch: holds a face, catches a "
+               + "spin, one hit is one face at any speed, two hits two faces; cup magnet; seated pieces sit still; "
+               + "scene rollers match the code).";
     }
 
     // One combined physics step: manual component ticks (edit-mode sim runs no MonoBehaviours),
@@ -192,54 +179,46 @@ public static class FieldFeatureValidation
 
             if (axisError > MaxSeatedAxisError)
                 failures.Add($"magnet hit: seated '{cup.name}' is {axisError:0.###}u off the stack axis (max {MaxSeatedAxisError})");
-            if (magnet.keepDroppedOrientation)
+
+            // The magnet keeps the piece's dropped attitude rather than standing it
+            // upright, so don't assert upright — assert it is HELD STEADY (not tumbling) instead.
+            //
+            // MEASURED AS ANGLE TRAVELLED, NOT AS ANGULAR VELOCITY, and that distinction is the
+            // whole check (2026-08-19). Sampling rb.angularVelocity here reported 0.38-1.53 rad/s
+            // on a piece that was rotationally FROZEN, and failed this test for months on that
+            // basis. Two things conspire: AddTorque(VelocityChange) queues a velocity change that
+            // PhysX applies at the START of the next step, so the hold zeroes the spin before any
+            // of it is integrated; and the contact solver then leaves a fresh residual at the END
+            // of the step, which is what a post-step sample reads. The residual is never turned
+            // into rotation — it is cancelled again before the next integration. Verified by
+            // measuring both on the same seated cup over 2 s: 1.239 rad/s reported, 0.000 degrees
+            // travelled, and identical with the hold's attitude correction disabled entirely.
+            //
+            // Angle travelled is also the STRONGER assertion, not a softened one: it catches a
+            // slow steady creep that an instantaneous sample can miss between steps, and it
+            // catches a back-and-forth buzz that would average to nothing. It is the property the
+            // message actually claims — "the hold should freeze its dropped attitude".
+            //
+            // WHAT IT DOES NOT GUARD, so nobody reads more into a green here than is there:
+            // deleting the hold's AddTorque entirely still passes this. A cup seated in a goal is
+            // a hex ring in a hex pocket threaded on the post — the GEOMETRY holds its attitude,
+            // and it comes to rotational rest whether or not the magnet is doing anything. A
+            // disturbance the magnet alone must answer could not be constructed here for the same
+            // reason: the pocket will not let the piece turn in the first place. Where the hold
+            // genuinely carries the attitude is higher in a stack, where pieces are collision-muted
+            // against each other and nothing but the magnet is holding them — that is where a test
+            // with teeth would have to live.
+            Quaternion previous = cup.rotation;
+            float travelledDeg = 0f;
+            for (int i = 0; i < 100; i++)   // 1 s
             {
-                // New default: the magnet keeps the piece's dropped attitude rather than standing it
-                // upright, so don't assert upright — assert it is HELD STEADY (not tumbling) instead.
-                //
-                // MEASURED AS ANGLE TRAVELLED, NOT AS ANGULAR VELOCITY, and that distinction is the
-                // whole check (2026-08-19). Sampling rb.angularVelocity here reported 0.38-1.53 rad/s
-                // on a piece that was rotationally FROZEN, and failed this test for months on that
-                // basis. Two things conspire: AddTorque(VelocityChange) queues a velocity change that
-                // PhysX applies at the START of the next step, so the hold zeroes the spin before any
-                // of it is integrated; and the contact solver then leaves a fresh residual at the END
-                // of the step, which is what a post-step sample reads. The residual is never turned
-                // into rotation — it is cancelled again before the next integration. Verified by
-                // measuring both on the same seated cup over 2 s: 1.239 rad/s reported, 0.000 degrees
-                // travelled, and identical with the hold's attitude correction disabled entirely.
-                //
-                // Angle travelled is also the STRONGER assertion, not a softened one: it catches a
-                // slow steady creep that an instantaneous sample can miss between steps, and it
-                // catches a back-and-forth buzz that would average to nothing. It is the property the
-                // message actually claims — "the hold should freeze its dropped attitude".
-                //
-                // WHAT IT DOES NOT GUARD, so nobody reads more into a green here than is there:
-                // deleting the hold's AddTorque entirely still passes this. A cup seated in a goal is
-                // a hex ring in a hex pocket threaded on the post — the GEOMETRY holds its attitude,
-                // and it comes to rotational rest whether or not the magnet is doing anything. A
-                // disturbance the magnet alone must answer could not be constructed here for the same
-                // reason: the pocket will not let the piece turn in the first place. Where the hold
-                // genuinely carries the attitude is higher in a stack, where pieces are collision-muted
-                // against each other and nothing but the magnet is holding them — that is where a test
-                // with teeth would have to live.
-                Quaternion previous = cup.rotation;
-                float travelledDeg = 0f;
-                for (int i = 0; i < 100; i++)   // 1 s
-                {
-                    Step(magnets, snaps, 1);
-                    travelledDeg += Quaternion.Angle(previous, cup.rotation);
-                    previous = cup.rotation;
-                }
-                if (travelledDeg > MaxSeatedRotationPerSecond)
-                    failures.Add($"magnet hit: seated '{cup.name}' turned through {travelledDeg:0.##} deg in 1 s " +
-                                 $"(budget {MaxSeatedRotationPerSecond}) — the hold should freeze its dropped attitude");
+                Step(magnets, snaps, 1);
+                travelledDeg += Quaternion.Angle(previous, cup.rotation);
+                previous = cup.rotation;
             }
-            else
-            {
-                float uprightDot = UprightDot(cup, up);
-                if (uprightDot < MinUprightDot)
-                    failures.Add($"magnet hit: seated '{cup.name}' is tilted (upright dot {uprightDot:0.###} < {MinUprightDot})");
-            }
+            if (travelledDeg > MaxSeatedRotationPerSecond)
+                failures.Add($"magnet hit: seated '{cup.name}' turned through {travelledDeg:0.##} deg in 1 s " +
+                             $"(budget {MaxSeatedRotationPerSecond}) — the hold should freeze its dropped attitude");
 
             // Casual bump: a sideways shove within the magnet's strength must self-correct.
             cup.linearVelocity += lateral * 2f;
@@ -450,7 +429,6 @@ public static class FieldFeatureValidation
                   $"{end:0.##} deg off and {speed:0.###} rad/s at {LatchSpinSeconds} s.");
     }
 
-
     // A robot does not spin this roller by FRICTION, and no detent setting changes that. The roller
     // is a three-faced prism — measured off its renderers by Attach or Tune Roller Detents (one
     // 0.08-thick face, two thicker ones, corners 0.29-0.41 from the axle) — and so is its collider.
@@ -581,7 +559,6 @@ public static class FieldFeatureValidation
                   $"{Mathf.Abs(second):0.#} deg.");
     }
 
-
     // One bump: a cube of robot mass, no gravity and no drive of its own (it coasts on the momentum a
     // drivetrain gave it, which is what pushes a hook over — a body driven at constant velocity would
     // be an infinite force and could not refuse), released BumperRunUp to the side of the axle with
@@ -687,7 +664,6 @@ public static class FieldFeatureValidation
         }
     }
 
-
     // Stop the roller and let the detent alone put it back on a face, so every sweep entry starts
     // from the same place. Returns a note when it did not get there — the entry is then measured
     // from wherever it sat, and says so.
@@ -700,7 +676,6 @@ public static class FieldFeatureValidation
         float off = Mathf.Abs(FaceErrorDeg(hinge, snap));
         return off <= MaxDetentErrorDeg ? "" : $"   (started {off:0.#} deg off a face)";
     }
-
 
 
 
@@ -955,14 +930,4 @@ public static class FieldFeatureValidation
         return (delta - up * Vector3.Dot(delta, up)).magnitude;
     }
 
-    // How upright the piece stands: 1 = its measured standing axis is exactly along the stack axis.
-    private static float UprightDot(Rigidbody rb, Vector3 up)
-    {
-        MeshFilter mf = rb.GetComponentInChildren<MeshFilter>();
-        Mesh mesh = mf != null ? mf.sharedMesh : null;
-        if (mesh == null) return 1f; // nothing measurable — don't fail on it
-        Vector3 s = mesh.bounds.size;
-        Vector3 axisLocal = (s.x >= s.y && s.x >= s.z) ? Vector3.right : (s.y >= s.z) ? Vector3.up : Vector3.forward;
-        return Mathf.Abs(Vector3.Dot((mf.transform.rotation * axisLocal).normalized, up));
-    }
 }
