@@ -45,41 +45,10 @@ public static class CascadeBuilderValidation
 
     private static string Run()
     {
-        bool hadEntry = RoboSimPaths.HasCatalogEntry(TestRobotId);
-        SimulationMode previousSimulation = Physics.simulationMode;
-        Vector3 previousGravity = Physics.gravity;
-        try
-        {
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string structure = Structure();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string together = BarsStackUpTogether();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string sequence = BarsRunOutInOrder();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string travel = TravelComesFromTheChannel();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string teardown = RebuildAndDelete();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string rejects = RejectionsHold();
-
-            return structure + "\n\n" + together + "\n\n" + sequence + "\n\n" + travel + "\n\n" +
-                   teardown + "\n\n" + rejects;
-        }
-        finally
-        {
-            Physics.simulationMode = previousSimulation;
-            Physics.gravity = previousGravity;
-            PlayerPrefs.DeleteKey(ControllerMapSettings.PrefKey(TestRobotId));
-            PlayerPrefs.Save();
-            if (!hadEntry) RoboSimPaths.RemoveCatalogEntry(TestRobotId);
-            // The scratch scenes are never saved, so the synthetic robots die with them.
-        }
+        using (new ValidationUtil.SyntheticRobotScope(TestRobotId))
+            return ValidationUtil.EachInFreshScene("\n\n",
+                Structure, BarsStackUpTogether, BarsRunOutInOrder, TravelComesFromTheChannel,
+                RebuildAndDelete, RejectionsHold);
     }
 
     // --- Structure: the tree, the drives, and who is allowed a button -------------------------------

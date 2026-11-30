@@ -78,48 +78,16 @@ public static class PassiveArmValidation
     private static string Run()
     {
         // ApplyPassiveArm refreshes the robot CATALOG, a real project asset, and the fixture's
-        // button map lands in PlayerPrefs — both swept back out exactly as StartingPoseValidation
-        // sweeps its own.
-        bool hadEntry = RoboSimPaths.HasCatalogEntry(TestRobotId);
-        SimulationMode previousSimulation = Physics.simulationMode;
-        Vector3 previousGravity = Physics.gravity;
-        try
+        // button map lands in PlayerPrefs — both swept back out by the scope.
+        using (new ValidationUtil.SyntheticRobotScope(TestRobotId))
         {
             Physics.simulationMode = SimulationMode.Script;
-
-            // A fresh scene per case: Physics.Simulate moves real transforms, and every case here
-            // builds from the authored pose.
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string built = BuiltThroughTheRealPath();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string unit = TheStiffnessUnitIsMeasured();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string returns = TheBandReturnsTheArm();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string isolated = TheArmIsIsolatedFromItsRobot();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string window = TheWindowRecognisesIt();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string pose = TheDrawnPoseSurvivesPlay();
-
+            string cases = ValidationUtil.EachInFreshScene("\n",
+                BuiltThroughTheRealPath, TheStiffnessUnitIsMeasured, TheBandReturnsTheArm,
+                TheArmIsIsolatedFromItsRobot, TheWindowRecognisesIt, TheDrawnPoseSurvivesPlay);
+            // In the scene the last case left: it moves that arm.
             string reanchor = MovingItThenReanchoringMatchesPlay();
-
-            return "Validate Passive Arm: PASSED\n\n" + built + "\n" + unit + "\n" + returns + "\n" +
-                   isolated + "\n" + window + "\n" + pose + "\n" + reanchor;
-        }
-        finally
-        {
-            Physics.simulationMode = previousSimulation;
-            Physics.gravity = previousGravity;
-            PlayerPrefs.DeleteKey(ControllerMapSettings.PrefKey(TestRobotId));
-            PlayerPrefs.Save();
-            if (!hadEntry) RoboSimPaths.RemoveCatalogEntry(TestRobotId);
-            // The scratch scenes are never saved, so the synthetic robots die with them.
+            return "Validate Passive Arm: PASSED\n\n" + cases + "\n" + reanchor;
         }
     }
 

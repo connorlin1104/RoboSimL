@@ -41,44 +41,14 @@ public static class StartingPoseValidation
     {
         // AddMechanismJoint.Apply refreshes the robot CATALOG, which is a real project asset — so the
         // synthetic robot has to be swept back out of it, exactly as the builder validators do.
-        bool hadEntry = RoboSimPaths.HasCatalogEntry(TestRobotId);
-        SimulationMode previousSimulation = Physics.simulationMode;
-        Vector3 previousGravity = Physics.gravity;
-        try
+        using (new ValidationUtil.SyntheticRobotScope(TestRobotId))
         {
             // Gravity off for the whole run: every assertion here is about where a joint HOLDS a
             // link, and a sagging arm fighting its drive only adds noise to that.
             Physics.simulationMode = SimulationMode.Script;
             Physics.gravity = Vector3.zero;
-
-            // A fresh scene per case — Physics.Simulate moves real transforms, and a re-pose reads
-            // the transform, so a simulated fixture is no longer the authored one.
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string sign = PositiveAngleMatchesTheRotationWeApply();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string landed = RePoseLandsWhereTheLimitDid();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string held = RePoseSurvivesSimulation();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string range = TravelStillReachesTheSamePlaces();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string edges = EdgeCasesHold();
-
-            return "Validate Starting Pose: PASSED\n\n" + sign + "\n" + landed + "\n" + held + "\n" +
-                   range + "\n" + edges;
-        }
-        finally
-        {
-            Physics.simulationMode = previousSimulation;
-            Physics.gravity = previousGravity;
-            PlayerPrefs.DeleteKey(ControllerMapSettings.PrefKey(TestRobotId));
-            PlayerPrefs.Save();
-            if (!hadEntry) RoboSimPaths.RemoveCatalogEntry(TestRobotId);
-            // The scratch scenes are never saved, so the synthetic robots die with them.
+            return "Validate Starting Pose: PASSED\n\n" + ValidationUtil.EachInFreshScene("\n",
+                PositiveAngleMatchesTheRotationWeApply, RePoseLandsWhereTheLimitDid, RePoseSurvivesSimulation, TravelStillReachesTheSamePlaces, EdgeCasesHold);
         }
     }
 

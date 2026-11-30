@@ -37,66 +37,13 @@ public static class ClawBuilderValidation
 
     private static string Run()
     {
-        bool hadEntry = RoboSimPaths.HasCatalogEntry(TestRobotId);
-        SimulationMode previousSimulation = Physics.simulationMode;
-        Vector3 previousGravity = Physics.gravity;
-        try
-        {
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string structure = StructureAndTeardown();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string motion = JawsCloseAgainstEachOther();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string trim = TrimMovesTheRestPose();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string flip = FlipTurnsInPlace();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string carry = CarriedPiecesLandRight();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string axes = ExplicitAxesMeanWhatTheySay();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string level = LevelKeeperStaysLevel();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string levelFlip = LevelKeeperFlipsPastMidpoint();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string yaw = LevelKeeperYawsWithWrist();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string wristOff = FlipOffReleasesTheWrist();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string axle = LevelKeeperRidesTheAxle();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string roll = FlipRollsAboutTheAxle();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string rebuild = RebuildFollowsMovedAxle();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string rejects = RejectionsHold();
-            return structure + "\n\n" + motion + "\n\n" + trim + "\n\n" + flip + "\n\n" + carry
-                   + "\n\n" + axes + "\n\n" + level + "\n\n" + levelFlip + "\n\n" + yaw
-                   + "\n\n" + wristOff + "\n\n" + axle + "\n\n" + roll + "\n\n" + rebuild
-                   + "\n\n" + rejects;
-        }
-        finally
-        {
-            Physics.simulationMode = previousSimulation;
-            Physics.gravity = previousGravity;
-            PlayerPrefs.DeleteKey(ControllerMapSettings.PrefKey(TestRobotId));
-            PlayerPrefs.Save();
-            if (!hadEntry) RoboSimPaths.RemoveCatalogEntry(TestRobotId);
-            // The scratch scenes are never saved, so the synthetic robots die with them.
-        }
+        using (new ValidationUtil.SyntheticRobotScope(TestRobotId))
+            return ValidationUtil.EachInFreshScene("\n\n",
+                StructureAndTeardown, JawsCloseAgainstEachOther, TrimMovesTheRestPose,
+                FlipTurnsInPlace, CarriedPiecesLandRight, ExplicitAxesMeanWhatTheySay,
+                LevelKeeperStaysLevel, LevelKeeperFlipsPastMidpoint, LevelKeeperYawsWithWrist,
+                FlipOffReleasesTheWrist, LevelKeeperRidesTheAxle, FlipRollsAboutTheAxle,
+                RebuildFollowsMovedAxle, RejectionsHold);
     }
 
     // --- Structure: what the build must produce, what a rebuild must clean, what Strip must undo ---
@@ -669,7 +616,7 @@ public static class ClawBuilderValidation
             for (; current < checkpoint; current += 1.5f)   // ramp smoothly, like the motor would
             {
                 DriveArmTo(armBody, current);
-                for (int s = 0; s < 4; s++) { coupler.ApplyStep(); Physics.Simulate(0.01f); }
+                for (int s = 0; s < 4; s++) { coupler.ApplyStep(); Physics.Simulate(ValidationUtil.StepSeconds); }
             }
             SettleArm(armBody, coupler, checkpoint, 400);    // then let it settle firmly at the checkpoint
 
@@ -699,7 +646,7 @@ public static class ClawBuilderValidation
         for (current = JointAngleDeg(armBody); current > 45f; current -= 1.5f)   // ramp back down smoothly
         {
             DriveArmTo(armBody, current);
-            for (int s = 0; s < 4; s++) { coupler.ApplyStep(); Physics.Simulate(0.01f); }
+            for (int s = 0; s < 4; s++) { coupler.ApplyStep(); Physics.Simulate(ValidationUtil.StepSeconds); }
         }
         SettleArm(armBody, coupler, 45f, 200);
         float mutantTilt = Quaternion.Angle(mountBody.transform.rotation, mountAtRest);
@@ -781,7 +728,7 @@ public static class ClawBuilderValidation
         Physics.gravity = Vector3.zero;
         Physics.simulationMode = SimulationMode.Script;
 
-        for (int s = 0; s < 150; s++) { f.coupler.ApplyStep(); f.wristCoupler.ApplyStep(); Physics.Simulate(0.01f); }
+        for (int s = 0; s < 150; s++) { f.coupler.ApplyStep(); f.wristCoupler.ApplyStep(); Physics.Simulate(ValidationUtil.StepSeconds); }
         Quaternion clawAtRest = f.flip.transform.rotation;
         Vector3 upAtRest = f.flip.transform.up;
 
@@ -805,7 +752,7 @@ public static class ClawBuilderValidation
         // Mutation: the SAME flip with NO wrist is a pitch on the mount, which FLIPS the up (not a yaw) —
         // so the up-preserved check above genuinely distinguishes a yaw from a tip-over.
         ArmFixture pf = MakeSwingArmClaw("PitchBot", flipPastMidpoint: true, withWrist: false);
-        for (int s = 0; s < 150; s++) { pf.coupler.ApplyStep(); Physics.Simulate(0.01f); }
+        for (int s = 0; s < 150; s++) { pf.coupler.ApplyStep(); Physics.Simulate(ValidationUtil.StepSeconds); }
         Vector3 pfUpRest = pf.flip.transform.up;
         RampArm(pf.armBody, pf.coupler, 0f, 150f); SettleArm(pf.armBody, pf.coupler, 150f, 400);
         float pitchUpTilt = Vector3.Angle(pf.flip.transform.up, pfUpRest);
@@ -1089,14 +1036,14 @@ public static class ClawBuilderValidation
         for (float a = fromDeg; step > 0 ? a < toDeg : a > toDeg; a += step)
         {
             DriveArmTo(f.armBody, a);
-            for (int s = 0; s < 4; s++) { f.coupler.ApplyStep(); f.wristCoupler.ApplyStep(); Physics.Simulate(0.01f); }
+            for (int s = 0; s < 4; s++) { f.coupler.ApplyStep(); f.wristCoupler.ApplyStep(); Physics.Simulate(ValidationUtil.StepSeconds); }
         }
     }
 
     private static void SettleBoth(ArmFixture f, float targetDeg, int steps)
     {
         DriveArmTo(f.armBody, targetDeg);
-        for (int s = 0; s < steps; s++) { f.coupler.ApplyStep(); f.wristCoupler.ApplyStep(); Physics.Simulate(0.01f); }
+        for (int s = 0; s < steps; s++) { f.coupler.ApplyStep(); f.wristCoupler.ApplyStep(); Physics.Simulate(ValidationUtil.StepSeconds); }
     }
 
     private class ArmFixture
@@ -1244,7 +1191,7 @@ public static class ClawBuilderValidation
         for (float a = fromDeg; step > 0 ? a < toDeg : a > toDeg; a += step)
         {
             DriveArmTo(arm, a);
-            for (int s = 0; s < 4; s++) { coupler.ApplyStep(); Physics.Simulate(0.01f); }
+            for (int s = 0; s < 4; s++) { coupler.ApplyStep(); Physics.Simulate(ValidationUtil.StepSeconds); }
         }
     }
 
@@ -1253,7 +1200,7 @@ public static class ClawBuilderValidation
     private static void SettleArm(ArticulationBody arm, JointCoupler coupler, float targetDeg, int steps)
     {
         DriveArmTo(arm, targetDeg);
-        for (int s = 0; s < steps; s++) { coupler.ApplyStep(); Physics.Simulate(0.01f); }
+        for (int s = 0; s < steps; s++) { coupler.ApplyStep(); Physics.Simulate(ValidationUtil.StepSeconds); }
     }
 
     // Drive the arm joint to a fixed angle with a position target, overriding its velocity motor for a

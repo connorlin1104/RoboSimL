@@ -33,30 +33,9 @@ public static class ChainBuilderValidation
 
     private static string Run()
     {
-        bool hadEntry = RoboSimPaths.HasCatalogEntry(TestRobotId);
-        SimulationMode previousSimulation = Physics.simulationMode;
-        Vector3 previousGravity = Physics.gravity;
-        try
-        {
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string structure = BuildAndAssert();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string motion = SpinDirectionUnderPhysics();
-
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            string mirrored = MirroredChainsAgree();
-            return structure + "\n\n" + motion + "\n\n" + mirrored;
-        }
-        finally
-        {
-            Physics.simulationMode = previousSimulation;
-            Physics.gravity = previousGravity;
-            PlayerPrefs.DeleteKey(ControllerMapSettings.PrefKey(TestRobotId));
-            PlayerPrefs.Save();
-            if (!hadEntry) RoboSimPaths.RemoveCatalogEntry(TestRobotId);
-            // The scratch scenes are never saved, so the synthetic robots die with them.
-        }
+        using (new ValidationUtil.SyntheticRobotScope(TestRobotId))
+            return ValidationUtil.EachInFreshScene("\n\n",
+                BuildAndAssert, SpinDirectionUnderPhysics, MirroredChainsAgree);
     }
 
     // Actually turns the chain under physics and checks which way each part goes.
