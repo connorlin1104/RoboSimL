@@ -275,6 +275,25 @@ internal static class MechanismBuildUtil
             : null;
     }
 
+    // A mechanism's button bindings, so a rebuild with auto-assign OFF can carry them across the
+    // builder's internal clean (which releases them). PlayerPrefs-backed, so ordering against the
+    // scene edits does not matter.
+    public static System.Collections.Generic.List<ButtonAssignment> SnapshotBindings(string robotId, string mechanismId)
+    {
+        ButtonMap map = ControllerMapSettings.Load(robotId);
+        return map.assignments.FindAll(a => a != null && a.mechanismId == mechanismId);
+    }
+
+    public static void RestoreBindings(string robotId, System.Collections.Generic.List<ButtonAssignment> kept)
+    {
+        if (kept == null || kept.Count == 0) return;
+        ButtonMap map = ControllerMapSettings.Load(robotId);
+        foreach (ButtonAssignment a in kept)
+            if (System.Enum.TryParse(a.button, out ControllerButton button))
+                ControllerMapSettings.AddAssignment(map, button, a.mechanismId, a.mode);
+        ControllerMapSettings.Save(robotId, map);
+    }
+
     // First descendant of root (inclusive) with this exact name — how the builders find the helper
     // empties (pivots, hold points, carriages) they created on a previous run.
     public static Transform FindChild(Transform root, string name)

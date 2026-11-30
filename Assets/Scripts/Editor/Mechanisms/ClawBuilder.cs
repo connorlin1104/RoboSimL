@@ -166,7 +166,7 @@ public class ClawBuilderWindow : EditorWindow
         // --- Flip -------------------------------------------------------------------------------
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Flip (optional)", EditorStyles.boldLabel);
-        DrawGoList("1. Flipping parts",
+        MechanismBuildUtil.DrawGoList("1. Flipping parts",
             "What the claw hangs off — its mount plate, or the group the whole claw sits in. Anything " +
             "inside comes along for free, so do NOT also list the jaws here: they go in the clamp " +
             "halves below and get reparented under this link. Leave empty for a claw that only clamps.",
@@ -631,20 +631,6 @@ public class ClawBuilderWindow : EditorWindow
 
     // --- Sub-editors -----------------------------------------------------------------------------
 
-    private void DrawGoList(string label, string tip, List<GameObject> list)
-    {
-        EditorGUILayout.LabelField(new GUIContent(label, tip), EditorStyles.miniBoldLabel);
-        for (int i = 0; i < list.Count; i++)
-        {
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                list[i] = (GameObject)EditorGUILayout.ObjectField(list[i], typeof(GameObject), true);
-                if (GUILayout.Button("X", GUILayout.Width(24))) { list.RemoveAt(i); i--; }
-            }
-        }
-        if (GUILayout.Button("Add", GUILayout.Width(70))) list.Add(null);
-    }
-
     // The axis picker never names the PART's own X/Y/Z, because a joint axis lives in the link's local
     // frame and imported CAD frames are arbitrary — "Y" is only "up" by luck. It offers two frames you
     // can actually reason about: the robot's own directions, and the scene's coloured gizmo arrows.
@@ -707,7 +693,7 @@ public class ClawBuilderWindow : EditorWindow
                         "bounded revolute arm keeps it level everywhere.", MessageType.None);
             }
 
-            DrawGoList("Mount (stays level)",
+            MechanismBuildUtil.DrawGoList("Mount (stays level)",
                 "The bracket the claw bolts to at the end of the arm. It travels with the arm but " +
                 "counter-rotates so the claw doesn't turn. Don't list the flip/jaws — they get " +
                 "reparented under this for you.", levelParts);
@@ -754,7 +740,7 @@ public class ClawBuilderWindow : EditorWindow
                             levelFlipSeconds));
 
                         EditorGUILayout.Space(2);
-                        DrawGoList("Turn on a separate link (optional)",
+                        MechanismBuildUtil.DrawGoList("Turn on a separate link (optional)",
                             "OPTIONAL. By default the 180 rolls the whole claw about the axle. Drop a part " +
                             "here to carry that turn on its OWN link instead (a wrist/bracket between the " +
                             "mount and the claw) — same roll about the axle, just on a distinct body. Leave " +
@@ -844,7 +830,7 @@ public class ClawBuilderWindow : EditorWindow
                     if (GUILayout.Button("X", GUILayout.Width(24))) removeAt = i;
                 }
 
-                DrawGoList("Clamping parts",
+                MechanismBuildUtil.DrawGoList("Clamping parts",
                     "The parts of this jaw half. The first is the driven link; the rest are welded into it.",
                     section.parts);
                 bool fromShut = clampModelled == ClawRig.JawRest.ModelledClosed;
@@ -1105,36 +1091,12 @@ public class ClawBuilderWindow : EditorWindow
 
     private RobotMechanisms ResolveRegistry()
     {
-        foreach (GameObject go in flippingParts)
-            if (go != null)
-            {
-                RobotMechanisms r = go.GetComponentInParent<RobotMechanisms>();
-                if (r != null) return r;
-            }
+        var candidates = new List<GameObject>(flippingParts);
         foreach (ClawRig.ClampSection s in clampSections)
-        {
-            if (s?.parts == null) continue;
-            foreach (GameObject go in s.parts)
-                if (go != null)
-                {
-                    RobotMechanisms r = go.GetComponentInParent<RobotMechanisms>();
-                    if (r != null) return r;
-                }
-        }
-        foreach (GameObject go in levelParts)
-            if (go != null)
-            {
-                RobotMechanisms r = go.GetComponentInParent<RobotMechanisms>();
-                if (r != null) return r;
-            }
-        if (armDriver != null)
-        {
-            RobotMechanisms r = armDriver.GetComponentInParent<RobotMechanisms>();
-            if (r != null) return r;
-        }
-        if (Selection.activeGameObject != null)
-            return Selection.activeGameObject.GetComponentInParent<RobotMechanisms>();
-        return null;
+            if (s?.parts != null) candidates.AddRange(s.parts);
+        candidates.AddRange(levelParts);
+        candidates.Add(armDriver);
+        return MechanismBuildUtil.RegistryFromAny(candidates);
     }
 
     private static int CountNonNull(List<GameObject> list)

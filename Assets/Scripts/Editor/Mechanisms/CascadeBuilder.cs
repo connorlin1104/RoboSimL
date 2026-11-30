@@ -443,10 +443,10 @@ public static class CascadeSetup
         // ("kept" behaviour) and put them back.
         string driverId = UrdfPostProcessor.Slugify(DriverName);
         List<ButtonAssignment> keptBindings = o.autoAssignButtons
-            ? null : SnapshotBindings(registry.robotId, driverId);
+            ? null : MechanismBuildUtil.SnapshotBindings(registry.robotId, driverId);
         CascadeRig previous = registry.GetComponentInChildren<CascadeRig>(true);
         if (previous != null) Strip(registry, previous, useUndo, refreshCatalog: false);
-        if (keptBindings != null) RestoreBindings(registry.robotId, keptBindings);
+        if (keptBindings != null) MechanismBuildUtil.RestoreBindings(registry.robotId, keptBindings);
 
         CascadeRig rig = MechanismBuildUtil.AddOrGet<CascadeRig>(registry.gameObject, useUndo);
         if (useUndo) Undo.RecordObject(rig, UndoName);
@@ -966,23 +966,5 @@ public static class CascadeSetup
                 if (r != null) return r;
             }
         return null;
-    }
-
-    // The lift's button bindings, so a Build with auto-assign OFF carries them across the internal
-    // Strip (which releases them). PlayerPrefs-backed, so ordering against the scene edits is moot.
-    private static List<ButtonAssignment> SnapshotBindings(string robotId, string mechanismId)
-    {
-        ButtonMap map = ControllerMapSettings.Load(robotId);
-        return map.assignments.FindAll(a => a != null && a.mechanismId == mechanismId);
-    }
-
-    private static void RestoreBindings(string robotId, List<ButtonAssignment> kept)
-    {
-        if (kept == null || kept.Count == 0) return;
-        ButtonMap map = ControllerMapSettings.Load(robotId);
-        foreach (ButtonAssignment a in kept)
-            if (Enum.TryParse(a.button, out ControllerButton button))
-                ControllerMapSettings.AddAssignment(map, button, a.mechanismId, a.mode);
-        ControllerMapSettings.Save(robotId, map);
     }
 }

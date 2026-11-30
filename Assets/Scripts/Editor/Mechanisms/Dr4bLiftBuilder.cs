@@ -361,9 +361,9 @@ public static class Dr4bLiftSetup
         // Clean also wipes the lift's button bindings — when auto-assign is OFF ("kept" behavior),
         // snapshot them and put them back.
         List<ButtonAssignment> keptBindings = o.autoAssignButtons
-            ? null : SnapshotBindings(registry.robotId, UrdfPostProcessor.Slugify(HubName));
+            ? null : MechanismBuildUtil.SnapshotBindings(registry.robotId, UrdfPostProcessor.Slugify(HubName));
         Clean(registry, useUndo, refreshCatalog: false);
-        if (keptBindings != null) RestoreBindings(registry.robotId, keptBindings);
+        if (keptBindings != null) MechanismBuildUtil.RestoreBindings(registry.robotId, keptBindings);
 
         // 1) Hidden drive hub = the ONE real revolute motor. Hold-to-run to the joint limit (= full lift),
         //    at a speed set by the raise time (sweep degrees / (6 * seconds) = RPM).
@@ -866,25 +866,6 @@ public static class Dr4bLiftSetup
             foreach (Transform a in pull.slotAnchors)
                 if (a != null && a != pull.holdPoint) MechanismBuildUtil.EnsureChildOf(a, carriage.transform, useUndo);
         return "hold point + slots ride the Dr4bCarriage";
-    }
-
-    // The hub's button bindings, so a Build with auto-assign OFF can carry them across the
-    // internal Clean (which wipes every lift binding). PlayerPrefs-backed, so order vs. the
-    // scene edits doesn't matter.
-    private static List<ButtonAssignment> SnapshotBindings(string robotId, string mechanismId)
-    {
-        ButtonMap map = ControllerMapSettings.Load(robotId);
-        return map.assignments.FindAll(a => a != null && a.mechanismId == mechanismId);
-    }
-
-    private static void RestoreBindings(string robotId, List<ButtonAssignment> kept)
-    {
-        if (kept == null || kept.Count == 0) return;
-        ButtonMap map = ControllerMapSettings.Load(robotId);
-        foreach (ButtonAssignment a in kept)
-            if (Enum.TryParse(a.button, out ControllerButton button))
-                ControllerMapSettings.AddAssignment(map, button, a.mechanismId, a.mode);
-        ControllerMapSettings.Save(robotId, map);
     }
 
     private static RobotMechanisms ResolveRegistry(Options o)

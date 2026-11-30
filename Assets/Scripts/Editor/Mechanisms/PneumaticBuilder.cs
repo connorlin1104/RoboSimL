@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using static MechanismBuildUtil;
 
 // Role-based pneumatics builder (the DR4B builder's sibling). Two modes:
 //   • Linear — a cylinder: the ROD (+ anything welded to it) slides out of a stationary BARREL.
@@ -624,10 +625,6 @@ public static class PneumaticSetup
                "again. Remember to apply the change to the PREFAB.";
     }
 
-    // Never strip the drivetrain or another mechanism's body out from under it.
-    private static bool IsProtected(ArticulationBody body, RobotMechanisms registry)
-        => MechanismBuildUtil.IsProtected(body, registry);
-
     private static void ResolveAxisAnchor(Options o, bool linear, out Vector3 axis, out Vector3 anchor)
     {
         axis = Vector3.right;
@@ -672,19 +669,6 @@ public static class PneumaticSetup
         if (!linear && o.pivotMarker != null)
             anchor = o.link.transform.InverseTransformPoint(o.pivotMarker.position);
     }
-
-    // The robot's lateral (left↔right) axis in the LINK's local frame — the doinker/DR4B hinge axis,
-    // read from the drivetrain wheels so it's correct whatever the CAD orientation. False if no drivetrain.
-    private static bool TryDrivetrainLateralLocal(GameObject link, out Vector3 axisLocal)
-        => MechanismBuildUtil.TryDrivetrainLateralLocal(link, out axisLocal);
-
-    private static bool TryBoundsCenter(GameObject go, out Vector3 center)
-        => MechanismBuildUtil.TryBoundsCenter(go, out center);
-
-    // The point on go's mesh bounds nearest `point` (falls back to its transform origin). Used to place
-    // the cosmetic cylinder's mount + arm-connection helper empties on the actual geometry.
-    private static Vector3 ClosestOnBounds(GameObject go, Vector3 point)
-        => MechanismBuildUtil.ClosestOnBounds(go, point);
 
     // A cosmetic cylinder part must be a separate chassis mesh, never the moving metal (or its child).
     private static void ValidateCosmetic(GameObject part, GameObject metal, string role)
@@ -798,14 +782,4 @@ public static class PneumaticSetup
 
         MechanismBuildUtil.EnableColliders(part, useUndo);
     }
-
-    private static void DestroyGo(Transform t, bool useUndo) => MechanismBuildUtil.DestroyGo(t, useUndo);
-
-    private static Vector3 BoundsCenterOrOrigin(GameObject go) => MechanismBuildUtil.BoundsCenterOrOrigin(go);
-
-    // The far end of `go` ALONG THE CYLINDER AXIS (the ray from `from` through the mesh's visual center),
-    // i.e. a point on the rod's centerline, not an axis-aligned bounding-box corner. Keeping the connection
-    // on the centerline makes the rod slide straight out of the body instead of skewing toward a corner.
-    private static Vector3 AxisFarPoint(GameObject go, Vector3 from)
-        => MechanismBuildUtil.AxisFarPoint(go, from);
 }
