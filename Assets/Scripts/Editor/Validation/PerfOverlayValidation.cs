@@ -62,10 +62,7 @@ public static class PerfOverlayValidation
         // Last: it opens the field scenes, and the HomeScene objects above go with the scene they came from.
         FieldClearance(checks);
 
-        if (checks.Failures.Count == 0) return $"{Title}: PASSED ({checks.Count} checks).";
-        var report = new StringBuilder($"{checks.Failures.Count} of {checks.Count} checks failed:");
-        foreach (string failure in checks.Failures) report.Append("\n  - ").Append(failure);
-        throw new InvalidOperationException(report.ToString());
+        return checks.Report(Title);
     }
 
     // --- Frame Timing Stats ---

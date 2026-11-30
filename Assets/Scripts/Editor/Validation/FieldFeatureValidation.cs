@@ -48,24 +48,12 @@ public static class FieldFeatureValidation
     private static void ValidateMenu()
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-        try
-        {
-            Run();
-            EditorUtility.DisplayDialog("Validate Field Features",
-                "All field-feature smoke tests PASSED (magnet hit, hold, miss; roller latch: holds a face, catches a\n" +
-                "spin, one hit is one face at any speed, two hits two faces; cup magnet; seated pieces sit still; scene\n" +
-                "rollers match the code).\n" +
-                "See the Console for details.", "OK");
-        }
-        catch (System.Exception e)
-        {
-            EditorUtility.DisplayDialog("Validate Field Features", "Validation failed:\n\n" + e.Message, "OK");
-        }
+        ValidationUtil.RunInteractive("Validate Field Features", Run);
     }
 
-    public static void RunBatch() => Run();
+    public static void RunBatch() => ValidationUtil.RunBatch("Validate Field Features", Run);
 
-    private static void Run()
+    private static string Run()
     {
         EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
 
@@ -118,9 +106,9 @@ public static class FieldFeatureValidation
         if (failures.Count > 0)
             throw new System.InvalidOperationException(
                 "Field-feature smoke tests FAILED:\n  - " + string.Join("\n  - ", failures));
-        Debug.Log("FieldFeatureValidation: PASSED (magnet hit, hold, miss; roller latch: holds a face, catches a "
-                  + "spin, one hit is one face at any speed, two hits two faces; cup magnet; seated pieces sit still; "
-                  + "scene rollers match the code).");
+        return "FieldFeatureValidation: PASSED (magnet hit, hold, miss; roller latch: holds a face, catches a "
+               + "spin, one hit is one face at any speed, two hits two faces; cup magnet; seated pieces sit still; "
+               + "scene rollers match the code).";
     }
 
     // One combined physics step: manual component ticks (edit-mode sim runs no MonoBehaviours),

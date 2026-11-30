@@ -117,6 +117,58 @@ internal static class ValidationUtil
             catch (Exception) { return; }
             Failures.Add($"{what} was accepted, but it must be refused");
         }
+
+        // "<title>: PASSED (N checks)<detail>" when every check held; otherwise throws with the
+        // failures listed (the first 60 of them).
+        public string Report(string title, string detail = "")
+        {
+            if (Failures.Count == 0) return $"{title}: PASSED ({Count} checks){detail}";
+            string listed = string.Join("\n  - ", Failures.GetRange(0, Math.Min(Failures.Count, 60)));
+            string more = Failures.Count > 60 ? $"\n  ... and {Failures.Count - 60} more" : "";
+            throw new InvalidOperationException($"{title}: {Failures.Count} of {Count} checks failed:\n  - {listed}{more}");
+        }
+    }
+
+    // Runs each case in a new empty scene and joins what they report. A fresh scene per case,
+    // because Physics.Simulate moves real transforms and a simulated fixture is no longer the
+    // authored one. The scratch scenes are never saved, so whatever a case builds dies with them.
+    public static string EachInFreshScene(string separator, params Func<string>[] cases)
+    {
+        var reports = new System.Collections.Generic.List<string>();
+        foreach (Func<string> run in cases)
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(
+                UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            reports.Add(run());
+        }
+        return string.Join(separator, reports);
+    }
+
+    // What a validator that builds a synthetic robot owes the project afterwards. The builders
+    // register the robot in the CATALOG (a real project asset) and give it a saved button map, and
+    // the cases change gravity and the physics mode: all of it goes back as it was, pass or fail.
+    public sealed class SyntheticRobotScope : IDisposable
+    {
+        private readonly string robotId;
+        private readonly bool hadEntry;
+        private readonly SimulationMode simulation = Physics.simulationMode;
+        private readonly Vector3 gravity = Physics.gravity;
+
+        public SyntheticRobotScope(string robotId)
+        {
+            this.robotId = robotId;
+            hadEntry = RoboSimPaths.HasCatalogEntry(robotId);
+        }
+
+        public void Dispose()
+        {
+            Physics.simulationMode = simulation;
+            Physics.gravity = gravity;
+            PlayerPrefs.DeleteKey(ControllerMapSettings.PrefKey(robotId));
+            PlayerPrefs.Save();
+            if (!hadEntry) RoboSimPaths.RemoveCatalogEntry(robotId);
+        }
     }
 
     // Approximate equality with the actual/expected baked into the message. The NaN test is not

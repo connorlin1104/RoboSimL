@@ -74,11 +74,7 @@ public static class TileSeamValidation
                 EditorSceneManager.OpenScene(previousScenePath, OpenSceneMode.Single);
         }
 
-        if (checks.Failures.Count > 0)
-            throw new System.InvalidOperationException(
-                $"Validate Tile Seams: {checks.Failures.Count} of {checks.Count} check(s) failed:\n  " +
-                string.Join("\n  ", checks.Failures));
-        return $"Validate Tile Seams: PASSED ({checks.Count} checks).\n" + string.Join("\n", report);
+        return checks.Report("Validate Tile Seams", ".\n" + string.Join("\n", report));
     }
 
     private static void CheckScene(string tag, ValidationUtil.Checks checks, List<TileSeamSettings> texturesProven,

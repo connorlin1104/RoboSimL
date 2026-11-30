@@ -44,17 +44,10 @@ public static class RobotBundleValidation
         // thrown away without a word. Everything else here is pure logic and needed no prompt.
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
 
-        string result = Validate();
-        EditorUtility.DisplayDialog("Validate Robot Bundles", result, "OK");
-        Debug.Log(result);
+        ValidationUtil.RunInteractive("Validate Robot Bundles", Validate);
     }
 
-    public static void RunBatchValidate()
-    {
-        string result = Validate();
-        Debug.Log(result);
-        if (result.StartsWith("FAILED")) throw new System.InvalidOperationException(result);
-    }
+    public static void RunBatchValidate() => ValidationUtil.RunBatch("Validate Robot Bundles", Validate);
 
     private static string Validate()
     {
@@ -69,13 +62,7 @@ public static class RobotBundleValidation
         CheckSceneWiring(checks);
         CheckScriptLayout(checks);
 
-        if (checks.Failures.Count == 0)
-            return $"PASSED: robot bundle validation ({checks.Count} checks).";
-
-        var report = new StringBuilder();
-        report.AppendLine($"FAILED: robot bundle validation ({checks.Failures.Count} of {checks.Count} checks).");
-        foreach (string failure in checks.Failures) report.AppendLine("  - " + failure);
-        return report.ToString();
+        return checks.Report("Validate Robot Bundles");
     }
 
     // ---------------------------------------------------------------------------------------------
