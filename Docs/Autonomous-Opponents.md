@@ -9,8 +9,11 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - AI robots are 654V_v3 only for now (the one meta robot).
 - The autonomous period is deferred — handled later as its own scripted routine.
 
-## Where we are (2026-11-27)
+## Where we are (2026-11-30)
 - Branch `ai-slice1`. Nothing of the AI is merged to main.
+- **Refactor done on branch `refactor`** (from `ai-slice1`, 11-29 to 11-30): same behaviour, robot fields frozen.
+  - Scripts 79,887 -> 77,051 lines; the biggest files split (BuildHomeScene, ClawBuilder, RobotMotorController).
+  - Shared helpers: `Checks.Report`, `TestRobot`, `EditorUtil`, `MechanismRegistry`, `RobotSelfCollision`, `RobotRoot`.
 - **Slice 1 — one AI v3 scores on its own: 1a to 1e are built and checked. 1f is left.**
   - 1e (the stuck watchdog) was finished 11-27: all seven AI checks green on the final code, and its 16 mutants all killed.
   - 1f is a measurement on the iPhone 13, so it is Connor's to run. Steps are under Performance.
@@ -381,7 +384,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - 🔨 **Autonomous period** (deferred).
 
 ## What already exists (use it, don't rebuild it)
-- Drive: `RobotMotorController.SetManualInput(throttle, turn)` (`Assets/Scripts/Drivetrain/RobotMotorController.cs:1639` as of 11-23).
+- Drive: `RobotMotorController.SetManualInput(throttle, turn)` (`Assets/Scripts/Drivetrain/RobotMotorController.cs:1441` as of 11-30).
   - Skips deadzone/expo/sensitivity AND Reverse Drive, but keeps the slew + brake. Centred = brake.
 - Forward direction: `RobotMotorController.DriveForwardWorld` (:266). Root +Z is NOT forward on v3.
 - Mechanisms: `RobotMechanisms.Find(id)`.
