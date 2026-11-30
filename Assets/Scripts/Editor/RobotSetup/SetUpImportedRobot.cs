@@ -326,9 +326,9 @@ public class SetUpImportedRobot : EditorWindow
                 // Register it as a first-class set-up robot: a mechanisms registry + button router
                 // (so Add/Fix Mechanism Joint can split arms/pistons off afterward) and a home-screen
                 // catalog entry. It starts with no button mechanisms — the drivetrain is on the sticks.
-                RobotMechanisms registry = UrdfPostProcessor.EnsureRegistry(root, useUndo: true);
-                UrdfPostProcessor.EnsureButtonRouter(root, registry, useUndo: true);
-                UrdfPostProcessor.RefreshCatalogMechanisms(registry.robotId, root.name, registry);
+                RobotMechanisms registry = MechanismRegistry.EnsureRegistry(root, useUndo: true);
+                MechanismRegistry.EnsureButtonRouter(root, registry, useUndo: true);
+                MechanismRegistry.RefreshCatalogMechanisms(registry.robotId, root.name, registry);
 
                 MarkDirty(root);
                 return $"'{root.name}' (mesh) is set up:\n" +

@@ -206,7 +206,7 @@ public static class MechanismAutoDetect
                 string line = $"  • {c.node.name} → {c.type}";
                 if (assignButtons)
                 {
-                    string id = UrdfPostProcessor.Slugify(c.node.name);
+                    string id = MechanismRegistry.Slugify(c.node.name);
                     line += "  [" + AssignButtons(registry.robotId, id, c.type) + "]";
                 }
                 if (c.instances > 1) line += $"  (×{c.instances} found — wired 1; group the rest manually if they move together)";

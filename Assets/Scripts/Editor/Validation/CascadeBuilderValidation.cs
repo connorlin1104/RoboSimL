@@ -90,7 +90,7 @@ public static class CascadeBuilderValidation
             ValidationUtil.Assert(link.GetComponent<MotorActuator>() == null &&
                    link.GetComponent<PneumaticActuator>() == null,
                 $"bar {i + 1} is driven by CascadeLift, so it must not also carry an actuator");
-            ValidationUtil.Assert(f.registry.Find(UrdfPostProcessor.Slugify(link.name)) == null,
+            ValidationUtil.Assert(f.registry.Find(MechanismRegistry.Slugify(link.name)) == null,
                 $"bar {i + 1} must not be registered — ButtonRouter would fight CascadeLift for its drive");
 
             ValidationUtil.Assert(f.channels[i].transform.IsChildOf(link.transform) &&
@@ -100,7 +100,7 @@ public static class CascadeBuilderValidation
         }
 
         // --- The one thing on the buttons ----------------------------------------------------------
-        string driverId = UrdfPostProcessor.Slugify(CascadeSetup.DriverName);
+        string driverId = MechanismRegistry.Slugify(CascadeSetup.DriverName);
         RobotMechanisms.Mechanism mech = f.registry.Find(driverId);
         ValidationUtil.Assert(mech != null, "the hidden driver should be the lift's registered mechanism");
         ValidationUtil.Assert(mech.type == RobotMechanisms.TypeMotor,
@@ -112,7 +112,7 @@ public static class CascadeBuilderValidation
         ButtonMap map = ControllerMapSettings.Load(TestRobotId);
         ValidationUtil.Assert(FindAssignment(map, driverId) != null, "the lift should have been given a button");
         foreach (CascadeRig.Bar bar in rig.bars)
-            ValidationUtil.Assert(FindAssignment(map, UrdfPostProcessor.Slugify(bar.builtLink.name)) == null,
+            ValidationUtil.Assert(FindAssignment(map, MechanismRegistry.Slugify(bar.builtLink.name)) == null,
                 "a bar must never get a button of its own");
 
         // --- The carried arm ------------------------------------------------------------------------
@@ -121,7 +121,7 @@ public static class CascadeBuilderValidation
             "the carried arm should hang off the TOP bar, or it wouldn't ride the lift");
         ValidationUtil.Assert(f.arm.GetComponent<ArticulationBody>() != null,
             "the carried arm keeps its own joint — the lift moves it, it isn't absorbed");
-        ValidationUtil.Assert(f.registry.Find(UrdfPostProcessor.Slugify(f.arm.name)) != null,
+        ValidationUtil.Assert(f.registry.Find(MechanismRegistry.Slugify(f.arm.name)) != null,
             "the carried arm's own mechanism must survive being picked up by the lift");
 
         CascadeLift lift = f.registry.GetComponent<CascadeLift>();
@@ -323,13 +323,13 @@ public static class CascadeBuilderValidation
         ValidationUtil.Assert(f.arm.transform.parent == armHome,
             "Delete must put the carried arm back on the chassis");
         ValidationUtil.Assert(f.arm.GetComponent<ArticulationBody>() != null &&
-               f.registry.Find(UrdfPostProcessor.Slugify(f.arm.name)) != null,
+               f.registry.Find(MechanismRegistry.Slugify(f.arm.name)) != null,
             "Delete must leave the carried arm's own joint and mechanism alone — the lift borrowed it, " +
             "it didn't own it");
         ValidationUtil.Assert(f.registry.GetComponent<CascadeLift>() == null &&
                f.registry.GetComponent<CascadeRig>() == null,
             "Delete must remove the controller and its record");
-        ValidationUtil.Assert(f.registry.Find(UrdfPostProcessor.Slugify(CascadeSetup.DriverName)) == null,
+        ValidationUtil.Assert(f.registry.Find(MechanismRegistry.Slugify(CascadeSetup.DriverName)) == null,
             "Delete must remove the lift's mechanism");
         foreach (Transform t in f.registry.GetComponentsInChildren<Transform>(true))
         {
@@ -338,7 +338,7 @@ public static class CascadeBuilderValidation
             ValidationUtil.Assert(t.name != CascadeSetup.DriverName, "Delete left the hidden driver behind");
         }
         ButtonMap map = ControllerMapSettings.Load(TestRobotId);
-        ValidationUtil.Assert(FindAssignment(map, UrdfPostProcessor.Slugify(CascadeSetup.DriverName)) == null,
+        ValidationUtil.Assert(FindAssignment(map, MechanismRegistry.Slugify(CascadeSetup.DriverName)) == null,
             "Delete must release the button the lift held");
 
         // And the arm, back on the chassis, still doesn't snap when physics runs.

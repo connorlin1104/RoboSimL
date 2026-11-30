@@ -56,7 +56,7 @@ public class SaveRobotPrefabWindow : EditorWindow
         }
 
         EditorGUILayout.LabelField("Prefab path", SaveRobotPrefab.PrefabPathFor(robotRoot.name));
-        EditorGUILayout.LabelField("Catalog id", UrdfPostProcessor.Slugify(robotRoot.name));
+        EditorGUILayout.LabelField("Catalog id", MechanismRegistry.Slugify(robotRoot.name));
         removeInlineCopy = EditorGUILayout.Toggle(new GUIContent("Remove Inline Copy",
             "Delete this scene instance after saving. Recommended: SampleScene spawns the selected " +
             "robot at Play via RobotSpawner, so an inline copy gives you two robots. Nothing is lost " +
@@ -149,7 +149,7 @@ public static class SaveRobotPrefab
                 $"'{root.name}' is not a set-up robot (no RobotMotorController). Run Set Up Imported Robot first.");
 
         string robotName = root.name;
-        string id = UrdfPostProcessor.Slugify(robotName);
+        string id = MechanismRegistry.Slugify(robotName);
         string path = PrefabPathFor(robotName);
         EditorUtil.EnsureFolder(RoboSimPaths.RobotsFolder);
 
@@ -256,7 +256,7 @@ public static class SaveRobotPrefab
         bool hadPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath) != null;
         try
         {
-            GameObject robot = UrdfPostProcessor.ImportUrdfIntoScratchScene(urdfAssetPath);
+            GameObject robot = UrdfValidation.ImportUrdfIntoScratchScene(urdfAssetPath);
             UrdfPostProcessor.PostProcess(robot, 10f, true, "wheel");
 
             string summary = Run(robot, removeInlineCopy: true);

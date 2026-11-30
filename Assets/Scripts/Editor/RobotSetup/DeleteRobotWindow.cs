@@ -86,7 +86,7 @@ public class DeleteRobotWindow : EditorWindow
         foreach (string path in RoboSimPaths.RobotPrefabPaths())
         {
             if (claimed.Contains(path.Replace('\\', '/'))) continue;
-            string id = UrdfPostProcessor.Slugify(Path.GetFileNameWithoutExtension(path));
+            string id = MechanismRegistry.Slugify(Path.GetFileNameWithoutExtension(path));
             if (!string.IsNullOrEmpty(id) && !ids.Contains(id)) ids.Add(id);
         }
         return ids;
@@ -120,7 +120,7 @@ public class DeleteRobotWindow : EditorWindow
         // A dangling catalog reference resolves to null, so fall back to finding the prefab by name.
         if (string.IsNullOrEmpty(plan.prefabPath))
             foreach (string path in RoboSimPaths.RobotPrefabPaths())
-                if (UrdfPostProcessor.Slugify(Path.GetFileNameWithoutExtension(path)) == id)
+                if (MechanismRegistry.Slugify(Path.GetFileNameWithoutExtension(path)) == id)
                 {
                     plan.prefabPath = path;
                     break;

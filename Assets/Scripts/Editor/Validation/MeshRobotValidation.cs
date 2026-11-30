@@ -34,7 +34,7 @@ public static class MeshRobotValidation
     public static void RunBatchValidateMeshRobot()
     {
         const string robotName = "MeshBot";
-        string catalogEntryId = UrdfPostProcessor.Slugify(robotName);
+        string catalogEntryId = MechanismRegistry.Slugify(robotName);
         bool hadCatalogEntry = RoboSimPaths.HasCatalogEntry(catalogEntryId);
         SimulationMode previousSimulationMode = Physics.simulationMode;
 

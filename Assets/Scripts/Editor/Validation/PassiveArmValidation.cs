@@ -108,11 +108,11 @@ public static class PassiveArmValidation
             new Vector3(2f, 0f, 0f), new Vector3(2f, 0.4f, 0.4f));
         AddMechanismJoint.Apply(roller, AddMechanismJoint.JointType.Continuous, Vector3.forward,
             Vector3.zero, 0f, 0f, useUndo: false);
-        string rollerId = UrdfPostProcessor.Slugify(roller.name);
+        string rollerId = MechanismRegistry.Slugify(roller.name);
 
         GameObject flap = MakeLink(root.transform, "Flap", new Vector3(0f, 2f, 0f), SkewedMeshOffset, ArmMeshSize);
         AddMechanismJoint.Apply(flap, AddMechanismJoint.JointType.Revolute, ArmAxis, Vector3.zero, 0f, 90f, useUndo: false);
-        string id = UrdfPostProcessor.Slugify(flap.name);
+        string id = MechanismRegistry.Slugify(flap.name);
         MechanismAutoDetect.AssignButtons(TestRobotId, id, AddMechanismJoint.JointType.Revolute);
         ButtonMap map = ControllerMapSettings.Load(TestRobotId);
         ControllerMapSettings.SetStyle(map, id, RobotMechanisms.TypeMotor, ControllerMapSettings.StyleOneButton);
@@ -451,7 +451,7 @@ public static class PassiveArmValidation
         GameObject root = MakeChassis(out RobotMechanisms registry);
         GameObject flap = MakeLink(root.transform, "Flap", new Vector3(0f, 2f, 0f), ArmMeshOffset, ArmMeshSize);
         BuildArm(flap, 0f, 90f, returnToRest: true, strength: 3f);
-        string id = UrdfPostProcessor.Slugify(flap.name);
+        string id = MechanismRegistry.Slugify(flap.name);
 
         ValidationUtil.Assert(AddMechanismJointWindow.KindOf(flap) == AddMechanismJointWindow.MechanismKind.PassiveArm,
             $"the window must read the built link back as a passive arm (it read {AddMechanismJointWindow.KindOf(flap)}) " +

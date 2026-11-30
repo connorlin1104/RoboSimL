@@ -52,9 +52,9 @@ public static class ClawBuilderValidation
         Fixture f = MakeFixture("StructureBot");
         ClawSetup.Build(f.Options(), useUndo: false);
 
-        string flipId = UrdfPostProcessor.Slugify(f.flip.name);
-        string clampId = UrdfPostProcessor.Slugify(f.jawA.name);
-        string followerId = UrdfPostProcessor.Slugify(f.jawB.name);
+        string flipId = MechanismRegistry.Slugify(f.flip.name);
+        string clampId = MechanismRegistry.Slugify(f.jawA.name);
+        string followerId = MechanismRegistry.Slugify(f.jawB.name);
 
         // --- The two button mechanisms ------------------------------------------------------------
         foreach ((string id, string what) in new[] { (flipId, "flip"), (clampId, "clamp") })
@@ -575,7 +575,7 @@ public static class ClawBuilderValidation
             "the JAWS must end up under the mount too, or they stay rigid to the arm (the reported bug)");
         ValidationUtil.Assert(mount.GetComponent<PneumaticActuator>() == null && mount.GetComponent<MotorActuator>() == null,
             "the mount is a passive linkage — an actuator would let ButtonRouter fight the coupler");
-        ValidationUtil.Assert(registry.Find(UrdfPostProcessor.Slugify(mount.name)) == null,
+        ValidationUtil.Assert(registry.Find(MechanismRegistry.Slugify(mount.name)) == null,
             "the mount must not be registered as a mechanism (it rides no button)");
         ValidationUtil.Assert(coupler != null && coupler.mode == JointCoupler.CoupleMode.Position,
             "the mount should track the arm's ANGLE through a Position coupler");
