@@ -151,7 +151,7 @@ public static class SaveRobotPrefab
         string robotName = root.name;
         string id = UrdfPostProcessor.Slugify(robotName);
         string path = PrefabPathFor(robotName);
-        EnsureRobotsFolder();
+        EditorUtil.EnsureFolder(RoboSimPaths.RobotsFolder);
 
         UnityEngine.SceneManagement.Scene scene = root.scene;
 
@@ -180,7 +180,7 @@ public static class SaveRobotPrefab
     private static string LinkCatalog(string id, GameObject prefab,
         RobotModelCatalog.Visibility? visibility, string ownerCode, string ownerLabel)
     {
-        RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+        RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
         if (catalog == null)
             return $"No catalog at {RoboSimPaths.RobotModelCatalog}; the picker won't list it until one exists.";
         RobotModelCatalog.Entry entry = catalog.models?.Find(e => e != null && e.id == id);
@@ -206,12 +206,6 @@ public static class SaveRobotPrefab
         EditorUtility.SetDirty(catalog);
         AssetDatabase.SaveAssets();
         return $"Linked it to the '{id}' picker entry — the model picker now spawns it.{visibilityNote}";
-    }
-
-    private static void EnsureRobotsFolder()
-    {
-        if (!AssetDatabase.IsValidFolder(RoboSimPaths.RobotsFolder))
-            AssetDatabase.CreateFolder("Assets", "Robots");
     }
 
     // A safe file-name stem from the robot name: letters/digits/_/- kept, everything else collapses
@@ -275,7 +269,7 @@ public static class SaveRobotPrefab
                 throw new System.InvalidOperationException(
                     "Save-prefab validation FAILED: the prefab has no RobotMotorController (not a full robot).");
 
-            RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
             RobotModelCatalog.Entry entry = catalog != null
                 ? catalog.models.Find(e => e != null && e.id == catalogEntryId) : null;
             if (catalog != null && (entry == null || entry.prefab != prefab))
@@ -291,7 +285,7 @@ public static class SaveRobotPrefab
             AssetDatabase.DeleteAsset("Assets/TestRobots/meshes");
             if (!hadCatalogEntry)
             {
-                RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+                RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
                 if (catalog != null && catalog.models != null &&
                     catalog.models.RemoveAll(e => e != null && e.id == catalogEntryId) > 0)
                     EditorUtility.SetDirty(catalog);
@@ -303,5 +297,4 @@ public static class SaveRobotPrefab
             AssetDatabase.SaveAssets();
         }
     }
-
 }

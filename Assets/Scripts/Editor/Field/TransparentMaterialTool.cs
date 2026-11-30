@@ -24,7 +24,6 @@ using UnityEditor.SceneManagement;
 //   • Restore Selected Renderers Opaque — swaps transparent variants back to their originals.
 public static class TransparentMaterialTool
 {
-    private const string FolderRoot = "Assets/Materials";
     public const string FolderPath = "Assets/Materials/Transparent";
     private const string Suffix = "_Transparent";
     // Default see-through amount for a freshly-created variant. Low so clear plastic reads as a faint
@@ -112,7 +111,7 @@ public static class TransparentMaterialTool
 
     private static Material EnsureTransparentVariant(Material src)
     {
-        EnsureFolder();
+        EditorUtil.EnsureFolder(FolderPath);
         AssetDatabase.TryGetGUIDAndLocalFileIdentifier(src, out string srcGuid, out long srcFileId);
         string srcKey = $"{srcGuid}:{srcFileId}";
 
@@ -309,12 +308,6 @@ public static class TransparentMaterialTool
     }
 
     // --- Small helpers ----------------------------------------------------------------------------
-
-    private static void EnsureFolder()
-    {
-        if (!AssetDatabase.IsValidFolder(FolderRoot)) AssetDatabase.CreateFolder("Assets", "Materials");
-        if (!AssetDatabase.IsValidFolder(FolderPath)) AssetDatabase.CreateFolder(FolderRoot, "Transparent");
-    }
 
     private static string Sanitize(string name)
     {

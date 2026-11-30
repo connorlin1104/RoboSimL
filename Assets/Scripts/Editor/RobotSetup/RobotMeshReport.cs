@@ -50,7 +50,7 @@ public static class RobotMeshReport
     public static string Build()
     {
         RobotModelCatalog catalog =
-            AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RoboSimPaths.LoadRobotCatalog();
         if (catalog == null || catalog.models == null)
             return $"Robot Mesh Report: no catalog at {RoboSimPaths.RobotModelCatalog}.";
 
@@ -138,20 +138,13 @@ public static class RobotMeshReport
             users = 1,
             robot = robotName,
             bytes = Profiler.GetRuntimeMemorySizeLong(mesh),
-            triangles = TriangleCount(mesh),
+            triangles = MeshDecimator.TriangleCount(mesh),
             vertices = mesh.vertexCount,
         };
     }
 
     // Sum over submeshes. mesh.triangles allocates the whole index array, which on a CAD import is
     // millions of ints per mesh — GetIndexCount reads the descriptor instead.
-    private static int TriangleCount(Mesh mesh)
-    {
-        int indices = 0;
-        for (int i = 0; i < mesh.subMeshCount; i++) indices += (int)mesh.GetIndexCount(i);
-        return indices / 3;
-    }
-
     // Which vertex channels are present anywhere in this robot. A channel nobody reads is pure
     // weight: tangents alone are 16 bytes on every vertex, and a Fusion export has no normal map to
     // need them.

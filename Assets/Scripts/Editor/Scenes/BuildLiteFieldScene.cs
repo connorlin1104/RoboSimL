@@ -898,9 +898,9 @@ public class BuildLiteFieldScene
         if (loaders.Count == 1)
         {
             SerializedObject loaderSo = new SerializedObject(loaders[0]);
-            Expect(problems, IsRefSet(loaderSo, "movingAssembly"), "the kept match loader lost movingAssembly");
-            Expect(problems, IsRefSet(loaderSo, "spawnPoint"), "the kept match loader lost spawnPoint");
-            Expect(problems, IsRefSet(loaderSo, "elementPrefab"), "the kept match loader lost elementPrefab");
+            Expect(problems, EditorUtil.IsRefSet(loaderSo, "movingAssembly"), "the kept match loader lost movingAssembly");
+            Expect(problems, EditorUtil.IsRefSet(loaderSo, "spawnPoint"), "the kept match loader lost spawnPoint");
+            Expect(problems, EditorUtil.IsRefSet(loaderSo, "elementPrefab"), "the kept match loader lost elementPrefab");
         }
         if (loaders.Count == 1 && triggers.Count == 1)
         {
@@ -911,12 +911,12 @@ public class BuildLiteFieldScene
         if (spawners.Count == 1)
         {
             SerializedObject spawnerSo = new SerializedObject(spawners[0]);
-            Expect(problems, IsRefSet(spawnerSo, "catalog"),
+            Expect(problems, EditorUtil.IsRefSet(spawnerSo, "catalog"),
                 "RobotSpawner lost its RobotModelCatalog — no robot would spawn");
             // Not the same severity as losing the catalog, and far harder to see: without the config
             // a downloaded robot can't even start its download, so the spawner quietly puts a
             // different robot on the field and says so only in the console.
-            Expect(problems, IsRefSet(spawnerSo, "uploadConfig"),
+            Expect(problems, EditorUtil.IsRefSet(spawnerSo, "uploadConfig"),
                 "RobotSpawner lost its RobotUploadConfig — a downloaded robot would spawn as some " +
                 "other robot instead");
         }
@@ -1036,12 +1036,6 @@ public class BuildLiteFieldScene
     private static void Expect(StringBuilder problems, bool condition, string message)
     {
         if (!condition) problems.AppendLine("  - " + message);
-    }
-
-    private static bool IsRefSet(SerializedObject so, string propertyName)
-    {
-        SerializedProperty property = so.FindProperty(propertyName);
-        return property != null && property.objectReferenceValue != null;
     }
 
     // --- Geometry helpers ---

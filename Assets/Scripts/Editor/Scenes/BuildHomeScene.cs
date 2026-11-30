@@ -409,33 +409,33 @@ public class BuildHomeScene
         }
         if (stageView == null) return false;
         SerializedObject viewSo = new SerializedObject(stageView);
-        if (!IsRefSet(viewSo, "catalog") || !IsRefSet(viewSo, "stage") || !IsRefSet(viewSo, "stageCamera") ||
-            !IsRefSet(viewSo, "fallbackMark") || !IsRefSet(viewSo, "nameLabel") || !IsRefSet(viewSo, "chipRow") ||
+        if (!EditorUtil.IsRefSet(viewSo, "catalog") || !EditorUtil.IsRefSet(viewSo, "stage") || !EditorUtil.IsRefSet(viewSo, "stageCamera") ||
+            !EditorUtil.IsRefSet(viewSo, "fallbackMark") || !EditorUtil.IsRefSet(viewSo, "nameLabel") || !EditorUtil.IsRefSet(viewSo, "chipRow") ||
             !IsArrayFilled(viewSo, "chipLabels"))
             return false;
 
         SerializedObject so = new SerializedObject(controller);
         SerializedObject configSo = new SerializedObject(configScreen);
-        return IsRefSet(so, "catalog") && IsRefSet(so, "controllerConfig") &&
-               IsRefSet(so, "controlsLayout") && IsRefSet(so, "loadingOverlay") &&
-               IsRefSet(so, "homeStage") && IsRefSet(so, "titleDock") &&
-               IsRefSet(so, "publicModelListParent") && IsRefSet(so, "privateModelListParent") &&
-               IsRefSet(so, "privateEmptyLabel") && IsRefSet(so, "modelButtonTemplate") &&
-               IsRefSet(so, "publicListViewport") && IsRefSet(so, "privateListViewport") &&
-               IsRefSet(so, "automaticMatchloadToggle") && IsRefSet(so, "liteFieldToggle") &&
-               IsRefSet(so, "reverseDriveToggle") && IsRefSet(so, "performanceStatsToggle") &&
-               IsRefSet(so, "homeStageButton") && IsRefSet(so, "stageView") &&
-               IsRefSet(so, "robotCodeInput") && IsRefSet(so, "robotCodeStatusLabel") &&
-               IsRefSet(so, "yourCodesLabel") &&
-               IsRefSet(so, "submitRobot") && IsRefSet(so, "uploadConfig") &&
-               IsRefSet(so, "inboxNotice") && IsRefSet(so, "inboxLabel") &&
-               IsRefSet(so, "inboxMessageLabel") && IsRefSet(so, "inboxMessageViewport") &&
-               IsRefSet(so, "inboxActionLabel") &&
-               IsRefSet(so, "settingsScroll") && IsRefSet(so, "settingsTabIndicator") &&
+        return EditorUtil.IsRefSet(so, "catalog") && EditorUtil.IsRefSet(so, "controllerConfig") &&
+               EditorUtil.IsRefSet(so, "controlsLayout") && EditorUtil.IsRefSet(so, "loadingOverlay") &&
+               EditorUtil.IsRefSet(so, "homeStage") && EditorUtil.IsRefSet(so, "titleDock") &&
+               EditorUtil.IsRefSet(so, "publicModelListParent") && EditorUtil.IsRefSet(so, "privateModelListParent") &&
+               EditorUtil.IsRefSet(so, "privateEmptyLabel") && EditorUtil.IsRefSet(so, "modelButtonTemplate") &&
+               EditorUtil.IsRefSet(so, "publicListViewport") && EditorUtil.IsRefSet(so, "privateListViewport") &&
+               EditorUtil.IsRefSet(so, "automaticMatchloadToggle") && EditorUtil.IsRefSet(so, "liteFieldToggle") &&
+               EditorUtil.IsRefSet(so, "reverseDriveToggle") && EditorUtil.IsRefSet(so, "performanceStatsToggle") &&
+               EditorUtil.IsRefSet(so, "homeStageButton") && EditorUtil.IsRefSet(so, "stageView") &&
+               EditorUtil.IsRefSet(so, "robotCodeInput") && EditorUtil.IsRefSet(so, "robotCodeStatusLabel") &&
+               EditorUtil.IsRefSet(so, "yourCodesLabel") &&
+               EditorUtil.IsRefSet(so, "submitRobot") && EditorUtil.IsRefSet(so, "uploadConfig") &&
+               EditorUtil.IsRefSet(so, "inboxNotice") && EditorUtil.IsRefSet(so, "inboxLabel") &&
+               EditorUtil.IsRefSet(so, "inboxMessageLabel") && EditorUtil.IsRefSet(so, "inboxMessageViewport") &&
+               EditorUtil.IsRefSet(so, "inboxActionLabel") &&
+               EditorUtil.IsRefSet(so, "settingsScroll") && EditorUtil.IsRefSet(so, "settingsTabIndicator") &&
                IsArrayFilled(so, "settingsTabButtons") && IsArrayFilled(so, "settingsTabPages") &&
-               IsRefSet(so, "driveSensitivitySlider") && IsRefSet(so, "turnSensitivitySlider") &&
-               IsRefSet(configSo, "controlStyleButton") &&
-               IsRefSet(configSo, "resetDefaultsButton");
+               EditorUtil.IsRefSet(so, "driveSensitivitySlider") && EditorUtil.IsRefSet(so, "turnSensitivitySlider") &&
+               EditorUtil.IsRefSet(configSo, "controlStyleButton") &&
+               EditorUtil.IsRefSet(configSo, "resetDefaultsButton");
     }
 
     // A serialized array counts as wired only when it's non-empty AND every slot is filled — a
@@ -449,12 +449,6 @@ public class BuildHomeScene
             if (property.GetArrayElementAtIndex(i).objectReferenceValue == null) return false;
         }
         return true;
-    }
-
-    private static bool IsRefSet(SerializedObject so, string propertyName)
-    {
-        SerializedProperty property = so.FindProperty(propertyName);
-        return property != null && property.objectReferenceValue != null;
     }
 
     // Reloads the just-saved HomeScene from disk and proves the critical cross-asset references
@@ -559,7 +553,7 @@ public class BuildHomeScene
     private static RobotModelCatalog EnsureCatalog(out bool created)
     {
         created = false;
-        RobotModelCatalog catalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+        RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
         if (catalog != null) return catalog;
 
         if (!AssetDatabase.IsValidFolder("Assets/Settings"))
@@ -1116,7 +1110,7 @@ public class BuildHomeScene
         // Re-load rather than trusting the instance loaded before NewScene: the scene swap can
         // destroy the native object behind an already-loaded asset reference, and a destroyed
         // object silently serializes as {fileID: 0} — the shipped-dead-model-list bug.
-        RobotModelCatalog freshCatalog = AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+        RobotModelCatalog freshCatalog = RoboSimPaths.LoadRobotCatalog();
         so.FindProperty("catalog").objectReferenceValue = freshCatalog != null ? freshCatalog : catalog;
         so.FindProperty("mainPanel").objectReferenceValue = mainPanel;
         so.FindProperty("settingsPanel").objectReferenceValue = settingsPanel;

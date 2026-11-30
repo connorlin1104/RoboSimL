@@ -353,7 +353,7 @@ public class DeleteRobotWindow : EditorWindow
 
     public static void RunBatchDelete()
     {
-        string id = Argument("-robot");
+        string id = EditorUtil.Argument("-robot");
         if (string.IsNullOrEmpty(id))
         {
             Debug.LogError("Delete Robot: pass -robot <catalog id>.");
@@ -370,13 +370,5 @@ public class DeleteRobotWindow : EditorWindow
         }
 
         Debug.Log(Execute(plan));
-    }
-
-    private static string Argument(string flag)
-    {
-        string[] args = System.Environment.GetCommandLineArgs();
-        for (int i = 0; i < args.Length - 1; i++)
-            if (args[i] == flag) return args[i + 1];
-        return null;
     }
 }

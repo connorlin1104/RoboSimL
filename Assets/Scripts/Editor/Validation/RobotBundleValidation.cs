@@ -417,9 +417,9 @@ public static class RobotBundleValidation
                 if (spawner == null) continue;
 
                 var so = new SerializedObject(spawner);
-                checks.That(IsRefSet(so, "catalog"),
+                checks.That(EditorUtil.IsRefSet(so, "catalog"),
                     $"The RobotSpawner in {scenePath} has no RobotModelCatalog, so no robot spawns.");
-                checks.That(IsRefSet(so, "uploadConfig"),
+                checks.That(EditorUtil.IsRefSet(so, "uploadConfig"),
                     $"The RobotSpawner in {scenePath} has no RobotUploadConfig, so a robot that has " +
                     "to be DOWNLOADED never starts downloading — every robot that arrives by catalog " +
                     "sync or owner code is remote-only, and each one spawns as a different robot with " +
@@ -435,12 +435,6 @@ public static class RobotBundleValidation
             if (!string.IsNullOrEmpty(restoreTo) && SceneManager.GetActiveScene().path != restoreTo)
                 EditorSceneManager.OpenScene(restoreTo, OpenSceneMode.Single);
         }
-    }
-
-    private static bool IsRefSet(SerializedObject so, string propertyName)
-    {
-        SerializedProperty property = so.FindProperty(propertyName);
-        return property != null && property.objectReferenceValue != null;
     }
 
     // ---------------------------------------------------------------------------------------------

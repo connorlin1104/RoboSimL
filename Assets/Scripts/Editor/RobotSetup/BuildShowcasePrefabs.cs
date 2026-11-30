@@ -248,7 +248,7 @@ public static class BuildShowcasePrefabs
         if (catalog == null)
             throw new InvalidOperationException($"{Title}: no RobotModelCatalog at {RoboSimPaths.RobotModelCatalog}.");
         EnsureStageLayer();
-        EnsureFolder();
+        EditorUtil.EnsureFolder(RoboSimPaths.ShowcaseFolder);
 
         var lines = new StringBuilder();
         var written = new List<GameObject>();
@@ -399,7 +399,7 @@ public static class BuildShowcasePrefabs
                 ((Vector3)m.GetColumn(2)).magnitude);
             scales[filter.sharedMesh] = scales.TryGetValue(filter.sharedMesh, out float had) ? Mathf.Max(had, scale) : scale;
             filters.Add(filter);
-            stats.trianglesBeforeStage += TriangleCount(filter.sharedMesh);
+            stats.trianglesBeforeStage += MeshDecimator.TriangleCount(filter.sharedMesh);
         }
 
         var options = new MeshDecimator.Options { targetRatio = StageRatio, maxErrorFraction = StageMaxErrorFraction };
@@ -422,7 +422,7 @@ public static class BuildShowcasePrefabs
 
                 long total = 0;
                 foreach (MeshFilter filter in filters)
-                    total += TriangleCount(reduced.TryGetValue(filter.sharedMesh, out Mesh mesh) ? mesh : filter.sharedMesh);
+                    total += MeshDecimator.TriangleCount(reduced.TryGetValue(filter.sharedMesh, out Mesh mesh) ? mesh : filter.sharedMesh);
                 if (total <= TriangleLimit) break;
             }
             EditorUtility.ClearProgressBar();
@@ -433,13 +433,6 @@ public static class BuildShowcasePrefabs
         {
             if (reduced.TryGetValue(filter.sharedMesh, out Mesh mesh)) filter.sharedMesh = mesh;
         }
-    }
-
-    private static int TriangleCount(Mesh mesh)
-    {
-        long indices = 0;
-        for (int sub = 0; sub < mesh.subMeshCount; sub++) indices += mesh.GetIndexCount(sub);
-        return (int)(indices / 3);
     }
 
     // ONE DRAW PER MATERIAL, instead of one per CAD part.
@@ -702,12 +695,5 @@ public static class BuildShowcasePrefabs
         var safe = new StringBuilder(id.Length);
         foreach (char c in id) safe.Append(char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_');
         return $"{RoboSimPaths.ShowcaseFolder}/{safe}_ShowcaseMeshes.asset";
-    }
-
-    private static void EnsureFolder()
-    {
-        if (AssetDatabase.IsValidFolder(RoboSimPaths.ShowcaseFolder)) return;
-        string parent = Path.GetDirectoryName(RoboSimPaths.ShowcaseFolder).Replace('\\', '/');
-        AssetDatabase.CreateFolder(parent, Path.GetFileName(RoboSimPaths.ShowcaseFolder));
     }
 }

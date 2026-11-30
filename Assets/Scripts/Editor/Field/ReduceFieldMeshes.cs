@@ -114,7 +114,7 @@ public static class ReduceFieldMeshes
                                       "and the counts below cover only those. Run it again to finish the rest.");
                     break;
                 }
-                int sourceTris = TriangleCount(source);
+                int sourceTris = MeshDecimator.TriangleCount(source);
                 trisBefore += sourceTris;
 
                 string path = AssetPath(source);
@@ -130,7 +130,7 @@ public static class ReduceFieldMeshes
                 if (existing != null)
                 {
                     replacements[source] = existing;
-                    trisAfter += TriangleCount(existing);
+                    trisAfter += MeshDecimator.TriangleCount(existing);
                     reused++;
                     continue;
                 }
@@ -176,7 +176,7 @@ public static class ReduceFieldMeshes
             {
                 Mesh mesh = filter.sharedMesh;
                 if (mesh == null) continue;
-                drawnBefore += TriangleCount(mesh);
+                drawnBefore += MeshDecimator.TriangleCount(mesh);
                 if (replacements.TryGetValue(mesh, out Mesh reduced))
                 {
                     Undo.RecordObject(filter, Title);
@@ -185,7 +185,7 @@ public static class ReduceFieldMeshes
                     repointed++;
                 }
                 else if (IsImported(mesh) && !seen.Contains(mesh)) missed++;
-                drawnAfter += TriangleCount(filter.sharedMesh);
+                drawnAfter += MeshDecimator.TriangleCount(filter.sharedMesh);
             }
             foreach (MeshCollider collider in Object.FindObjectsByType<MeshCollider>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 if (collider.sharedMesh != null && replacements.ContainsKey(collider.sharedMesh)) colliders++;
@@ -211,12 +211,5 @@ public static class ReduceFieldMeshes
         AssetDatabase.TryGetGUIDAndLocalFileIdentifier(source, out string _, out long id);
         var used = new HashSet<string>();
         return $"{MeshFolder}/{ReduceRobotMeshes.UniqueName(source.name, used)}_{(ulong)id:x}.asset";
-    }
-
-    private static int TriangleCount(Mesh mesh)
-    {
-        int count = 0;
-        for (int i = 0; i < mesh.subMeshCount; i++) count += (int)mesh.GetIndexCount(i) / 3;
-        return count;
     }
 }

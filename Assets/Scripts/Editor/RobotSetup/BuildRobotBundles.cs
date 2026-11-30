@@ -49,7 +49,7 @@ public class BuildRobotBundlesWindow : EditorWindow
     private void OnGUI()
     {
         RobotModelCatalog catalog =
-            AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RoboSimPaths.LoadRobotCatalog();
         if (catalog == null || catalog.models == null || catalog.models.Count == 0)
         {
             EditorGUILayout.HelpBox($"No catalog at {RoboSimPaths.RobotModelCatalog}.", MessageType.Error);
@@ -167,14 +167,14 @@ public static class BuildRobotBundles
     // Batch: -executeMethod BuildRobotBundles.RunBatchMeasure -robot <catalog id> [-platform iOS]
     public static void RunBatchMeasure()
     {
-        string id = Argument("-robot");
+        string id = EditorUtil.Argument("-robot");
         RobotModelCatalog catalog =
-            AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RoboSimPaths.LoadRobotCatalog();
         RobotModelCatalog.Entry entry = catalog?.models?.Find(e => e != null && e.id == id);
         if (entry == null)
             throw new System.ArgumentException($"No catalog entry '{id}'.");
 
-        string platform = Argument("-platform") ?? "StandaloneOSX";
+        string platform = EditorUtil.Argument("-platform") ?? "StandaloneOSX";
         if (!System.Enum.TryParse(platform, out BuildTarget target))
             throw new System.ArgumentException($"Unknown platform '{platform}'.");
 
@@ -187,14 +187,6 @@ public static class BuildRobotBundles
         Debug.Log($"Bundle measure: {entry.displayName} [{target}] = {Format(bytes)} " +
                   $"({bytes:N0} bytes), content {hash}. Nothing was published and the catalog is " +
                   "unchanged.");
-    }
-
-    private static string Argument(string flag)
-    {
-        string[] args = System.Environment.GetCommandLineArgs();
-        for (int i = 0; i < args.Length - 1; i++)
-            if (args[i] == flag) return args[i + 1];
-        return null;
     }
 
     // Rebuilds every robot that is already delivered as a bundle.
@@ -212,7 +204,7 @@ public static class BuildRobotBundles
     private static void RebuildAllFromMenu()
     {
         RobotModelCatalog catalog =
-            AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RoboSimPaths.LoadRobotCatalog();
         List<RobotModelCatalog.Entry> bundled = Bundled(catalog);
 
         if (bundled.Count == 0)
@@ -370,7 +362,7 @@ public static class BuildRobotBundles
         }
 
         RobotModelCatalog catalog =
-            AssetDatabase.LoadAssetAtPath<RobotModelCatalog>(RoboSimPaths.RobotModelCatalog);
+            RoboSimPaths.LoadRobotCatalog();
         if (catalog != null) EditorUtility.SetDirty(catalog);
         AssetDatabase.SaveAssets();
         if (!remote) AssetDatabase.Refresh();

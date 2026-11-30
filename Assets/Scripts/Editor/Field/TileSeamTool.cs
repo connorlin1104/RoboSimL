@@ -43,7 +43,6 @@ using UnityEngine;
 // so that is the only way the seams reach it.
 public static class TileSeamTool
 {
-    private const string FolderRoot = "Assets/Materials";
     public const string FolderPath = "Assets/Materials/FloorTiles";
     public const string AlbedoPath = FolderPath + "/TileSeam_Albedo.png";
     public const string NormalPath = FolderPath + "/TileSeam_Normal.png";
@@ -162,7 +161,7 @@ public static class TileSeamTool
                 $"'{originalMaterial.shader.name}', which has no _BaseMap/_BumpMap. The seams are written " +
                 "into URP/Lit's albedo and normal slots; another shader needs its own property names here.");
 
-        EnsureFolder();
+        EditorUtil.EnsureFolder(FolderPath);
 
         GeneratePixels(settings, TextureSize, out Color32[] albedo, out Color32[] normal);
         WritePng(AlbedoPath, albedo, TextureSize);
@@ -741,12 +740,6 @@ public static class TileSeamTool
         Bounds b = renderers[0].bounds;
         for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
         return b.max.y;
-    }
-
-    private static void EnsureFolder()
-    {
-        if (!AssetDatabase.IsValidFolder(FolderRoot)) AssetDatabase.CreateFolder("Assets", "Materials");
-        if (!AssetDatabase.IsValidFolder(FolderPath)) AssetDatabase.CreateFolder(FolderRoot, "FloorTiles");
     }
 
     private static string Sanitize(string name)
