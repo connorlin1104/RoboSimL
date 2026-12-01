@@ -26,6 +26,8 @@ using Look = PieceHalves.Look;
 //         down — and a piece still sliding into place must not be counted yet.
 // Layout: (MatchValidation.Layout.cs) which goals and Toggle each quadrant holds, on both fields,
 //         and the Midfield's size measured again off the white tape.
+// Toggles: (MatchValidation.Toggles.cs) each Toggle's colour on each of its stops, when it counts
+//         as set (SC4), and how many robots of each alliance are in the Midfield (SC6).
 //
 // The result lists every case, so it can be read against the manual. A stack is written bottom
 // first; a pin as lower/upper colour (B/R = blue half down, red half up); a cup by which way its
@@ -56,6 +58,7 @@ public static partial class MatchValidation
         {
             Pieces(checks, table);
             Layout(checks, table);
+            Toggles(checks, table);
             Goals(checks, table);
         }
         finally

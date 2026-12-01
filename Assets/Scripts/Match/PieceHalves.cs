@@ -91,8 +91,8 @@ public static class PieceHalves
         }
     }
 
-    private static bool IsColour(Look look) => look == Look.Red || look == Look.Blue || look == Look.Yellow;
+    public static bool IsColour(Look look) => look == Look.Red || look == Look.Blue || look == Look.Yellow;
 
-    private static FieldColour ColourOf(Look look)
+    public static FieldColour ColourOf(Look look)
         => look == Look.Red ? FieldColour.Red : look == Look.Blue ? FieldColour.Blue : FieldColour.Yellow;
 }

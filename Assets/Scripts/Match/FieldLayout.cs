@@ -19,6 +19,9 @@ using UnityEngine;
 // The Midfield's size is a constant, measured from the tape mesh in the editor: field meshes cannot
 // be read on a phone. MatchValidation measures it again from the mesh, so a new field FBX that
 // moves the tape fails there.
+//
+// What it reads while a match runs: each quadrant's Toggle colour (ToggleReading) and the robots
+// in the Midfield (RobotAlliance.InBox), the two things that decide who owns yellow.
 public sealed class FieldLayout
 {
     // The Midfield's inner tape edge, measured square to the edge from the field centre (world
@@ -31,6 +34,11 @@ public sealed class FieldLayout
         public Vector2 Direction;  // world XZ, from the field centre out through this triangle
         public RollerSnap Toggle;  // null when there is none (LiteScene's south has no Toggle)
         public readonly List<GoalStackMagnet> Goals = new List<GoalStackMagnet>();
+
+        // SC5a: the yellow in this quadrant's goals belongs to the colour its Toggle is set to.
+        // Yellow (nobody) when the Toggle is not set, or there is none. The Toggle stands on the
+        // far wall of its triangle, so the field lies back along Direction from it.
+        public FieldColour ToggleColour => ToggleReading.SetTo(Toggle, -Direction);
     }
 
     public Vector2 Centre { get; }                 // world XZ
@@ -69,6 +77,23 @@ public sealed class FieldLayout
     // |dx| + |dz| <= its half-width * sqrt 2.
     public bool InMidfield(Vector3 world)
         => Mathf.Abs(world.x - Centre.x) + Mathf.Abs(world.z - Centre.y) <= MidfieldInnerHalfWidth * Mathf.Sqrt(2f);
+
+    // SC6: how many robots of each alliance are in the Midfield, any part of them inside it. The
+    // volume is infinitely tall; this box reaches MidfieldHalfHeight above and below the floor.
+    public void RobotsInMidfield(out int red, out int blue)
+    {
+        var half = new Vector3(MidfieldInnerHalfWidth, MidfieldHalfHeight, MidfieldInnerHalfWidth);
+        RobotAlliance.InBox(new Vector3(Centre.x, 0f, Centre.y), half, Quaternion.Euler(0f, 45f, 0f), Robots);
+        red = blue = 0;
+        foreach (RobotAlliance robot in Robots)
+        {
+            if (robot.Alliance == Alliance.Red) red++;
+            else if (robot.Alliance == Alliance.Blue) blue++;
+        }
+    }
+
+    private const float MidfieldHalfHeight = 1000f;
+    private static readonly List<RobotAlliance> Robots = new List<RobotAlliance>();
 
     // The triangle a point stands in: the one whose direction it lies furthest along. Points on a
     // diagonal go to either side; nothing on the field stands there.

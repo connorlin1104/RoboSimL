@@ -83,12 +83,9 @@ public class RollerSnap : MonoBehaviour
     // contract shared with the magnets.
     public void StepDetent(float dt)
     {
-        // Self-resolve so the edit-mode smoke test (where Start never runs) can call this directly.
-        if (rb == null) rb = GetComponent<Rigidbody>();
-        if (hinge == null) hinge = GetComponent<HingeJoint>();
-        if (rb == null || hinge == null) return;   // fail-safe if components were stripped
+        if (!Resolve()) return;   // fail-safe if components were stripped
 
-        Vector3 axis = (transform.rotation * hinge.axis).normalized;
+        Vector3 axis = Axis;
         float axisVel = Vector3.Dot(rb.angularVelocity, axis);   // spin rate about the axle (rad/s)
 
         // Nearest face via the hinge's own 1D angle tracker (no Euler flipping).
@@ -96,8 +93,7 @@ public class RollerSnap : MonoBehaviour
         // roller) — skip those steps or the NaN propagates into a rejected AddTorque every frame.
         float currentAngle = hinge.angle;
         if (float.IsNaN(currentAngle)) return;
-        float targetAngle = Mathf.Round((currentAngle - angleOffsetDeg) / FaceSpacingDeg) * FaceSpacingDeg + angleOffsetDeg;
-        float errorDeg = Mathf.DeltaAngle(currentAngle, targetAngle);
+        float errorDeg = ErrorToNearestStop(currentAngle);
 
         // Seek rate proportional to the remaining error, capped — then move the actual spin rate
         // toward it by at most the regime's cap. At the face (error ~0) this actively brakes, and
@@ -110,6 +106,42 @@ public class RollerSnap : MonoBehaviour
         // THE CATCH: arriving on a new face, the spin goes straight to the seek rate, uncapped: stopped dead, pulled on.
         if (catchOnArrival && ArrivedOnNewFace(currentAngle)) correction = desiredVel - axisVel;
         rb.AddTorque(axis * correction, ForceMode.VelocityChange);
+    }
+
+    // For the scoring, the manual's "fully seated ... at rest" (SC4): inside the hook's window round
+    // a stop, where a face lies on the mounts, and turning slower than SeatedSpinRadPerSec. A Toggle
+    // PhysX has not moved yet reads NaN, and it sits where it was authored, which is a stop. Whether
+    // a robot is touching it is the other half of SC4, and the scoring's (ToggleReading).
+    public bool Seated
+    {
+        get
+        {
+            if (!Resolve()) return false;
+            bool still = Mathf.Abs(Vector3.Dot(rb.angularVelocity, Axis)) < SeatedSpinRadPerSec;
+            float angle = hinge.angle;
+            return still && (float.IsNaN(angle) || Mathf.Abs(ErrorToNearestStop(angle)) <= latchAngleDeg);
+        }
+    }
+
+    // A click lands on a face at the seek rate (snapStrength rad/s per rad of error) and slows as it
+    // closes in; it is under this about a fifth of a second later, 1.1 degrees from the stop.
+    public const float SeatedSpinRadPerSec = 0.2f;
+
+    // Self-resolving, so the edit-mode smoke test (where Start never runs) can call in directly.
+    private bool Resolve()
+    {
+        if (rb == null) rb = GetComponent<Rigidbody>();
+        if (hinge == null) hinge = GetComponent<HingeJoint>();
+        return rb != null && hinge != null;
+    }
+
+    private Vector3 Axis => (transform.rotation * hinge.axis).normalized;
+
+    // Degrees from this hinge angle to the nearest stop, signed the way it has to turn to get there.
+    private float ErrorToNearestStop(float angleDeg)
+    {
+        float stop = Mathf.Round((angleDeg - angleOffsetDeg) / FaceSpacingDeg) * FaceSpacingDeg + angleOffsetDeg;
+        return Mathf.DeltaAngle(angleDeg, stop);
     }
 
     // True the step the roller reaches a face other than the one the hook last held it on: inside that face's latch
