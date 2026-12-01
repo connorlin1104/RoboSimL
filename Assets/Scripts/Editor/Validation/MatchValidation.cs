@@ -1,19 +1,33 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
 using static MatchRules;
+using Look = PieceHalves.Look;
 
 // Checks the match scoring against the game manual (VEX V5 2026-27 "Override", v2.1).
 //
-// Rules: MatchRules' arithmetic on hand-built stacks, no scene. Each case is a stack the manual
-//        describes, and the expected points are worked out by hand from the manual's wording,
-//        never by calling the rules again. The first case IS the manual's own table (the figure
-//        under SC5): 3 red, 1 blue and 3 yellow halves Scored in one quadrant, worth 15 / 5 with
-//        its Toggle yellow, 15 / 35 with it blue, 45 / 5 with it red.
+// Rules:  MatchRules' arithmetic on hand-built stacks, no scene. Each case is a stack the manual
+//         describes, and the expected points are worked out by hand from the manual's wording,
+//         never by calling the rules again. The first case IS the manual's own table (the figure
+//         under SC5): 3 red, 1 blue and 3 yellow halves Scored in one quadrant, worth 15 / 5 with
+//         its Toggle yellow, 15 / 35 with it blue, 45 / 5 with it red.
+// Pieces: every piece on both fields and in the match-load prefabs, read by PieceHalves off its
+//         materials, must match what its NAME says (PinRedYellow3 = a red and a yellow half; a cup
+//         = one opaque, one clear). The full field's starting pieces must match the manual's list:
+//         24 cups grey side up and 12 clear side up; pins 4 red/blue, 8 red/yellow, 8 blue/yellow,
+//         17 yellow/yellow.
+// Goals:  on the full field, with the magnets stepped by hand, each goal reads as the manual's
+//         starting field (one yellow/yellow pin on each neutral goal, alliance goals empty). Then two
+//         real columns are built, a cup and a red/blue pin each, stood up which way round this file
+//         chooses — so which half reads as lower is checked against how the pieces were really put
+//         down — and a piece still sliding into place must not be counted yet.
 //
-// The result lists every case with its stack and points, so it can be read against the manual.
-// A stack is written bottom first; a pin as lower/upper colour (B/R = blue half down, red half up);
-// a cup by which way its opaque half faces.
+// The result lists every case, so it can be read against the manual. A stack is written bottom
+// first; a pin as lower/upper colour (B/R = blue half down, red half up); a cup by which way its
+// opaque half faces. Opens the field scenes but never saves them.
 //
 // Usage: Tools > RoboSim > Validate > Validate Match Scoring.
 // Batch: -executeMethod MatchValidation.RunBatchValidate (editor closed).
@@ -22,7 +36,11 @@ public static class MatchValidation
     private const string Title = "Validate Match Scoring";
 
     [MenuItem("Tools/RoboSim/Validate/Validate Match Scoring", false, 67)]
-    private static void RunFromMenu() => ValidationUtil.RunInteractive(Title, Run);
+    private static void RunFromMenu()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        ValidationUtil.RunInteractive(Title, Run);
+    }
 
     public static void RunBatchValidate() => ValidationUtil.RunBatch(Title, Run);
 
@@ -31,6 +49,18 @@ public static class MatchValidation
         var checks = new ValidationUtil.Checks();
         var table = new StringBuilder();
         Rules(checks, table);
+        string restoreTo = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
+        try
+        {
+            Pieces(checks, table);
+            Goals(checks, table);
+        }
+        finally
+        {
+            Physics.simulationMode = SimulationMode.FixedUpdate;
+            if (!string.IsNullOrEmpty(restoreTo)) EditorSceneManager.OpenScene(restoreTo, OpenSceneMode.Single);
+            else EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        }
         return checks.Report(Title, table.ToString());
     }
 
@@ -102,6 +132,212 @@ public static class MatchValidation
         checks.That(MidfieldPoints(0) == 0, $"No robots in the Midfield should be 0 points, got {MidfieldPoints(0)}.");
         table.Append($"\n  Midfield robots: 2 -> {MidfieldPoints(2)} points");
     }
+
+    // ---- Pieces --------------------------------------------------------------------------------
+
+    private static void Pieces(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        table.Append("\nPieces (halves read off their materials, checked against each piece's name):");
+        foreach (string scene in new[] { RoboSimPaths.MainScene, RoboSimPaths.LiteScene })
+        {
+            EditorSceneManager.OpenScene(scene, OpenSceneMode.Single);
+            var pins = new SortedDictionary<string, int>();
+            int greyUp = 0, clearUp = 0;
+            foreach (Rigidbody piece in Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude))
+            {
+                if (!GamePiece.IsPiece(piece.gameObject)) continue;
+                if (!HalvesMatchName(checks, scene, piece, out Look upper)) continue;
+                if (piece.name.StartsWith("Cup")) { if (upper == Look.Opaque) greyUp++; else clearUp++; }
+                else
+                {
+                    string kind = piece.name.Substring(3).TrimEnd("0123456789".ToCharArray());
+                    pins[kind] = pins.TryGetValue(kind, out int n) ? n + 1 : 1;
+                }
+            }
+            string pinText = string.Join(", ", pins.Select(p => $"{p.Value} {p.Key}"));
+            table.Append($"\n  {System.IO.Path.GetFileNameWithoutExtension(scene)}: cups {greyUp} grey side up, " +
+                         $"{clearUp} clear side up; pins {pinText}");
+            if (scene != RoboSimPaths.MainScene) continue;
+
+            // The manual's starting field (Section 2, Field Overview).
+            checks.That(greyUp == 24 && clearUp == 12,
+                $"The full field starts with {greyUp} cups grey side up and {clearUp} clear side up; the manual says 24 and 12.");
+            var manual = new Dictionary<string, int> { { "RedBlue", 4 }, { "RedYellow", 8 }, { "BlueYellow", 8 }, { "YellowYellow", 17 } };
+            foreach (var kind in manual)
+            {
+                int got = pins.TryGetValue(kind.Key, out int n) ? n : 0;
+                checks.That(got == kind.Value, $"The full field starts with {got} {kind.Key} pins; the manual says {kind.Value}.");
+            }
+            checks.That(pins.Keys.All(manual.ContainsKey), $"The full field has a pin kind the manual does not list ({pinText}).");
+        }
+
+        // The match loads: each prefab is a cup and a pin, the pin red/yellow or blue/yellow.
+        foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Models/MatchLoadPreFabs" }))
+        {
+            GameObject made = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid)));
+            int read = 0;
+            foreach (Rigidbody piece in made.GetComponentsInChildren<Rigidbody>())
+                if (GamePiece.IsPiece(piece.gameObject) && HalvesMatchName(checks, "a match-load prefab", piece, out _)) read++;
+            checks.That(read == 2, $"Match-load prefab {made.name} should hold a cup and a pin that both read, found {read}.");
+            Object.DestroyImmediate(made);
+        }
+    }
+
+    // What the NAME says the halves are, against what PieceHalves reads off the materials. A cup is one
+    // opaque and one clear half. A pin's name spells its two colours (PinRedYellow3); a match-load pin
+    // names only its alliance colour (PinRedPreFab), and its other half is yellow (manual: match-load
+    // pins are red/yellow and blue/yellow).
+    private static bool HalvesMatchName(ValidationUtil.Checks checks, string where, Rigidbody piece, out Look upper)
+    {
+        bool read = PieceHalves.TryRead(piece, Vector3.up, out Look lower, out upper);
+        checks.That(read, $"{where}: {piece.name} does not read as two known halves (each half's material must be " +
+                          "one of the field FBX's red / blue / yellow / dark grey, or the cup's clear Glazing).");
+        if (!read) return false;
+
+        var named = new List<Look>();
+        if (piece.name.StartsWith("Cup")) named.AddRange(new[] { Look.Opaque, Look.Clear });
+        else
+        {
+            for (int i = 3; i < piece.name.Length; i++)
+            {
+                string rest = piece.name.Substring(i);
+                if (rest.StartsWith("Red")) named.Add(Look.Red);
+                else if (rest.StartsWith("Blue")) named.Add(Look.Blue);
+                else if (rest.StartsWith("Yellow")) named.Add(Look.Yellow);
+            }
+            if (named.Count == 1) named.Add(Look.Yellow);
+        }
+        var halves = new List<Look> { lower, upper };
+        bool same = named.Count == 2 && named.OrderBy(l => l).SequenceEqual(halves.OrderBy(l => l));
+        checks.That(same, $"{where}: {piece.name} reads as {lower} + {upper}, but its name says {string.Join(" + ", named)}.");
+        return same;
+    }
+
+    // ---- Goals ---------------------------------------------------------------------------------
+
+    private static GoalStackMagnet[] goals;
+    private static PieceStackMagnet[] cupMagnets;
+
+    private static void Goals(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        table.Append("\nGoals (full field, magnets stepped by hand):");
+        EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
+        goals = Object.FindObjectsByType<GoalStackMagnet>(FindObjectsInactive.Exclude);
+        cupMagnets = Object.FindObjectsByType<PieceStackMagnet>(FindObjectsInactive.Exclude);
+        Physics.simulationMode = SimulationMode.Script;
+
+        // 4 s: a piece resting a hair off its slot is only counted in place when the goal's 3 s
+        // pull-in runs out (measured 11-30: the starting yellow pins all take that long).
+        Step(400);
+        var stack = new List<StackPiece>();
+        foreach (GoalStackMagnet goal in goals.OrderBy(g => g.name))
+        {
+            PieceHalves.ReadGoal(goal, stack);
+            string expected = goal.name.Contains("Neutral") ? "goal > pin Y/Y" : "goal";
+            table.Append($"\n  {goal.name} at the start: {Describe(stack)}");
+            checks.That(Describe(stack) == expected,
+                $"{goal.name} starts as '{Describe(stack)}'; the manual's field has '{expected}' (magnet stack: {goal.DescribeStack()}).");
+        }
+
+        // goal > yellow pin > cup opaque half down > red/blue pin blue half down:
+        //   the yellow's upper half is in the cup's opaque half; the blue half sits in its clear half.
+        Column(checks, table, "GoalNeutralNorth", cupDown: Look.Opaque, pinDown: Look.Blue,
+            "goal > pin Y/Y > cup opaque-down > pin B/R", red: 5, blue: 5);
+        // goal > yellow pin > cup opaque half up > red/blue pin red half down:
+        //   the yellow's upper half shows through the clear half; the red half is in the opaque one.
+        GoalStackMagnet south = Column(checks, table, "GoalNeutralSouth", cupDown: Look.Clear, pinDown: Look.Red,
+            "goal > pin Y/Y > cup opaque-up > pin R/B", red: 0, blue: 5);
+
+        // A piece the reader cannot make out ends the stack there: nothing above it can be judged. Its
+        // cup is given a material the reader does not know, for one read, then put back.
+        if (south == null) return;
+        var seated = new List<Rigidbody>();
+        south.SeatedPieces(seated);
+        MeshRenderer half = seated.Count == 3 ? seated[1].GetComponentInChildren<MeshRenderer>() : null;
+        checks.That(half != null, "Fixture: the south column does not have its cup in the middle to make unreadable.");
+        if (half == null) return;
+        Material kept = half.sharedMaterial;
+        half.sharedMaterial = new Material(kept) { name = "NotAFieldMaterial" };
+        PieceHalves.ReadGoal(south, stack);
+        Object.DestroyImmediate(half.sharedMaterial);
+        half.sharedMaterial = kept;
+        table.Append($"\n  GoalNeutralSouth with its cup unreadable: {Describe(stack)}");
+        checks.That(Describe(stack) == "goal > pin Y/Y",
+            $"With its cup unreadable, GoalNeutralSouth should read only up to that cup ('goal > pin Y/Y'), got '{Describe(stack)}'.");
+    }
+
+    private static GoalStackMagnet Column(ValidationUtil.Checks checks, StringBuilder table, string goalName,
+        Look cupDown, Look pinDown, string expected, int red, int blue)
+    {
+        GoalStackMagnet goal = goals.FirstOrDefault(g => g.name == goalName);
+        checks.That(goal != null, $"No goal named {goalName} on the full field.");
+        if (goal == null) return null;
+
+        Rigidbody cup = Loose("Cup");
+        Drop(goal, cup, cupDown, 0.5f);
+        Step(400);
+        checks.That(goal.IsSeated(cup), $"Fixture: {cup.name} did not settle on {goalName} ({goal.DescribeStack()}).");
+
+        // A piece the goal has caught but that is still sliding into place is not counted yet.
+        Rigidbody pin = Loose("PinRedBlue");
+        Drop(goal, pin, pinDown, 1.0f);
+        int waited = 0;
+        while (!GoalStackMagnet.IsClaimed(pin) && waited++ < 200) Step(1);
+        var stack = new List<StackPiece>();
+        PieceHalves.ReadGoal(goal, stack);
+        bool onItsWay = GoalStackMagnet.IsClaimed(pin) && !goal.IsSeated(pin);
+        checks.That(onItsWay, $"Fixture: {pin.name} was never seen caught and still on its way onto {goalName}, " +
+                              "so the not-yet-in-place cut cannot be checked.");
+        checks.That(!onItsWay || stack.Count == 2,
+            $"{goalName}: {pin.name} is still sliding into place, but the stack already reads {Describe(stack)}.");
+
+        Step(400);
+        PieceHalves.ReadGoal(goal, stack);
+        GoalScore s = ScoreGoal(stack, Alliance.None);
+        table.Append($"\n  {goalName}, built: {Describe(stack)}  ->  red {s.Red}, blue {s.Blue}");
+        checks.That(Describe(stack) == expected,
+            $"{goalName}: built as '{expected}' but reads '{Describe(stack)}' (magnet stack: {goal.DescribeStack()}).");
+        checks.That(s.Red == red && s.Blue == blue,
+            $"{goalName}: '{Describe(stack)}' should score red {red} / blue {blue}, got red {s.Red} / blue {s.Blue}.");
+        return goal;
+    }
+
+    // Stand `piece` up with its half of look `down` at the bottom, at rest `above` units over the
+    // goal's next slot. Which way up is worked out HERE, from the half meshes' own offsets — never by
+    // asking PieceHalves which half is lower, since that is what is being checked.
+    private static void Drop(GoalStackMagnet goal, Rigidbody piece, Look down, float above)
+    {
+        Vector3 axis = piece.rotation * PieceGeometry.MeasureUpAxis(piece);
+        Quaternion upright = Quaternion.FromToRotation(axis, Vector3.up) * piece.rotation;
+        float downHeight = 0f, otherHeight = 0f;
+        foreach (MeshRenderer r in piece.GetComponentsInChildren<MeshRenderer>())
+        {
+            Look look = PieceHalves.Classify(r.sharedMaterial);
+            if (look == Look.Unknown) continue;
+            Vector3 local = Quaternion.Inverse(piece.rotation) * (r.bounds.center - piece.worldCenterOfMass);
+            if (look == down) downHeight = (upright * local).y; else otherHeight = (upright * local).y;
+        }
+        Quaternion rotation = downHeight <= otherHeight ? upright : Quaternion.AngleAxis(180f, Vector3.right) * upright;
+        goal.TryGetSeat(piece, out Vector3 seat);
+        PlayRobot.PutAtRest(piece, new Vector2(seat.x, seat.z), seat.y + above, rotation);
+    }
+
+    private static Rigidbody Loose(string prefix)
+        => Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude).OrderBy(rb => rb.name).First(rb =>
+            rb.name.StartsWith(prefix) && !rb.isKinematic && !GoalStackMagnet.IsClaimed(rb) && !PieceStackMagnet.IsClaimed(rb));
+
+    // The magnets by hand, then the world: edit-mode simulation runs no MonoBehaviours.
+    private static void Step(int steps)
+    {
+        for (int i = 0; i < steps; i++)
+        {
+            foreach (GoalStackMagnet g in goals) g.StepMagnet(ValidationUtil.StepSeconds);
+            foreach (PieceStackMagnet c in cupMagnets) c.StepMagnet(ValidationUtil.StepSeconds);
+            Physics.Simulate(ValidationUtil.StepSeconds);
+        }
+    }
+
+    // ---- Shared --------------------------------------------------------------------------------
 
     private static void Quadrant(ValidationUtil.Checks checks, StringBuilder table, string name,
         List<StackPiece> goalA, List<StackPiece> goalB, FieldColour toggle, int red, int blue)

@@ -224,6 +224,18 @@ public class GoalStackMagnet : MonoBehaviour
         return false;
     }
 
+    // The pieces IN their places on this goal, bottom first, stopping at the first one still on its
+    // way down (everything above it is waiting on it). What the score counts. Read-only.
+    public void SeatedPieces(List<Rigidbody> into)
+    {
+        into.Clear();
+        foreach (Seated s in stack)
+        {
+            if (s.rb == null || !s.arrived) break;
+            into.Add(s.rb);
+        }
+    }
+
     // Human-readable stack contents ("Cup7@0.43, Pin3@1.29"), for diagnostics and the smoke test.
     public string DescribeStack()
     {
