@@ -179,7 +179,7 @@ public static partial class MatchValidation
         }
     }
 
-    private static Vector3 AxisOf(RollerSnap toggle)
+    internal static Vector3 AxisOf(RollerSnap toggle)
         => (toggle.transform.rotation * toggle.GetComponent<HingeJoint>().axis).normalized;
 
     private static void StepToggles(RollerSnap[] toggles, int steps)

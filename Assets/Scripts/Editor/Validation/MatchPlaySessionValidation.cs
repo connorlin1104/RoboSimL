@@ -1,0 +1,306 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Text.RegularExpressions;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.UI;
+using static HeadlessPlaySession;
+using static PlayRobot;
+using Look = PieceHalves.Look;
+using Object = UnityEngine.Object;
+
+// A REAL Play session, headless, on the lite field: the live score (MatchScoreboard) and the HUD
+// that shows it (MatchHud), as the game makes them.
+//
+// MatchValidation checks the rules, the stack reading, the Toggles and the Midfield in edit mode,
+// with everything stepped by hand. This is the half that only a running game shows: the scoreboard
+// made by the player's RobotSpawner, the goals' magnets and the Toggle's catch running by
+// themselves, the player's real robot tagged red, and the numbers reaching the screen.
+//
+//   - Where the HUD is: one slot left of Reset and one right of Camera, the size of those buttons, in
+//     the top row, on no button and inside the screen on an iPad and on an iPhone 13; it takes no
+//     touch, and draws just after its button (so a popup over the buttons covers it too).
+//   - The score as the field changes, every expected number worked out by hand from the manual:
+//       at the start                          0 - 0   the two yellow halves showing are nobody's
+//       a red/blue pin on RedSouth           5 - 0   its red half shows
+//       the North Toggle knocked to blue     5 - 10  north's yellow half is blue's
+//       the player's robot into the Midfield 23 - 10  8 for the robot, the central yellow is red's
+//       ...and back out                      5 - 10
+//     After each change has come to rest, the scoreboard and the HUD must both show it within
+//     ShowWithinSeconds: the score is live, not worked out once.
+//
+// HOW IT RUNS. In batch mode, WITHOUT -quit — see HeadlessPlaySession, the harness under it:
+//
+//   Unity -batchmode -nographics -projectPath . -executeMethod MatchPlaySessionValidation.RunBatch
+//         [-aiPlayOut <file>]
+//
+// Exit code 0 only if every claim held. No menu item, on purpose (it exits the editor). Gives the
+// player the test AI robot's model for the session and puts the selection back. The field scene is
+// opened and never saved; the pieces and the robot it moves are the test arranging the field.
+[InitializeOnLoad]
+public static class MatchPlaySessionValidation
+{
+    private const string Name = "MatchPlaySessionValidation";
+
+    private const float SettleSeconds = 4f;        // a goal takes 3 s to pull its starting pin into place (MatchValidation)
+    private const float ArriveSeconds = 8f;        // game time a dropped pin or a knocked Toggle gets to come to rest
+    private const float ParkSeconds = 1.5f;        // ...and a robot put down somewhere new
+    private const float ShowWithinSeconds = 0.6f;  // from a change at rest to the score and the HUD showing it
+    // A hard flick on the Toggle. Its catch stops it one stop on: FieldFeatureValidation measured 45 rad/s as one
+    // face (RollerSnap, catchOnArrival). A soft one never leaves the hook's window round its stop.
+    private const float KnockRadPerSec = 45f;
+    private const float InsideMidfield = 1f;       // how far inside the Midfield's corner the robot is parked
+    private const float Parked = 0.2f;             // units a parked robot may settle by
+
+    private static readonly (string name, Vector2 screen)[] Screens =
+    {
+        ("iPad (2732 x 2048)", new Vector2(2732f, 2048f)),
+        ("iPhone 13 (2532 x 1170)", new Vector2(2532f, 1170f)),
+    };
+
+    static MatchPlaySessionValidation() => Register(Name, Session, Restore, 300);
+
+    public static void RunBatch()
+    {
+        RequireBatchMode(Name);
+        EditorSceneManager.OpenScene(RoboSimPaths.LiteScene, OpenSceneMode.Single);
+        GiveThePlayer(Name, AddTestAiRobot.AiPrefabPath);
+        Begin(Name);
+    }
+
+    private static void Restore() => RestoreSelectedModel(Name);
+
+    private static IEnumerator Session()
+    {
+        KeepTheGameRunning();
+        Doing = "letting the field settle";
+        foreach (object _ in Hold(SettleSeconds)) yield return null;
+
+        MatchScoreboard board = Object.FindAnyObjectByType<MatchScoreboard>();
+        MatchHud hud = board != null ? board.GetComponent<MatchHud>() : null;
+        Claim(board != null && board.enabled && board.Layout != null,
+            "the player's RobotSpawner made a scoreboard, and it found the field");
+        Claim(hud != null && hud.enabled && hud.RedText != null && hud.BlueText != null, "...and the HUD that shows it");
+        if (board == null || board.Layout == null || hud == null || hud.RedText == null) yield break;
+
+        Doing = "checking where the HUD is";
+        HudPlacement(hud);
+
+        Doing = "reading the field at the start";
+        FieldLayout layout = board.Layout;
+        FieldLayout.Quadrant north = layout.Quadrants.FirstOrDefault(q => q.Name == "North");
+        FieldLayout.Quadrant south = layout.Quadrants.FirstOrDefault(q => q.Name == "South");
+        GoalStackMagnet central = layout.MidfieldGoal;
+        GoalStackMagnet northGoal = north?.Goals.FirstOrDefault(g => g.name == "GoalNeutralNorth");
+        GoalStackMagnet redSouth = south?.Goals.FirstOrDefault(g => g.name == "GoalRedSouth");
+        RollerSnap toggle = north?.Toggle;
+        RobotSpawner spawner = Object.FindObjectsByType<RobotSpawner>(FindObjectsInactive.Exclude)
+            .FirstOrDefault(s => s.SpawnedRobot != null && RobotAlliance.Of(s.SpawnedRobot.transform) == Alliance.Red);
+        GameObject robot = spawner != null ? spawner.SpawnedRobot : null;
+        Claim(central != null && central.name == "GoalNeutralCentral" && northGoal != null && toggle != null && redSouth != null,
+            $"Fixture: the lite field as this test knows it: GoalNeutralCentral in the Midfield ({(central != null ? central.name : "none")}), " +
+            $"GoalNeutralNorth and a Toggle in the North quadrant, GoalRedSouth in the South");
+        Claim(robot != null && robot.GetComponent<ArticulationBody>() != null,
+            $"Fixture: the player's robot is on the field and plays for red ({(robot != null ? robot.name : "none found")})");
+        if (central == null || northGoal == null || toggle == null || redSouth == null || robot == null) yield break;
+
+        // The live score on this field never tells a goal scored with another quadrant's Toggle from its
+        // own (only the north quadrant has one), so the pairing is checked as it is.
+        Claim(board.Goals.Count == 3 && board.Goals.All(g => g.Quadrant < 0
+                ? g.Goal == central
+                : g.Quadrant < layout.Quadrants.Count && layout.Quadrants[g.Quadrant].Goals.Contains(g.Goal)),
+            "The scoreboard scores each of the 3 goals with its own quadrant's owner, the central goal with the Midfield's (" +
+            string.Join(", ", board.Goals.Select(g => $"{g.Goal.name}: {(g.Quadrant < 0 ? "Midfield" : layout.Quadrants[g.Quadrant].Name)}")) + ")");
+
+        string centralStart = StackOf(central), northStart = StackOf(northGoal), southStart = StackOf(redSouth);
+        Claim(centralStart == "goal > pin Y/Y" && northStart == "goal > pin Y/Y" && southStart == "goal",
+            $"Fixture: the goals start as the manual's field has them: central '{centralStart}', north '{northStart}', " +
+            $"RedSouth '{southStart}' (expected a yellow pin on each neutral goal and RedSouth empty)");
+
+        foreach (object _ in Expect(board, hud, 0, 0,
+            "At the start, 0 - 0: the yellow halves showing on the central and north goals are nobody's (the North " +
+            "Toggle is yellow, and no robot is in the Midfield)")) yield return null;
+
+        // ---- A pin on RedSouth ----
+        Doing = "scoring a pin on GoalRedSouth";
+        Rigidbody pin = Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude).OrderBy(rb => rb.name).FirstOrDefault(rb =>
+            rb.name.StartsWith("PinRedBlue") && !rb.isKinematic && !GoalStackMagnet.IsClaimed(rb) && !PieceStackMagnet.IsClaimed(rb));
+        Claim(pin != null, "Fixture: a loose red/blue pin to score");
+        if (pin == null) yield break;
+        MatchValidation.Drop(redSouth, pin, Look.Blue, 0.5f);
+        float dropped = Time.time;
+        while (!redSouth.IsSeated(pin) && Time.time - dropped < ArriveSeconds) yield return null;
+        Claim(redSouth.IsSeated(pin) && StackOf(redSouth) == "goal > pin B/R",
+            $"Fixture: {pin.name} came to rest on GoalRedSouth blue half down ('{StackOf(redSouth)}', {Time.time - dropped:0.0} s)");
+        foreach (object _ in Expect(board, hud, 5, 0,
+            "A red/blue pin on RedSouth, blue half down, 5 - 0: the blue half is inside the goal and the red half shows")) yield return null;
+
+        // ---- The North Toggle knocked one stop on ----
+        Doing = "knocking the North Toggle";
+        Rigidbody toggleBody = toggle.GetComponent<Rigidbody>();
+        FieldColour before = ToggleReading.Showing(toggle, -north.Direction);
+        toggleBody.angularVelocity = MatchValidation.AxisOf(toggle) * KnockRadPerSec;
+        float knocked = Time.time;
+        yield return null;
+        while (!(toggle.Seated && ToggleReading.Showing(toggle, -north.Direction) != before) && Time.time - knocked < ArriveSeconds)
+            yield return null;
+        FieldColour after = ToggleReading.Showing(toggle, -north.Direction);
+        Claim(before == FieldColour.Yellow && after == FieldColour.Blue && toggle.Seated,
+            $"Fixture: the knock turned the North Toggle one stop on, from yellow to blue (MatchValidation's table: Yellow > " +
+            $"Blue > Red), and it came to rest (from {before} to {after}, seated {toggle.Seated}, {Time.time - knocked:0.0} s)");
+        foreach (object _ in Expect(board, hud, 5, 10,
+            "The North Toggle set to blue, 5 - 10: the yellow half showing on the north goal is blue's")) yield return null;
+
+        // ---- The player's robot into the Midfield, and out again ----
+        Doing = "parking the player's robot in the Midfield";
+        ArticulationBody root = robot.GetComponent<ArticulationBody>();
+        Vector3 home = root.transform.position;
+        Quaternion homeRotation = root.transform.rotation;
+        Bounds solid = SolidBounds(robot);
+        // The Midfield is turned 45 degrees: a point is inside when |dx| + |dz| from the centre is at most
+        // its half-diagonal. The robot's box comes nearest at its corner toward the centre; slide it
+        // straight along X until that corner is InsideMidfield inside, measured along X.
+        Vector2 centre = layout.Centre;
+        float halfDiagonal = FieldLayout.MidfieldInnerHalfWidth * Mathf.Sqrt(2f);
+        float dz = solid.min.z > centre.y ? solid.min.z - centre.y : solid.max.z < centre.y ? centre.y - solid.max.z : 0f;
+        float reach = solid.min.x - centre.x + dz;
+        Claim(solid.min.x > centre.x && reach > halfDiagonal,
+            $"Fixture: the player's robot starts outside the Midfield, on its +X side (x {solid.min.x:0.00} to {solid.max.x:0.00}, " +
+            $"z {solid.min.z:0.00} to {solid.max.z:0.00}: its nearest corner is {reach - halfDiagonal:0.00} outside)");
+        Vector3 parkAt = home + Vector3.right * (halfDiagonal - InsideMidfield - reach);
+        foreach (object _ in Park(root, parkAt, homeRotation)) yield return null;
+        float settled = Planar(parkAt, root.transform.position);
+        Claim(settled < Parked, $"Fixture: the robot stays where it was parked in the Midfield ({settled:0.000} units off)");
+        foreach (object _ in Expect(board, hud, 23, 10,
+            "The player's red robot in the Midfield, 23 - 10: 8 for the robot, and the yellow half showing on the central " +
+            "goal is now red's (1 robot to 0), 10 more")) yield return null;
+
+        Doing = "taking the robot back out";
+        foreach (object _ in Park(root, home, homeRotation)) yield return null;
+        foreach (object _ in Expect(board, hud, 5, 10,
+            "The robot back where it started, 5 - 10: the Midfield's 8 and the central yellow's 10 are gone again")) yield return null;
+
+        Doing = "timing a look at the field";
+        const int looks = 50;
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        var watch = Stopwatch.StartNew();
+        for (int i = 0; i < looks; i++) board.Look();
+        watch.Stop();
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        Note($"one look at the field took {watch.Elapsed.TotalMilliseconds / looks:0.000} ms in the editor and allocated " +
+             $"{bytes / looks} bytes (mean of {looks}); it looks every {MatchScoreboard.LookEverySeconds} s");
+    }
+
+    // Waits up to ShowWithinSeconds for the scoreboard AND the HUD to show red - blue, then says so.
+    private static IEnumerable Expect(MatchScoreboard board, MatchHud hud, int red, int blue, string what)
+    {
+        float from = Time.time;
+        while (!(board.Red == red && board.Blue == blue && Shows(hud.RedText.text, "RED", red) && Shows(hud.BlueText.text, "BLUE", blue))
+               && Time.time - from < ShowWithinSeconds)
+            yield return null;
+        Claim(board.Red == red && board.Blue == blue,
+            $"{what}. Scoreboard: red {board.Red}, blue {board.Blue}; Midfield robots red {board.RedRobotsInMidfield}, " +
+            $"blue {board.BlueRobotsInMidfield}; {string.Join(", ", board.Goals.Select(g => $"{g.Goal.name} {g.Score.Red}/{g.Score.Blue}"))}");
+        Claim(Shows(hud.RedText.text, "RED", red) && Shows(hud.BlueText.text, "BLUE", blue),
+            $"...and the HUD shows it within {ShowWithinSeconds} s (red panel '{hud.RedText.text}', blue panel " +
+            $"'{hud.BlueText.text}', after {Time.time - from:0.00} s)");
+    }
+
+    private static bool Shows(string text, string alliance, int points)
+    {
+        Match number = Regex.Match(text ?? string.Empty, @"(\d+)\s*$");
+        return text != null && text.Contains(alliance) && number.Success && int.Parse(number.Groups[1].Value) == points;
+    }
+
+    private static string StackOf(GoalStackMagnet goal)
+    {
+        var stack = new List<MatchRules.StackPiece>();
+        PieceHalves.ReadGoal(goal, stack);
+        return MatchValidation.Describe(stack);
+    }
+
+    // Moves the robot whole (an articulation root moves only by TeleportRoot) and waits for it to settle.
+    private static IEnumerable Park(ArticulationBody root, Vector3 at, Quaternion rotation)
+    {
+        root.TeleportRoot(at, rotation);
+        root.linearVelocity = Vector3.zero;
+        root.angularVelocity = Vector3.zero;
+        foreach (object _ in Hold(ParkSeconds)) yield return null;
+    }
+
+    // ---- Where the HUD is ----
+
+    private static void HudPlacement(MatchHud hud)
+    {
+        RectTransform reset = GameObject.Find(MatchHud.ResetButtonName)?.transform as RectTransform;
+        RectTransform camera = GameObject.Find(MatchHud.CameraButtonName)?.transform as RectTransform;
+        Canvas canvas = hud.RedPanel.GetComponentInParent<Canvas>()?.rootCanvas;
+        CanvasScaler scaler = canvas != null ? canvas.GetComponent<CanvasScaler>() : null;
+        bool scales = scaler != null && scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize &&
+                      scaler.screenMatchMode == CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+        Claim(reset != null && camera != null && scales,
+            "Fixture: the field has its Reset and Camera buttons, on a Canvas that scales with the screen (width and height matched)");
+        if (reset == null || camera == null || !scales) return;
+        var canvasRect = (RectTransform)canvas.transform;
+
+        Rect redOn = RectOn(hud.RedPanel, canvasRect, scaler.referenceResolution);
+        Rect resetOn = RectOn(reset, canvasRect, scaler.referenceResolution);
+        Rect blueOn = RectOn(hud.BluePanel, canvasRect, scaler.referenceResolution);
+        Rect cameraOn = RectOn(camera, canvasRect, scaler.referenceResolution);
+        Claim(Near(resetOn.xMin - redOn.xMax, MatchHud.Gap) && Near(redOn.yMin, resetOn.yMin) && Near(redOn.yMax, resetOn.yMax) &&
+              Near(redOn.width, resetOn.width),
+            $"The red score is a slot left of Reset, in its row and its size ({MatchHud.Gap} apart: red {Show(redOn)}, Reset {Show(resetOn)})");
+        Claim(Near(blueOn.xMin - cameraOn.xMax, MatchHud.Gap) && Near(blueOn.yMin, cameraOn.yMin) && Near(blueOn.yMax, cameraOn.yMax) &&
+              Near(blueOn.width, cameraOn.width),
+            $"The blue score is a slot right of Camera, in its row and its size (blue {Show(blueOn)}, Camera {Show(cameraOn)})");
+
+        Selectable[] controls = canvas.GetComponentsInChildren<Selectable>(true);
+        foreach ((string name, Vector2 screen) in Screens)
+        {
+            float logWidth = Mathf.Log(screen.x / scaler.referenceResolution.x, 2f);
+            float logHeight = Mathf.Log(screen.y / scaler.referenceResolution.y, 2f);
+            Vector2 size = screen / Mathf.Pow(2f, Mathf.Lerp(logWidth, logHeight, scaler.matchWidthOrHeight));
+            var whole = new Rect(Vector2.zero, size);
+            var clashes = new List<string>();
+            foreach (RectTransform panel in new[] { hud.RedPanel, hud.BluePanel })
+            {
+                Rect on = RectOn(panel, canvasRect, size);
+                if (!(whole.Contains(on.min) && whole.Contains(on.max))) clashes.Add($"{panel.name} off the screen at {Show(on)}");
+                foreach (Selectable control in controls)
+                {
+                    Rect other = RectOn((RectTransform)control.transform, canvasRect, size);
+                    if (on.Overlaps(other)) clashes.Add($"{panel.name} on {control.name} ({Show(on)} / {Show(other)})");
+                }
+            }
+            Claim(clashes.Count == 0,
+                $"On an {name} screen ({size.x:0} x {size.y:0} on the Canvas) the scores are inside the screen and on none of its " +
+                $"{controls.Length} buttons{(clashes.Count > 0 ? ": " + string.Join("; ", clashes) : string.Empty)}");
+        }
+
+        Graphic[] graphics = hud.RedPanel.GetComponentsInChildren<Graphic>(true).Concat(hud.BluePanel.GetComponentsInChildren<Graphic>(true)).ToArray();
+        Claim(graphics.Length >= 4 && graphics.All(g => !g.raycastTarget),
+            $"Nothing on the scores takes a touch ({graphics.Count(g => g.raycastTarget)} of {graphics.Length} graphics would)");
+        Claim(hud.RedPanel.GetSiblingIndex() == reset.GetSiblingIndex() + 1 && hud.BluePanel.GetSiblingIndex() == camera.GetSiblingIndex() + 1 &&
+              hud.RedPanel.parent == reset.parent && hud.BluePanel.parent == camera.parent,
+            "Each score is drawn just after its button, so whatever covers the buttons covers it too");
+    }
+
+    // Where `rect` is on a Canvas of `canvasSize`, from its anchors and offsets up through its parents,
+    // without the Canvas having to be that size now.
+    private static Rect RectOn(RectTransform rect, RectTransform canvas, Vector2 canvasSize)
+    {
+        if (rect == canvas || rect.parent == null) return new Rect(Vector2.zero, canvasSize);
+        Rect parent = RectOn((RectTransform)rect.parent, canvas, canvasSize);
+        Vector2 min = parent.min + Vector2.Scale(parent.size, rect.anchorMin) + rect.offsetMin;
+        Vector2 max = parent.min + Vector2.Scale(parent.size, rect.anchorMax) + rect.offsetMax;
+        return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+    }
+
+    private static bool Near(float a, float b) => Mathf.Abs(a - b) < 0.5f;
+
+    private static string Show(Rect r) => $"x {r.xMin:0} to {r.xMax:0}, y {r.yMin:0} to {r.yMax:0}";
+}

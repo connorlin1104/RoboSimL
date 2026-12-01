@@ -1,0 +1,100 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+// The match score, live: what each alliance would have if the match ended now (game manual v2.1,
+// SC2 to SC6), worked out from the field four times a second.
+//
+// One per field scene, made at runtime by the player's RobotSpawner (Begin) on an object of its own,
+// with the HUD that shows it (MatchHud). Nothing is authored into the field scenes or the robots.
+//
+// Each time it looks:
+//   - every quadrant goal's stack (PieceHalves.ReadGoal), its yellow owned by the colour that
+//     quadrant's Toggle is set to (ToggleReading);
+//   - the Midfield goal's stack, its yellow owned by the alliance with more robots in the Midfield;
+//   - 8 for every robot in the Midfield. The manual counts them at the end of the match; while it
+//     runs, the score shows what they would earn if it ended now.
+// MatchRules does the arithmetic. Four times a second is quicker than a person reads a changing
+// number, and keeps the overlap queries (one per Toggle panel, one for the Midfield) off most frames.
+public sealed class MatchScoreboard : MonoBehaviour
+{
+    public const float LookEverySeconds = 0.25f;
+
+    // One goal and what it is worth now, for a breakdown.
+    public struct GoalEntry
+    {
+        public GoalStackMagnet Goal;
+        public int Quadrant;                 // index into Layout.Quadrants; -1 for the Midfield goal
+        public MatchRules.GoalScore Score;
+    }
+
+    public int Red { get; private set; }
+    public int Blue { get; private set; }
+    public int RedRobotsInMidfield { get; private set; }
+    public int BlueRobotsInMidfield { get; private set; }
+    public IReadOnlyList<GoalEntry> Goals => goals;
+    public FieldLayout Layout { get; private set; }
+
+    private GoalEntry[] goals = new GoalEntry[0];
+    private Alliance[] owners = new Alliance[0];
+    private readonly List<MatchRules.StackPiece> stack = new List<MatchRules.StackPiece>();
+    private float nextLook;
+
+    // Called by the player's RobotSpawner as its field scene wakes.
+    public static MatchScoreboard Begin(Scene scene)
+    {
+        var host = new GameObject("Match");
+        SceneManager.MoveGameObjectToScene(host, scene);
+        MatchScoreboard board = host.AddComponent<MatchScoreboard>();
+        host.AddComponent<MatchHud>();
+        return board;
+    }
+
+    void Start()
+    {
+        if (!FieldLayout.TryBuild(out FieldLayout layout))
+        {
+            Debug.LogWarning("MatchScoreboard: no perimeter walls to find the field by, so nothing is scored.", this);
+            enabled = false;
+            return;
+        }
+        Layout = layout;
+        var list = new List<GoalEntry>();
+        for (int q = 0; q < layout.Quadrants.Count; q++)
+            foreach (GoalStackMagnet goal in layout.Quadrants[q].Goals) list.Add(new GoalEntry { Goal = goal, Quadrant = q });
+        if (layout.MidfieldGoal != null) list.Add(new GoalEntry { Goal = layout.MidfieldGoal, Quadrant = -1 });
+        goals = list.ToArray();
+        owners = new Alliance[layout.Quadrants.Count];
+        Look();
+    }
+
+    void Update()
+    {
+        if (Time.time >= nextLook) Look();
+    }
+
+    // Works the score out from the field as it is now.
+    public void Look()
+    {
+        nextLook = Time.time + LookEverySeconds;
+        IReadOnlyList<FieldLayout.Quadrant> quadrants = Layout.Quadrants;
+        for (int q = 0; q < quadrants.Count; q++)
+            owners[q] = quadrants[q].Goals.Count > 0 ? MatchRules.OwnerOf(quadrants[q].ToggleColour) : Alliance.None;
+        Layout.RobotsInMidfield(out int redRobots, out int blueRobots);
+        Alliance midfieldOwner = MatchRules.MidfieldOwner(redRobots, blueRobots);
+
+        int red = MatchRules.MidfieldPoints(redRobots), blue = MatchRules.MidfieldPoints(blueRobots);
+        for (int i = 0; i < goals.Length; i++)
+        {
+            PieceHalves.ReadGoal(goals[i].Goal, stack);
+            MatchRules.GoalScore score = MatchRules.ScoreGoal(stack, goals[i].Quadrant >= 0 ? owners[goals[i].Quadrant] : midfieldOwner);
+            goals[i].Score = score;
+            red += score.Red;
+            blue += score.Blue;
+        }
+        RedRobotsInMidfield = redRobots;
+        BlueRobotsInMidfield = blueRobots;
+        Red = red;
+        Blue = blue;
+    }
+}

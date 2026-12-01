@@ -112,6 +112,9 @@ public class RobotSpawner : MonoBehaviour
     {
         if (watchOnly) return;
 
+        // The field is scored whether or not a robot makes it onto it.
+        MatchScoreboard.Begin(gameObject.scene);
+
         if (catalog == null)
         {
             Debug.LogWarning("RobotSpawner: no catalog assigned — no robot spawned.", this);

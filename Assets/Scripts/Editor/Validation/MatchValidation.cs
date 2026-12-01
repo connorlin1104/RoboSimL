@@ -311,7 +311,7 @@ public static partial class MatchValidation
     // Stand `piece` up with its half of look `down` at the bottom, at rest `above` units over the
     // goal's next slot. Which way up is worked out HERE, from the half meshes' own offsets — never by
     // asking PieceHalves which half is lower, since that is what is being checked.
-    private static void Drop(GoalStackMagnet goal, Rigidbody piece, Look down, float above)
+    internal static void Drop(GoalStackMagnet goal, Rigidbody piece, Look down, float above)
     {
         Vector3 axis = piece.rotation * PieceGeometry.MeasureUpAxis(piece);
         Quaternion upright = Quaternion.FromToRotation(axis, Vector3.up) * piece.rotation;
@@ -377,7 +377,7 @@ public static partial class MatchValidation
         checks.That(got == expected, $"{name}: the Midfield goal's yellow should be owned by {expected}, got {got}.");
     }
 
-    private static string Describe(List<StackPiece> stack)
+    internal static string Describe(List<StackPiece> stack)
     {
         var parts = new List<string> { "goal" };
         foreach (StackPiece p in stack)

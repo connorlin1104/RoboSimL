@@ -81,33 +81,38 @@ internal static class HeadlessPlaySession
                 $"{name} ends by exiting the editor, so it only runs in batch mode (see the usage in HeadlessPlaySession).");
     }
 
-    // Enters Play and runs the session registered as `name`. The last call of a RunBatch.
     // The common start of an AI Play session: the player is given the test AI robot's model (so the
     // player's robot is the robot the AI drives), LiteScene opens with a fresh test AI robot in it, and
     // the player's own selection is kept under `name` for RestoreSelectedModel. Returns the spawner.
     public static AiRobotSpawner StartAiSession(string name)
     {
         RequireBatchMode(name);
-        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
+        UnityEngine.SceneManagement.Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.LiteScene, OpenSceneMode.Single);
+        AiRobotSpawner spawner = AddTestAiRobot.AddFresh(scene, out List<string> blockers);
+        if (blockers.Count > 0)
+            throw new InvalidOperationException(
+                "The test AI robot's spot is not clear: it would spawn inside " + string.Join(", ", blockers));
+        GiveThePlayer(name, AddTestAiRobot.AiPrefabPath);
+        return spawner;
+    }
+
+    // Selects the built-in robot at `prefabPath` as the player's for the session, whatever this
+    // machine has selected, and keeps that selection under `name` for RestoreSelectedModel.
+    public static void GiveThePlayer(string name, string prefabPath)
+    {
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
         RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
         RobotModelCatalog.Entry entry = catalog != null && prefab != null
             ? catalog.models.FirstOrDefault(e => e != null && e.prefab == prefab)
             : null;
         if (entry == null)
             throw new InvalidOperationException(
-                $"The catalog has no entry for {AddTestAiRobot.AiPrefabPath}, so the player cannot be given that robot.");
-
-        UnityEngine.SceneManagement.Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.LiteScene, OpenSceneMode.Single);
-        AiRobotSpawner spawner = AddTestAiRobot.AddFresh(scene, out List<string> blockers);
-        if (blockers.Count > 0)
-            throw new InvalidOperationException(
-                "The test AI robot's spot is not clear: it would spawn inside " + string.Join(", ", blockers));
+                $"The catalog has no entry for {prefabPath}, so the player cannot be given that robot.");
 
         SessionState.SetBool(name + ".HadModel", PlayerPrefs.HasKey(RobotModelCatalog.SelectedModelPrefKey));
         SessionState.SetString(name + ".Model", PlayerPrefs.GetString(RobotModelCatalog.SelectedModelPrefKey, string.Empty));
         PlayerPrefs.SetString(RobotModelCatalog.SelectedModelPrefKey, entry.id);
         PlayerPrefs.Save();
-        return spawner;
     }
 
     public static void RestoreSelectedModel(string name)
@@ -118,6 +123,7 @@ internal static class HeadlessPlaySession
         PlayerPrefs.Save();
     }
 
+    // Enters Play and runs the session registered as `name`. The last call of a RunBatch.
     public static void Begin(string name)
     {
         RequireBatchMode(name);
