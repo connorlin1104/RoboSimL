@@ -24,6 +24,8 @@ using Look = PieceHalves.Look;
 //         real columns are built, a cup and a red/blue pin each, stood up which way round this file
 //         chooses — so which half reads as lower is checked against how the pieces were really put
 //         down — and a piece still sliding into place must not be counted yet.
+// Layout: (MatchValidation.Layout.cs) which goals and Toggle each quadrant holds, on both fields,
+//         and the Midfield's size measured again off the white tape.
 //
 // The result lists every case, so it can be read against the manual. A stack is written bottom
 // first; a pin as lower/upper colour (B/R = blue half down, red half up); a cup by which way its
@@ -31,7 +33,7 @@ using Look = PieceHalves.Look;
 //
 // Usage: Tools > RoboSim > Validate > Validate Match Scoring.
 // Batch: -executeMethod MatchValidation.RunBatchValidate (editor closed).
-public static class MatchValidation
+public static partial class MatchValidation
 {
     private const string Title = "Validate Match Scoring";
 
@@ -53,6 +55,7 @@ public static class MatchValidation
         try
         {
             Pieces(checks, table);
+            Layout(checks, table);
             Goals(checks, table);
         }
         finally

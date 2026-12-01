@@ -49,6 +49,9 @@ public class AiRobotSpawner : MonoBehaviour
              "Target. None = it keeps what it fetched.")]
     [SerializeField] private GoalStackMagnet scoreOn;
 
+    [Tooltip("The alliance the AI robot plays for. The player's robot is red.")]
+    [SerializeField] private Alliance alliance = Alliance.Blue;
+
     // The AI robot this spawner made, or null if it made none.
     public GameObject SpawnedRobot { get; private set; }
 
@@ -79,6 +82,7 @@ public class AiRobotSpawner : MonoBehaviour
         RobotSpawner fieldRules = FindAnyObjectByType<RobotSpawner>();
 
         SpawnedRobot = AiRobot.Spawn(prefab, spawnPosition, RobotSpawner.SpawnRotation(spawnEuler, prefab));
+        RobotAlliance.Set(SpawnedRobot, alliance);
         RobotSpawner.Watching(SpawnedRobot, spawnPosition, fieldRules, transform);
         driver = SpawnedRobot.GetComponent<AiDriver>();
         picker = SpawnedRobot.GetComponent<AiPickup>();

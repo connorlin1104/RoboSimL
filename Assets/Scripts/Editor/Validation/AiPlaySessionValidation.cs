@@ -136,6 +136,8 @@ public static class AiPlaySessionValidation
         Claim(aiLean < 10f && playerLean < 10f, $"both robots are upright (AI {aiLean:F1}, player {playerLean:F1} degrees off vertical)");
         AiRobotSpawner aiSpawner = Object.FindAnyObjectByType<AiRobotSpawner>();
         Claim(aiSpawner != null && aiSpawner.SpawnedRobot == ai.gameObject, "the AI robot is the one AiRobotSpawner reports");
+        Claim(RobotAlliance.Of(player) == Alliance.Red && RobotAlliance.Of(ai) == Alliance.Blue,
+            $"the player's robot plays for red and the AI robot for blue (got {RobotAlliance.Of(player)} and {RobotAlliance.Of(ai)})");
 
         GameObject tagged = GameObject.FindGameObjectWithTag(AiRobot.PlayerTag);
         Claim(tagged != null && tagged.GetComponentInParent<RobotMotorController>() == player &&

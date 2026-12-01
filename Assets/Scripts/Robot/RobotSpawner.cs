@@ -223,6 +223,9 @@ public class RobotSpawner : MonoBehaviour
         if (robot == null) return;
 
         spawnedRobot = robot;
+        // The player's robot. A robot only watched here is someone else's, and its spawner says
+        // whose (AiRobotSpawner).
+        if (!watchOnly) RobotAlliance.Set(robot, Alliance.Red);
         spawnedRoot = robot.GetComponent<ArticulationBody>();
         spawnedBodies = robot.GetComponentsInChildren<ArticulationBody>(true);
 
