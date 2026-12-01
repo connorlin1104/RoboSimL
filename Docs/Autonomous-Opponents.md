@@ -10,8 +10,9 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - The autonomous period is deferred — handled later as its own scripted routine.
 
 ## Where we are (2026-11-30)
-- Branch `ai-slice1`. Nothing of the AI is merged to main.
-- **Refactor done on branch `refactor`** (from `ai-slice1`, 11-29 to 11-30): same behaviour, robot fields frozen.
+- All on `main` and pushed (11-30): slice 1 and the refactor merged in `8b26447`. Work on main from here.
+  - The LiteScene test AI robot was removed (`7555146`). To try the AI: Tools > RoboSim > AI > Add Test AI Robot, then set its Score On.
+- **Refactor done** (11-29 to 11-30): same behaviour, robot fields frozen.
   - Scripts 79,887 -> 77,051 lines; the biggest files split (BuildHomeScene, ClawBuilder, RobotMotorController).
   - Shared helpers: `Checks.Report`, `TestRobot`, `EditorUtil`, `MechanismRegistry`, `RobotSelfCollision`, `RobotRoot`.
 - **Slice 1 — one AI v3 scores on its own: 1a to 1e are built and checked. 1f is left.**
