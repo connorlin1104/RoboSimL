@@ -216,6 +216,26 @@ public static class FieldSceneSettings
     }
 }
 
+// Whether Drive plays a timed match (Settings > Robot > Match). On: the field opens on a 1:45 clock
+// under the red score; at 0:00 the buzzer stops every robot and the final score comes up (MatchClock).
+// Off: free drive with no clock, as before the clock existed. Read as the field wakes, so flipping it
+// takes effect on the next Drive.
+public static class MatchTimerSettings
+{
+    public const string PrefKey = "MatchTimer";
+    public const bool DefaultOn = false;
+
+    // The driver-controlled period of a match (game manual): 1:45. The 15 s autonomous period before
+    // it is not played.
+    public const float MatchSeconds = 105f;
+
+    public static bool On
+    {
+        get => SettingsPrefs.GetBool(PrefKey, DefaultOn);
+        set => SettingsPrefs.SetBool(PrefKey, value);
+    }
+}
+
 // How large the on-screen driving joysticks are drawn. The joysticks are authored at a fixed pixel
 // size that reads fine on a large editor Game view but feels cramped on a physically small phone,
 // since the canvas scales by screen size and keeps them the same *proportion* everywhere.

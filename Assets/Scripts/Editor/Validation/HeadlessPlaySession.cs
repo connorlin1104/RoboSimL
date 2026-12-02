@@ -29,6 +29,11 @@ using UnityEngine.InputSystem;
 // from its own static constructor (which runs again after the reload), and the steps themselves are
 // built after the reload, in Play.
 //
+// Every session runs with Match Timer OFF, whatever this machine has it set to, and Finish puts the
+// setting back: the batch editor reads the same PlayerPrefs as the GUI editor, and a 1:45 buzzer in
+// the middle of a two-minute AI session would stop every robot in it. A session that wants a clock
+// starts one itself (MatchClock.StartMatch).
+//
 // A validator's RunBatch: RequireBatchMode, open and prepare its scene, stash what its session will
 // need in SessionState, then Begin. Its session is an IEnumerator stepped once per editor update —
 // `yield return null` waits a frame, and Hold waits out game time.
@@ -40,6 +45,8 @@ internal static class HeadlessPlaySession
     private const string StartKey = Prefix + "Start";
     private const string OutKey = Prefix + "Out";
     private const string FailFastKey = Prefix + "FailFast";
+    private const string HadTimerKey = Prefix + "HadMatchTimer";
+    private const string TimerKey = Prefix + "MatchTimer";
 
     public const float Rest = 2.5f; // seconds given to a robot to roll out and stop
 
@@ -133,6 +140,9 @@ internal static class HeadlessPlaySession
         SessionState.SetBool(FailFastKey, Array.IndexOf(args, "-aiPlayFailFast") >= 0);
         SessionState.SetString(RunningKey, name);
         SessionState.SetFloat(StartKey, (float)EditorApplication.timeSinceStartup);
+        SessionState.SetBool(HadTimerKey, PlayerPrefs.HasKey(MatchTimerSettings.PrefKey));
+        SessionState.SetBool(TimerKey, MatchTimerSettings.On);
+        MatchTimerSettings.On = false;
         // Hooked here as well as in the static constructor: with domain reload switched off in the
         // Enter Play Mode options, that constructor never runs again.
         Hook();
@@ -197,6 +207,9 @@ internal static class HeadlessPlaySession
 
         try { entry?.restore?.Invoke(); }
         catch (Exception e) { problems.Add($"putting things back threw: {e}"); }
+        if (SessionState.GetBool(HadTimerKey, false)) MatchTimerSettings.On = SessionState.GetBool(TimerKey, false);
+        else PlayerPrefs.DeleteKey(MatchTimerSettings.PrefKey);
+        PlayerPrefs.Save();
 
         string verdict = problems.Count == 0
             ? $"PLAY RESULT: PASSED ({claims} claims)"

@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.InputSystem.OnScreen;
 using UnityEngine.UI;
 using static HeadlessPlaySession;
 using static PlayRobot;
@@ -22,8 +23,11 @@ using Object = UnityEngine.Object;
 // themselves, the player's real robot tagged red, and the numbers reaching the screen.
 //
 //   - Where the HUD is: one slot left of Reset and one right of Camera, the size of those buttons, in
-//     the top row, on no button and inside the screen on an iPad and on an iPhone 13; it takes no
-//     touch, and draws just after its button (so a popup over the buttons covers it too).
+//     the top row, with the match clock's slot under the red one and the final panel under the row;
+//     all of it on no button or on-screen stick and inside the screen on an iPad and on an iPhone 13;
+//     it takes no touch, and each panel draws just after the one it stands by (so a popup over the
+//     buttons covers it too). The clock and the final panel are hidden here (no match is on) but
+//     placed, so their places are checked. MatchClockSessionValidation runs a match.
 //   - The score as the field changes, every expected number worked out by hand from the manual:
 //       at the start                          0 - 0   the two yellow halves showing are nobody's
 //       a red/blue pin on RedSouth           5 - 0   its red half shows
@@ -257,8 +261,16 @@ public static class MatchPlaySessionValidation
         Claim(Near(blueOn.xMin - cameraOn.xMax, MatchHud.Gap) && Near(blueOn.yMin, cameraOn.yMin) && Near(blueOn.yMax, cameraOn.yMax) &&
               Near(blueOn.width, cameraOn.width),
             $"The blue score is a slot right of Camera, in its row and its size (blue {Show(blueOn)}, Camera {Show(cameraOn)})");
+        Rect clockOn = RectOn(hud.ClockPanel, canvasRect, scaler.referenceResolution);
+        Claim(Near(redOn.yMin - clockOn.yMax, MatchHud.Gap) && Near(clockOn.xMin, redOn.xMin) && Near(clockOn.xMax, redOn.xMax) &&
+              Near(clockOn.height, redOn.height),
+            $"The clock is a slot under the red score, its size ({MatchHud.Gap} apart: clock {Show(clockOn)}, red {Show(redOn)})");
 
-        Selectable[] controls = canvas.GetComponentsInChildren<Selectable>(true);
+        RectTransform[] panels = { hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel };
+        // Everything on the screen a finger can be meant for: the buttons, and the sticks.
+        RectTransform[] controls = canvas.GetComponentsInChildren<Selectable>(true).Select(c => (RectTransform)c.transform)
+            .Concat(canvas.GetComponentsInChildren<OnScreenControl>(true).Select(c => (RectTransform)c.transform))
+            .Distinct().ToArray();
         foreach ((string name, Vector2 screen) in Screens)
         {
             float logWidth = Mathf.Log(screen.x / scaler.referenceResolution.x, 2f);
@@ -266,27 +278,31 @@ public static class MatchPlaySessionValidation
             Vector2 size = screen / Mathf.Pow(2f, Mathf.Lerp(logWidth, logHeight, scaler.matchWidthOrHeight));
             var whole = new Rect(Vector2.zero, size);
             var clashes = new List<string>();
-            foreach (RectTransform panel in new[] { hud.RedPanel, hud.BluePanel })
+            foreach (RectTransform panel in panels)
             {
                 Rect on = RectOn(panel, canvasRect, size);
                 if (!(whole.Contains(on.min) && whole.Contains(on.max))) clashes.Add($"{panel.name} off the screen at {Show(on)}");
-                foreach (Selectable control in controls)
+                foreach (RectTransform control in controls)
                 {
-                    Rect other = RectOn((RectTransform)control.transform, canvasRect, size);
+                    Rect other = RectOn(control, canvasRect, size);
                     if (on.Overlaps(other)) clashes.Add($"{panel.name} on {control.name} ({Show(on)} / {Show(other)})");
                 }
             }
             Claim(clashes.Count == 0,
-                $"On an {name} screen ({size.x:0} x {size.y:0} on the Canvas) the scores are inside the screen and on none of its " +
-                $"{controls.Length} buttons{(clashes.Count > 0 ? ": " + string.Join("; ", clashes) : string.Empty)}");
+                $"On an {name} screen ({size.x:0} x {size.y:0} on the Canvas) the scores, the clock and the final panel are inside " +
+                $"the screen and on none of its {controls.Length} buttons and sticks{(clashes.Count > 0 ? ": " + string.Join("; ", clashes) : string.Empty)}");
         }
 
-        Graphic[] graphics = hud.RedPanel.GetComponentsInChildren<Graphic>(true).Concat(hud.BluePanel.GetComponentsInChildren<Graphic>(true)).ToArray();
-        Claim(graphics.Length >= 4 && graphics.All(g => !g.raycastTarget),
-            $"Nothing on the scores takes a touch ({graphics.Count(g => g.raycastTarget)} of {graphics.Length} graphics would)");
+        Graphic[] graphics = panels.SelectMany(p => p.GetComponentsInChildren<Graphic>(true)).ToArray();
+        Claim(graphics.Length >= 8 && graphics.All(g => !g.raycastTarget),
+            $"Nothing on the scores, the clock or the final panel takes a touch ({graphics.Count(g => g.raycastTarget)} of " +
+            $"{graphics.Length} graphics would)");
         Claim(hud.RedPanel.GetSiblingIndex() == reset.GetSiblingIndex() + 1 && hud.BluePanel.GetSiblingIndex() == camera.GetSiblingIndex() + 1 &&
-              hud.RedPanel.parent == reset.parent && hud.BluePanel.parent == camera.parent,
-            "Each score is drawn just after its button, so whatever covers the buttons covers it too");
+              hud.ClockPanel.GetSiblingIndex() == hud.RedPanel.GetSiblingIndex() + 1 &&
+              hud.FinalPanel.GetSiblingIndex() == hud.BluePanel.GetSiblingIndex() + 1 &&
+              panels.All(p => p.parent == reset.parent) && camera.parent == reset.parent,
+            "Each score is drawn just after its button, the clock just after the red score and the final panel just after the " +
+            "blue, so whatever covers the buttons covers them too");
     }
 
     // Where `rect` is on a Canvas of `canvasSize`, from its anchors and offsets up through its parents,

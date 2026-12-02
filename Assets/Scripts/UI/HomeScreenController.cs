@@ -96,6 +96,8 @@ public class HomeScreenController : MonoBehaviour
     [SerializeField] private Toggle reverseDriveToggle;
     [Tooltip("Checkbox for the lite field (persisted via FieldSceneSettings). Loads the stripped-down LiteScene instead of the full field — far cheaper to run.")]
     [SerializeField] private Toggle liteFieldToggle;
+    [Tooltip("Checkbox for the match timer (persisted via MatchTimerSettings). On, Drive plays a 1:45 match that ends on a buzzer and a final score.")]
+    [SerializeField] private Toggle matchTimerToggle;
 
     [Header("Performance")]
     [Tooltip("Checkbox for the performance readout (persisted via PerformanceStatsSettings). Puts PerfOverlay up — frame times, heat, memory — and logs them to the app's Files folder.")]
@@ -168,6 +170,7 @@ public class HomeScreenController : MonoBehaviour
         InitAutomaticMatchloadControl();
         InitReverseDriveControl();
         InitLiteFieldControl();
+        InitMatchTimerControl();
         InitPerformanceStatsControl();
         InitHomeStageControl();
         InitDriveFeelControls();
@@ -844,6 +847,12 @@ public class HomeScreenController : MonoBehaviour
     // reads the setting at load time, so flipping it takes effect on the next Drive.
     private void InitLiteFieldControl() =>
         BindToggle(liteFieldToggle, FieldSceneSettings.UseLiteField, v => FieldSceneSettings.UseLiteField = v);
+
+    // --- Match timer ---
+
+    // Same pattern; MatchClock reads the setting as the field wakes, so it takes effect on the next Drive.
+    private void InitMatchTimerControl() =>
+        BindToggle(matchTimerToggle, MatchTimerSettings.On, v => MatchTimerSettings.On = v);
 
     // --- Performance stats ---
 

@@ -398,6 +398,12 @@ public partial class BuildHomeScene
             "Lite Field (faster)", FieldSceneSettings.DefaultUseLiteField);
         SetLayoutHeight(liteFieldToggle.gameObject, 64f);
 
+        // The match clock: checkbox (persisted via MatchTimerSettings). On, Drive plays a 1:45 match
+        // that ends on a buzzer and a final score; off, free drive.
+        Toggle matchTimerToggle = CreateToggle("MatchTimerToggle", robotPage.transform,
+            "Match Timer (1:45)", MatchTimerSettings.DefaultOn);
+        SetLayoutHeight(matchTimerToggle.gameObject, 64f);
+
         // The performance readout: checkbox (persisted via PerformanceStatsSettings), acting at once through
         // PerfOverlay. A visible switch rather than a hidden gesture — App Review treats a feature hidden from the
         // reviewer as a guideline 2.3.1 problem, and the TestFlight build is the build that gets submitted.
@@ -593,6 +599,7 @@ public partial class BuildHomeScene
         so.FindProperty("automaticMatchloadToggle").objectReferenceValue = autoMatchloadToggle;
         so.FindProperty("reverseDriveToggle").objectReferenceValue = reverseDriveToggle;
         so.FindProperty("liteFieldToggle").objectReferenceValue = liteFieldToggle;
+        so.FindProperty("matchTimerToggle").objectReferenceValue = matchTimerToggle;
         so.FindProperty("performanceStatsToggle").objectReferenceValue = performanceStatsToggle;
         so.FindProperty("homeStageButton").objectReferenceValue = homeStageButton;
         so.FindProperty("stageView").objectReferenceValue = stageView;

@@ -325,7 +325,7 @@ public partial class BuildHomeScene
     {
         "catalog", "controllerConfig", "controlsLayout", "loadingOverlay", "homeStage", "titleDock",
         "publicModelListParent", "privateModelListParent", "privateEmptyLabel", "modelButtonTemplate",
-        "publicListViewport", "privateListViewport", "automaticMatchloadToggle", "liteFieldToggle",
+        "publicListViewport", "privateListViewport", "automaticMatchloadToggle", "liteFieldToggle", "matchTimerToggle",
         "reverseDriveToggle", "performanceStatsToggle", "homeStageButton", "stageView", "robotCodeInput",
         "robotCodeStatusLabel", "yourCodesLabel", "submitRobot", "uploadConfig", "inboxNotice", "inboxLabel",
         "inboxMessageLabel", "inboxMessageViewport", "inboxActionLabel", "settingsScroll",

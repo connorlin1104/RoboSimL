@@ -6,7 +6,8 @@ using UnityEngine.SceneManagement;
 // SC2 to SC6), worked out from the field four times a second.
 //
 // One per field scene, made at runtime by the player's RobotSpawner (Begin) on an object of its own,
-// with the HUD that shows it (MatchHud). Nothing is authored into the field scenes or the robots.
+// with the match clock (MatchClock) and the HUD that shows both (MatchHud). Nothing is authored into
+// the field scenes or the robots.
 //
 // Each time it looks:
 //   - every quadrant goal's stack (PieceHalves.ReadGoal), its yellow owned by the colour that
@@ -14,6 +15,7 @@ using UnityEngine.SceneManagement;
 //   - the Midfield goal's stack, its yellow owned by the alliance with more robots in the Midfield;
 //   - 8 for every robot in the Midfield. The manual counts them at the end of the match; while it
 //     runs, the score shows what they would earn if it ended now.
+// When a timed match ends, MatchClock freezes it (Freeze): one last look, and that is the final score.
 // MatchRules does the arithmetic. Four times a second is quicker than a person reads a changing
 // number, and keeps the overlap queries (one per Toggle panel, one for the Midfield) off most frames.
 public sealed class MatchScoreboard : MonoBehaviour
@@ -28,12 +30,24 @@ public sealed class MatchScoreboard : MonoBehaviour
         public MatchRules.GoalScore Score;
     }
 
+    // One alliance's points by where they came from, for the final score.
+    public struct Tally
+    {
+        public int PinHalves;     // Scored halves in the alliance's own colour
+        public int YellowHalves;  // Scored yellow halves it owns
+        public int Robots;        // its robots in the Midfield
+
+        public int Points => PinHalves * MatchRules.AlliancePinHalfPoints + YellowHalves * MatchRules.YellowPinHalfPoints +
+                             Robots * MatchRules.MidfieldRobotPoints;
+    }
+
     public int Red { get; private set; }
     public int Blue { get; private set; }
     public int RedRobotsInMidfield { get; private set; }
     public int BlueRobotsInMidfield { get; private set; }
     public IReadOnlyList<GoalEntry> Goals => goals;
     public FieldLayout Layout { get; private set; }
+    public bool Frozen { get; private set; }
 
     private GoalEntry[] goals = new GoalEntry[0];
     private Alliance[] owners = new Alliance[0];
@@ -46,6 +60,7 @@ public sealed class MatchScoreboard : MonoBehaviour
         var host = new GameObject("Match");
         SceneManager.MoveGameObjectToScene(host, scene);
         MatchScoreboard board = host.AddComponent<MatchScoreboard>();
+        host.AddComponent<MatchClock>();
         host.AddComponent<MatchHud>();
         return board;
     }
@@ -70,7 +85,25 @@ public sealed class MatchScoreboard : MonoBehaviour
 
     void Update()
     {
-        if (Time.time >= nextLook) Look();
+        if (!Frozen && Time.time >= nextLook) Look();
+    }
+
+    // The final score: one last look at the field, and never another.
+    public void Freeze()
+    {
+        if (enabled && Layout != null) Look();
+        Frozen = true;
+    }
+
+    public Tally TallyFor(Alliance alliance)
+    {
+        var tally = new Tally { Robots = alliance == Alliance.Red ? RedRobotsInMidfield : alliance == Alliance.Blue ? BlueRobotsInMidfield : 0 };
+        foreach (GoalEntry entry in goals)
+        {
+            tally.PinHalves += alliance == Alliance.Red ? entry.Score.RedHalves : alliance == Alliance.Blue ? entry.Score.BlueHalves : 0;
+            if (alliance != Alliance.None && entry.Score.YellowOwner == alliance) tally.YellowHalves += entry.Score.YellowHalves;
+        }
+        return tally;
     }
 
     // Works the score out from the field as it is now.
