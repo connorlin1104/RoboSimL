@@ -9,9 +9,13 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - AI robots are 654V_v3 only for now (the one meta robot).
 - The autonomous period is deferred — handled later as its own scripted routine.
 
-## Where we are (2026-11-30)
-- All on `main` and pushed (11-30): slice 1 and the refactor merged in `8b26447`. Work on main from here.
+## Where we are (2026-12-01)
+- Work is on `main`. Slice 1 and the refactor merged in `8b26447` (11-30, pushed).
   - The LiteScene test AI robot was removed (`7555146`). To try the AI: Tools > RoboSim > AI > Add Test AI Robot, then set its Score On.
+- **Slice 2 — score counter, match clock, alliances: built and checked** (11-30 to 12-01, `0927666` to `b181067`). See BUILT.
+  - The live score is on the field screen: RED left of Reset, BLUE right of Camera.
+  - Match Timer (Home > Robot) plays a 1:45 match: buzzer, every robot stopped, then the final score.
+  - Every robot plays for red or blue. Every goal and Toggle knows its quadrant.
 - **Refactor done** (11-29 to 11-30): same behaviour, robot fields frozen.
   - Scripts 79,887 -> 77,051 lines; the biggest files split (BuildHomeScene, ClawBuilder, RobotMotorController).
   - Shared helpers: `Checks.Report`, `TestRobot`, `EditorUtil`, `MechanismRegistry`, `RobotSelfCollision`, `RobotRoot`.
@@ -24,27 +28,31 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - pick a cup up off the floor (1c);
   - carry it to a goal and score it (1d);
   - get itself unstuck when it runs into something its plan did not know about (1e).
+- **What it scores is worth nothing.** Slice 1's AI scores CUPS, and cups score 0 (manual SC3).
+  - A cup can even cost points: its opaque (grey) half hides the pin half inside it, and v3 delivers cups upside down.
+  - Slice 3's goal controller must score PINS, and mind which way up each piece goes on.
 - What decides WHAT it does: nothing yet.
   - The test fixture (`AiRobotSpawner`) hands it one cup, one goal and one point to drive to.
 - A* is built. **Hungarian (task assignment) is not started**, and neither is anything else in "STILL TO BUILD".
 - Next, in order (see Build order):
   1. 1f: 2 robots on the phone.
-  2. Score counter, match clock, alliances.
-  3. The other task controllers (matchload, Toggle, goal, block).
-  4. Four robots, and the second performance gate.
-  5. Assignment (Hungarian) with the Communication knob.
+  2. The other task controllers (matchload, Toggle, goal, block). The goal one scores pins.
+  3. Four robots, and the second performance gate.
+  4. Assignment (Hungarian) with the Communication knob.
 - 🔨 Waiting on Connor:
-  - A cup on an EMPTY goal never settles there (see 1d). Connor, 11-28: "On an empty Goal, a cup has to go inside first." So it is a game bug to fix.
   - Cups arrive upside down. On a pin that sits 0.16 units high and is counted 3 s late (see 1d).
+    - Since slice 2 it changes the score too: which half of a cup is down decides which pin half it hides.
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - **An AI robot does not go round another robot. It hits it** (see 1e): measured, the player's parked robot was shoved 14 units.
     - Worth doing before four robots share a field: "other robots as cost zones" under Layer 2.
-  - `LiteScene.unity` is committed on this branch WITH the test AI robot in it (`6242306`). Take it out before merging to main, unless the Lite field should ship with one.
+  - On LiteScene the red South goal's quadrant has no Toggle, so yellow on that goal can never be owned there.
+  - The final-score panel cannot be closed: it stays until Reset. A close button is a small addition.
 - How to check the AI code (all headless; quit the editor first, or the run silently does nothing):
-  - Every check in the project, one Unity launch each: `Tools/validate-all.sh` (1.5 to 2.5 hours). `Tools/validate-all.sh Ai` runs only the AI ones.
-  - Edit mode, with `-quit`: `-executeMethod AiInputIsolationValidation.RunBatchValidate`, and the same for `AiNavigationValidation`.
-  - Real Play sessions, WITHOUT `-quit`: `-executeMethod X.RunBatch` for `AiPlaySessionValidation`, `AiDriveSessionValidation`, `AiPickupSessionValidation`, `AiScoreSessionValidation`; and `AiDriveSessionValidation.RunBatchStuck`.
+  - Every check in the project, one Unity launch each: `Tools/validate-all.sh` (1.5 to 2.5 hours). `Tools/validate-all.sh Ai` runs only the AI ones, `Tools/validate-all.sh Match` only the scoring ones.
+  - Edit mode, with `-quit`: `-executeMethod AiInputIsolationValidation.RunBatchValidate`, and the same for `AiNavigationValidation` and `MatchValidation`.
+  - Real Play sessions, WITHOUT `-quit`: `-executeMethod X.RunBatch` for `AiPlaySessionValidation`, `AiDriveSessionValidation`, `AiPickupSessionValidation`, `AiScoreSessionValidation`, `MatchPlaySessionValidation`, `MatchClockSessionValidation`; and `AiDriveSessionValidation.RunBatchStuck`.
     - Add `-aiPlayOut <file>` to get every claim, one per line.
+    - A Play session that is killed part-way leaves its test settings behind (the selected robot, a button map, Match Timer). One that ends on its own puts them back.
   - Each Play session is 1.5 to 2.5 minutes on a quiet machine, and several times that on this Mac when it is busy.
   - This Mac has 8 GB. Quit Spotify, the iOS Simulator and spare Rider windows first.
     - On 11-27 a run was killed for lack of memory with those open. With them shut, the seven checks took 11 minutes between them.
@@ -264,7 +272,8 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       - It rests 0.5 to 1.0 units above its place.
       - From the goal's code, not watched: after 3 s it lets go, and catches the cup again if it is still in reach. So `SeatedCount` would flicker.
       - `AiScore` reports that as Missed, which is what the goal says.
-      - 🔨 Connor to decide: is a cup meant to go on an empty goal? If yes, the goal's cup numbers need fixing.
+      - ✅ Settled by the manual, not a bug (11-30): a PIN goes in first (SC2). A cup on an empty goal is not Placed and scores nothing, whether it settles or not.
+        - Connor chose the manual over his 11-28 "a cup has to go inside first".
   - To watch it: Tools > RoboSim > AI > Add Test AI Robot now also gives the spawner a goal to Score On.
     - The goal: the one nearest the cup it fetches (the central goal on the lite field).
     - Press Play: the robot fetches the cup, puts it on the goal, then drives to the "AI Drive Target".
@@ -364,17 +373,86 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - NOT covered:
     - Beached on a cup, or hooked on a Toggle: the two things the watchdog was asked for. Neither could be made to happen on purpose. The crate stands in for both.
     - A snag in a place with no way round except through it.
+- ✅ **Slice 2 — score counter, match clock, alliances** (2026-11-30 to 12-01, on `main`).
+  - The rules are the game manual's (VEX V5 2026-27 "Override", v2.1), confirmed by Connor 11-30:
+    - pin half in an alliance colour 5, to that colour; yellow pin half 10, to its owner (nobody: 0); robot in the Midfield at the end 8. Cups 0.
+    - A pin goes in first. A cup counts only on a counted pin, and a pin on a pin does not count (SC2).
+    - Only VISIBLE pin halves score: the goal hides the bottom pin's lower half, and a cup's opaque half hides the pin half inside it (SC3).
+    - Yellow's owner: in a quadrant, the colour its Toggle is set to; on the central goal, the alliance with more robots in the Midfield (SC5).
+    - Not built: the Autonomous Bonus, protected goals (SG9), the possession limit (SG6).
+  - Everything is in `Assets/Scripts/Match/`. Nothing is authored into a field scene or a robot prefab: it is all made at runtime.
+- ✅ **2a — the rules as plain code** (`0927666`).
+  - `MatchRules.ScoreGoal(stack, yellowOwner)`: a goal's stack, bottom first, into red and blue points. No scene in it.
+  - `MatchValidation` (edit mode) works through the manual's own examples.
+    - Its table (one quadrant, 3 red, 1 blue and 3 yellow halves) comes out as printed: Toggle yellow 15/5, blue 15/35, red 45/5.
+  - 15 mutants, one per rule, all killed.
+- ✅ **2b — a goal's stack read off the field** (`d1398b9`).
+  - Measured first: 40 pins dropped on a goal > pin > cup column. The goal's magnet caught all 40; the cup's never took one. So no physics change.
+  - `PieceHalves`: what each half of a piece is, from its material's name (red, blue, yellow; a cup's grey or clear half). Where it is, from renderer bounds: a phone cannot read field meshes.
+  - `GoalStackMagnet.SeatedPieces(list)`: read-only, what is in place, bottom first.
+  - Checked against the manual's field list: cups 24 grey side up and 12 clear side up; pins 4 red/blue, 8 red/yellow, 8 blue/yellow, 17 yellow/yellow. All match.
+  - A goal's starting pin counts only after about 3 s: it rests just off its spot, and the goal's pull-in timer seats it. Nobody owns yellow at the start, so the score does not change.
+  - 6 of 7 mutants killed (one harmless survivor).
+- ✅ **2c — field layout and alliances** (`89c8260`).
+  - `FieldLayout`: the central goal is the Midfield goal. Every other goal and each Toggle belongs to the quadrant (triangle between the diagonals) it stands in.
+    - Goals are placed by their stack anchor and Toggles by their axle. Their own transforms sit at the field FBX's origin.
+    - The Midfield is inside the inner edge of the white tape: 4.134 units from the centre, square to each edge (measured from the mesh; `MatchValidation` re-measures it every run).
+  - `RobotAlliance`, added as a robot is put on the field: the player's robot is red; an AI robot gets its spawner's alliance (blue by default).
+  - Full field: North = RollerNorth + GoalBlueNorth + GoalNeutralNorth; East, South and West the same way. Lite field: North has RollerNorth; South (GoalRedSouth) has NO Toggle.
+  - 10 mutants, all killed.
+- ✅ **2d — Toggle colour and robots in the Midfield** (`50971a7`).
+  - `ToggleReading`: the colour that counts is the face looking up into the field. Every Toggle starts yellow, the manual's neutral start.
+    - Set (SC4) = within 8 degrees of a stop, turning slower than 0.2 rad/s, and no robot within 0.02 units of it. Otherwise it counts as yellow. A piece resting on it does not unset it.
+  - `RobotAlliance.InBox`: robots inside a box, each counted once, intake trigger boxes left out. The Midfield is a tall box turned 45 degrees.
+  - The "nearest stop" maths moved out of `RollerSnap.StepDetent`, so the seated test shares it. `FieldFeatureValidation` unchanged.
+  - 14 mutants, all killed.
+- ✅ **2e — the live score on the field screen** (`c0ffbd8`).
+  - `MatchScoreboard`: the score as if the match ended now, read off the field 4 times a second (0.02 to 0.1 ms a look, no garbage).
+  - `MatchHud`: RED | Reset | Home | Camera | BLUE, each score a button-sized panel. Made at runtime, takes no touches, drawn just after its button so a popup covers it too.
+  - `MatchPlaySessionValidation` (a REAL Play session, headless, LiteScene, 29 claims since 2f):
+    - Start 0-0; a red/blue pin on RedSouth, blue half down, 5-0; the North Toggle knocked to blue 5-10; the player's robot parked in the Midfield 23-10; taken out again 5-10.
+    - The score and the panels show each change within 0.06 s of it coming to rest. Placement checked on an iPad and an iPhone 13 screen.
+  - 12 mutants, all killed.
+- ✅ **2f — the match timer, the buzzer and the final score** (`b181067`).
+  - Home > Robot > Match Timer (1:45). Off by default, and off is free drive as before. PlayerPrefs key `MatchTimer`.
+  - `MatchClock` counts down under the RED score. At 0:00 the buzzer stops every robot, the player's and the AI's, and leaves them stopped:
+    1. every `ButtonRouter` off (latched motors let go);
+    2. the robot controls switched off at the input asset, so held sticks and buttons read nothing;
+    3. the AI's spawner, pickup, scorer and driver off (the driver commands its drivetrain to 0, 0 as it goes);
+    4. every motor set to 0;
+    5. every `RobotSpawner` off (its fall recovery would switch an intake back on).
+    - The drivetrains are never switched off: switched off while rolling, a robot keeps going. They brake as on a released stick.
+  - The final score comes once everything is at rest, or 5 s after the buzzer, whichever is first. The scoreboard then freezes, and a panel shows each alliance's pin halves, yellow halves and Midfield robots. Reset starts a new match.
+    - At rest = over each 0.25 s, every piece, Toggle and robot moved its CENTRE OF MASS under 0.1 units/s and turned under 0.2 rad/s.
+    - Centre of mass, not the transform: a piece's transform sits 9 to 15 units off the piece, so a piece turning in place would read as travelling.
+    - Distance, not reported speed: a parked v3's root reports 0.44 units/s of contact chatter while it moves 0.003 units in 2 s.
+  - Every Play-session check now runs with Match Timer forced off and puts the setting back after (`HeadlessPlaySession`), so no AI session meets a buzzer.
+  - `MatchClockSessionValidation` (a REAL Play session, headless, LiteScene with the test AI robot, 33 claims):
+    - Timer off: no clock. A 12 s match counts down on the HUD and buzzes on time.
+    - At the buzzer the player is holding the stick and a motor's button with another motor latched, and the AI is driving with its intake running.
+    - Every motor is at 0, and every wheel's command reaches 0 within that drivetrain's own let-go stop time + 0.1 s. Nothing moves while the player keeps holding everything and presses the latch again.
+      - v3's stop time: 1.11 s braking straight, up to 1.56 s if it is turning (the spin coast). Measured: player 1.39 to 1.47 s, AI 0.26 s.
+    - The final comes 1.75 to 2.51 s after the buzzer, equals what the field is worth, and does not move when a Toggle is knocked after it.
+    - Reset with Match Timer on: a fresh 1:45 and working controls.
+    - A piece kept turning in place at 2 rad/s: the final waits the full 5 s. At 0.1 rad/s: the field is at rest and the final comes at once.
+  - 32 mutants: 29 killed by a claim, 1 by checking the saved setting after the run, 2 survived.
+    - A survivor, kept: the scoreboard's last look at the moment of the final. At rest the field has not changed since the last look; it matters only when the final comes on the 5 s limit.
+    - A survivor that took code with it: commanding every drivetrain to 0, 0 at the buzzer. The controls being off already did it, so the step went.
+  - What it taught:
+    - A piece resting on the floor cannot be kept spinning by setting its angular velocity, even every frame: friction stops it within a physics step. A test poses it kinematic about its centre of mass instead.
+    - A fixed stop limit (1.5 s) was 0.03 s from failing. Limits come from the drivetrain's own numbers now.
+- ✅ **2g — close-out** (12-01): both match Play sessions are in `Tools/validate-all.sh`, and every check was run once on the finished code.
+  - 46 pass, 11 fail. All 11 were failing before slice 2, with the same messages and numbers as the 11-29 baseline:
+    - FieldAtRest, GoalEntrapment, LiftMotion, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotBundle (layout pin), RobotPhysics, TipOver, WheelTyre.
+  - `HomeSceneValidation` passes again: it failed on the baseline because Home was out of date, and 2f rebuilt it.
+  - All 7 Play sessions pass: AiPlay 23, AiDrive 22, AiDriveStuck 15, AiPickup 36, AiScore 45, MatchPlay 29, MatchClock 33.
+  - The first run was stopped for low memory after 40 checks; the other 17 ran in a second launch (`Tools/validate-all.sh` takes names to filter by).
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
-- 🔨 **Score counter.** There is no scoring anywhere. Today "scored" only means
-  `GoalStackMagnet.SeatedCount` went up.
-  - Needed: points per alliance from goals (and Toggles, and anything else the game scores), live while the match runs.
-  - The task values in assignment and the SPSA objective both depend on it.
-- 🔨 **Match clock.** No timer, no match start/end.
-  - Needed for "time left" in the weights and to end self-play matches.
-- 🔨 **Alliances.** There is no red/blue type.
-  - `MatchLoaderController.AllianceSign` guesses a side from the transform.
-  - Needed: an alliance on every robot, plus which goals/loaders/Toggles belong to which alliance.
+- Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
+  - 🔨 The Autonomous Bonus (12) and the autonomous period.
+  - 🔨 The match loaders still guess their side from the transform (`MatchLoaderController.AllianceSign`). `RobotAlliance` does not reach them.
+  - 🔨 Conduct rules: protected alliance goals (SG9), the possession limit (SG6).
 - 🔨 **Multi-robot spawning.** `RobotSpawner` spawns ONE robot (plus the one-robot test fixture above).
   - Needed: 4 start poses, alliance per slot, AI vs human per slot.
   - Reuse `RobotSpawner.Watching` (one watcher per robot) for footprint placement and fall recovery.
@@ -393,7 +471,11 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - `intakemech` = GroundIntake, `scoringmech` = ScoringIntake, `cascademotor` = CascadeLift, `outtake-1` = ArmRotate.
   - `MotorActuator.SetInput(-1..1)`, `PneumaticActuator.Extend/Retract/Toggle`.
   - `IntakePull.ScoreDrop()` / `IsCarrying` / `HeldCount` / `MouthCentre` / `TryCapture`, `CascadeLift.Progress` (0..1).
-- Goals: `GoalStackMagnet` — `SeatedCount`, `captureRadius = 0.6u`.
+- Goals: `GoalStackMagnet` — `SeatedCount`, `SeatedPieces(list)`, `captureRadius = 0.6u`.
+- The score and the clock (slice 2): one `MatchScoreboard` per field, on the "Match" object, with `MatchClock` and `MatchHud`.
+  - `MatchScoreboard.Red` / `Blue`, `Goals` (each goal's points), `TallyFor(alliance)`.
+  - `MatchClock.State` (Off / Running / Buzzed / Final), `Remaining`, `StartMatch(seconds)`.
+  - `RobotAlliance.Of(robot)`, `FieldLayout` (quadrants, their goals and Toggle, the Midfield), `MatchRules.ScoreGoal`.
 - Robot-vs-robot collision works: self-collision is muted per robot root (`IgnoreRobotSelfCollision`).
 - There are almost no singletons.
 
@@ -402,14 +484,15 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - ✅ Test: the player drives and presses every button → the AI robot doesn't move.
   - ✅ Test: the player still works after the AI robot is destroyed.
   - Both pass in `AiPlaySessionValidation`. Still worth one drive by hand.
-- Multi-robot spawning, alliances, match clock, score counter.
+- ✅ Alliances, match clock, score counter (slice 2, see BUILT).
+- Multi-robot spawning.
 - ✅ The AI controller runs before `RobotMotorController.FixedUpdate` (`AiDriver`, order −10), or its commands land one step late.
 - Check: the v3 prefab's robotId is `ryan-cascaderobot`, not `654v-v3` — intended?
 
 ## Layer 1 — Assigning tasks (Hungarian)
 - Task slots: score, matchload, Toggle, goal, block-X. Repeatable tasks get several slots.
 - Cost(robot, slot) = travel time (A* length / speed) − task value × weight + knob terms.
-  - Task value comes from the 🔨 score counter + game state.
+  - Task value comes from the score counter (`MatchScoreboard`, `MatchRules`) + game state.
 - Commitment bonus: never switch tasks for a small gain.
   - Replan ~2 Hz and whenever a task completes.
 - AI ally:
@@ -493,7 +576,9 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - 🔨 It does not choose a goal. Something has to call `ScoreOn` with one.
   - 🔨 No second try after a miss or an OffTarget.
   - 🔨 It backs in through whatever is standing between it and the goal.
-  - 🔨 It scores cups onto a pin or a cup. A cup on an EMPTY goal never settles (see BUILT): a game question, not an AI one.
+  - 🔨 It scores cups, which are worth 0 (SC3). Slice 3 has to score pins.
+    - A cup is Placed only on a Placed pin, and a pin goes in first (SC2). So a goal starts with a pin.
+    - Which way up matters: a cup's opaque half hides the pin half inside it.
   - 🔨 Two pieces in the scoring intake at once: written for (it lets go until empty and asks the goal about each), never run.
   - 🔨 Pins: never run.
   - 🔨 If it is asked while nearer the goal than about 4 units, its first turn can clip the goal. Same as the pickup's "back off first".
@@ -540,7 +625,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 ## Layer 4 — Tuning the weights (gradient descent, OFFLINE, via SPSA)
 - Weights: ~10–20 numbers, each a task value × a game-state factor.
   - Factors: time left, score difference, pieces held, pieces left.
-  - Needs the 🔨 score counter + 🔨 match clock.
+  - Needs the score counter + match clock, both built in slice 2 (`MatchScoreboard.Red/Blue`, `MatchClock.Remaining`).
 - SPSA = gradient descent with an estimated slope:
   - Nudge all weights at once.
   - Run two batches of matches (+nudge and −nudge).
@@ -575,7 +660,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
    4. ✅ Handoff → line up → raise → back in → outtake → leave → stow.
    5. ✅ Stuck watchdog.
    6. Measure 2 robots on the iPhone 13. (Connor, on the phone: see Performance.)
-2. 🔨 Score counter + match clock + alliances.
+2. ✅ Score counter + match clock + alliances (slice 2, 2a to 2g).
 3. The remaining task controllers (matchload, Toggle, goal, block).
 4. 4-robot spawning + perf Gate 2.
 5. Opponent assignment with the Communication knob.

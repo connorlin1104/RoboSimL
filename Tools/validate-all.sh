@@ -44,7 +44,8 @@ UrdfValidation.RunBatchValidateJointTool"
 # Real Play sessions: no -quit, the session exits the editor itself when its claims are in.
 PLAY="AiPlaySessionValidation.RunBatch AiDriveSessionValidation.RunBatch
 AiDriveSessionValidation.RunBatchStuck AiPickupSessionValidation.RunBatch
-AiScoreSessionValidation.RunBatch"
+AiScoreSessionValidation.RunBatch MatchPlaySessionValidation.RunBatch
+MatchClockSessionValidation.RunBatch"
 
 free_pct() { memory_pressure 2>/dev/null | awk -F': ' '/free percentage/ {print int($2)}'; }
 wait_for_memory() {   # up to 10 minutes for 15% free memory; give up rather than swap the Mac to death
