@@ -11,11 +11,12 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 
 ## Where we are (2026-12-01)
 - Work is on `main`. Slice 1 and the refactor merged in `8b26447` (11-30, pushed).
-  - The LiteScene test AI robot was removed (`7555146`). To try the AI: Tools > RoboSim > AI > Add Test AI Robot, then set its Score On.
+  - The LiteScene test AI robot was removed (`7555146`). To try the AI: Tools > RoboSim > AI > Add Test AI Robot. It comes with a cup, a goal and a drive target already set.
 - **Slice 2 — score counter, match clock, alliances: built and checked** (11-30 to 12-01, `0927666` to `b181067`). See BUILT.
   - The live score is on the field screen: RED left of Reset, BLUE right of Camera.
   - Match Timer (Home > Robot) plays a 1:45 match: buzzer, every robot stopped, then the final score.
   - Every robot plays for red or blue. Every goal and Toggle knows its quadrant.
+  - Field HUD changes after Connor's test (12-02, `5a39785`, `e6b45a1`): icon buttons, navy blue score, clock under Home, Match Load under the clock, and a picker of 8 match loads.
 - **Refactor done** (11-29 to 11-30): same behaviour, robot fields frozen.
   - Scripts 79,887 -> 77,051 lines; the biggest files split (BuildHomeScene, ClawBuilder, RobotMotorController).
   - Shared helpers: `Checks.Report`, `TestRobot`, `EditorUtil`, `MechanismRegistry`, `RobotSelfCollision`, `RobotRoot`.
@@ -645,12 +646,29 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 ## Performance
 - The iPhone 13 already misses 60 fps with ONE robot.
   - LiteScene 22 ms; Serious heat → 30 fps. See `Docs/Device-Performance.md`.
-- Gate 1 (slice 1f): measure 2 robots. 🔨 Connor, on the phone:
-  - Build `ai-slice1` to the iPhone 13. Its LiteScene has the test AI robot in it.
-  - Follow "Before each run" and "Turning it on" in `Docs/Device-Performance.md`, then its run 4: Lite Field, 10 minutes driving.
-  - Compare with the same run from a build WITHOUT the AI robot (main), not with the September table: the field was decimated since.
-  - The numbers that matter: `cpu_main_ms` (a second robot is a second set of physics) and `gpu_ms`, in the first 2.5 minutes while the phone is cool.
-  - The AI robot fetches its cup and scores in the first 15 s, then stands still. It is still simulated and drawn.
+- Gate 1 (slice 1f): measure 2 robots. 🔨 Connor, on the phone. Rewritten 12-02: `ai-slice1` is merged and gone, and main's LiteScene has no AI robot.
+  - What it measures: one player robot against one player robot plus one AI v3, on the same build, same phone, same drive.
+    - Not against the September table: the field was decimated since.
+  - On the phone, for both runs:
+    - Follow "Before each run" and "Turning it on" in `Docs/Device-Performance.md`.
+    - Settings ▸ Robot: Lite Field ON, **Match Timer OFF**. With it on, the buzzer stops everything at 1:45.
+  - Run A, ONE robot (main as it is):
+    - Build main to the iPhone 13 the usual way. Nothing to change first.
+    - Do run 4 in `Docs/Device-Performance.md`: Drive, 10 minutes of normal driving.
+  - Let the phone cool until the readout says `Heat Nominal` again.
+  - Run B, TWO robots:
+    - In the Editor, open LiteScene.
+    - Tools ▸ RoboSim ▸ AI ▸ **Add Test AI Robot**. It goes in opposite your spawn, already given a cup, a goal and a spot to drive to.
+    - **Save the scene** (Cmd+S). A build takes scenes from disk, so an unsaved robot is not in it.
+    - Build to the iPhone 13 again, and do run 4 again, driving the same way.
+    - The AI robot fetches its cup and scores in about the first 15 s, then parks. It is still simulated and drawn for the rest.
+    - Keep clear of it in those 15 s: it does not steer round a robot, and it rams a parked one.
+  - Afterwards, put LiteScene back. Don't save it again; close Unity or open another scene, then run:
+    - `git restore Assets/Scenes/LiteScene.unity`
+  - Send me both logs (Files ▸ On My iPhone ▸ RoboSimL ▸ Performance, AirDrop). I'll compare:
+    - `cpu_main_ms`: a second robot is a second set of physics.
+    - `gpu_ms`: a second robot to draw.
+    - Both in the first 2.5 minutes, while the phone is cool. And how long each run takes to reach `Serious` (it was 4:10 in September).
 - Gate 2 (before assignment): measure 4 v3s.
 - If it doesn't fit, make the AI robots lighter BEFORE writing more AI.
   - Options: decimated meshes (see `3b9897e`) or fewer physics parts.
