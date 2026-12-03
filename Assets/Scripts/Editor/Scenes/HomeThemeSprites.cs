@@ -49,6 +49,10 @@ public static class HomeThemeSprites
     // shipped as while the L1/L2/R1/R2 and X/B/A/Y buttons beside them were white text.
     private const int ArrowSize = 128;
 
+    // The field screen's top-row icons: Reset (a circular arrow), Home (a house), Camera. White, tinted by
+    // their Image like the arrow, and drawn at 128 for the same reason.
+    private const int IconSize = 128;
+
     // The border is what Image.Type.Sliced protects from stretching. It has to be at least the
     // radius, or the corner arc gets stretched along with the middle and comes out as an ellipse;
     // a couple of pixels past it leaves room for the anti-aliased edge.
@@ -93,6 +97,9 @@ public static class HomeThemeSprites
         written += EnsureRing(RoboSimPaths.UiSpinnerSprite, SpinnerSize, SpinnerThickness, force);
         written += EnsureChassis(RoboSimPaths.UiChassisSprite, ChassisSize, force);
         written += EnsureArrow(RoboSimPaths.UiArrowSprite, ArrowSize, force);
+        written += EnsureGlyph(RoboSimPaths.UiResetIconSprite, IconSize, ResetIcon, force);
+        written += EnsureGlyph(RoboSimPaths.UiHomeIconSprite, IconSize, HomeIcon, force);
+        written += EnsureGlyph(RoboSimPaths.UiCameraIconSprite, IconSize, CameraIcon, force);
         if (written > 0) AssetDatabase.SaveAssets();
         return written;
     }
@@ -292,6 +299,73 @@ public static class HomeThemeSprites
         return 1;
     }
 
+    // A glyph from a signed distance (negative inside) measured in 128-pixel units, y up, so each icon below is
+    // written against a 128 grid and IconSize can change without touching it.
+    private static int EnsureGlyph(string path, int size, System.Func<Vector2, float> distance, bool force)
+    {
+        if (!force && File.Exists(path)) return 0;
+
+        float unit = size / 128f;
+        var pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float inPixels = distance(new Vector2(x + 0.5f, y + 0.5f) / unit) * unit;
+                pixels[y * size + x] = White(Mathf.Clamp01(0.5f - inPixels));
+            }
+        }
+        WritePng(path, pixels, size, size);
+        ImportSprite(path, 0); // one shape at one size: nothing to 9-slice
+        return 1;
+    }
+
+    // A ring open at the top left, its arrowhead at the right-hand end of the gap pointing into it:
+    // round anticlockwise and back to the start.
+    private static float ResetIcon(Vector2 p)
+    {
+        var centre = new Vector2(64f, 62f);
+        const float radius = 36f, thickness = 12f;
+        float ring = Mathf.Abs(Vector2.Distance(p, centre) - radius) - thickness * 0.5f;
+
+        // The gap is the wedge between the rays at 70 and 130 degrees.
+        Vector2 ray70 = Ray(70f), ray130 = Ray(130f), inside = centre + Ray(100f) * 20f;
+        float wedge = Mathf.Max(HalfPlane(p, centre, centre + ray70 * 100f, inside),
+                                HalfPlane(p, centre, centre + ray130 * 100f, inside));
+        float arc = Mathf.Max(ring, -wedge);
+
+        // The arrowhead, astride the ring at the 70-degree end, pointing along it anticlockwise.
+        Vector2 end = centre + ray70 * radius, along = new Vector2(-ray70.y, ray70.x);
+        const float length = 22f, halfWidth = 21f;
+        float head = Triangle(p, end + along * (length * 0.75f),
+                              end + ray70 * halfWidth - along * (length * 0.25f),
+                              end - ray70 * halfWidth - along * (length * 0.25f));
+        return Mathf.Min(arc, head);
+    }
+
+    // A pitched roof over a square body, with the door cut out.
+    private static float HomeIcon(Vector2 p)
+    {
+        float roof = Triangle(p, new Vector2(64f, 112f), new Vector2(10f, 62f), new Vector2(118f, 62f));
+        float body = RoundedBox(p.x - 64f, p.y - 40f, 34f, 26f, 0f);
+        float door = RoundedBox(p.x - 64f, p.y - 30f, 10f, 16f, 0f);
+        return Mathf.Max(Mathf.Min(roof, body), -door);
+    }
+
+    // A rounded body with the viewfinder bump on top, and a lens: a ring cut out round a solid middle.
+    private static float CameraIcon(Vector2 p)
+    {
+        float body = Mathf.Min(RoundedBox(p.x - 64f, p.y - 56f, 52f, 34f, 12f),
+                               RoundedBox(p.x - 64f, p.y - 92f, 20f, 10f, 5f));
+        float lensHole = Circle(p.x - 64f, p.y - 56f, 24f);
+        float lens = Circle(p.x - 64f, p.y - 56f, 14f);
+        return Mathf.Min(Mathf.Max(body, -lensHole), lens);
+    }
+
+    // The unit vector at `degrees` anticlockwise from +x.
+    private static Vector2 Ray(float degrees) =>
+        new Vector2(Mathf.Cos(degrees * Mathf.Deg2Rad), Mathf.Sin(degrees * Mathf.Deg2Rad));
+
     // Distance to a triangle, as the furthest of its three edge half-planes.
     //
     // Exact inside the shape and along every edge, which is all the anti-aliasing reads. It
@@ -373,6 +447,9 @@ public static class HomeThemeSprites
     public static Sprite Spinner => Load(RoboSimPaths.UiSpinnerSprite);
     public static Sprite Chassis => Load(RoboSimPaths.UiChassisSprite);
     public static Sprite Arrow => Load(RoboSimPaths.UiArrowSprite);
+    public static Sprite ResetIconSprite => Load(RoboSimPaths.UiResetIconSprite);
+    public static Sprite HomeIconSprite => Load(RoboSimPaths.UiHomeIconSprite);
+    public static Sprite CameraIconSprite => Load(RoboSimPaths.UiCameraIconSprite);
 
     // Generates on demand rather than requiring EnsureAll to have been called first. Build Drive
     // Controls builds the field-scene buttons from these too and can be run on its own — on a fresh

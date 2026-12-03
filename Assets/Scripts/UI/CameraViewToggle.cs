@@ -1,9 +1,8 @@
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 // The field scene's camera button: switches between the free-look field camera and the robot
-// follow camera, and labels itself with the view you are currently in.
+// follow camera. It wears a camera icon (Build Drive Controls); the view itself shows which one is on.
 //
 // The onClick listener is added at runtime, so the scene builder never stacks persistent listeners
 // (same rationale as MatchLoadButton). Created and wired by
@@ -11,22 +10,16 @@ using UnityEngine.UI;
 [RequireComponent(typeof(Button))]
 public class CameraViewToggle : MonoBehaviour
 {
-    private const string FollowLabel = "Follow Cam";
-    private const string FreeLabel = "Free Cam";
-
     [Tooltip("The free-look field camera (carries TouchCameraController).")]
     [SerializeField] private Camera freeCamera;
 
     [Tooltip("The robot follow camera (carries RobotChaseCamera).")]
     [SerializeField] private Camera chaseCamera;
 
-    private TextMeshProUGUI label;
-
     // Applied in Awake, not Start, so the saved view is live before the first frame renders —
     // starting in follow view must not flash a frame of the field overview.
     void Awake()
     {
-        label = GetComponentInChildren<TextMeshProUGUI>();
         GetComponent<Button>().onClick.AddListener(Toggle);
 
         if (chaseCamera == null || freeCamera == null)
@@ -63,7 +56,5 @@ public class CameraViewToggle : MonoBehaviour
 
         RobotChaseCamera chaseController = chaseCamera.GetComponent<RobotChaseCamera>();
         if (chaseController != null) chaseController.enabled = follow;
-
-        if (label != null) label.text = follow ? FollowLabel : FreeLabel;
     }
 }

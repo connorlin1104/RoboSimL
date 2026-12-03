@@ -2,37 +2,50 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// The live score on the field screen, as two more slots in the top row, and the match clock under
-// the red one:
+// The live score on the field screen, either side of the top row's icon buttons, and the match clock
+// under Home, with Match Load moved down a line to make room for it:
 //   RED | Reset | Home | Camera | BLUE
-//   1:45
+//                  1:45
+//              [Match Load]
+// With Match Timer off there is no clock, and Match Load stays where Build Drive Controls put it, in
+// the clock's place.
 //
 // Built at runtime beside the Reset and Camera buttons, under their Canvas, so no field scene has to
-// be rebuilt for it. Each panel is the size and shape of the button it stands next to, one button gap
-// away, and its text uses the button label's font. Nothing on it takes a touch. A panel goes in just
-// after its button in the Canvas's drawing order, so anything drawn over the buttons (a popup) is
-// drawn over it too.
+// be rebuilt for it. Each panel is a row's height, one button gap from its neighbours, in the
+// buttons' rounded shape, and its text uses the Match Load label's font. Nothing on it takes a touch.
+// A score panel goes in just after its button in the Canvas's drawing order, so anything drawn over
+// the buttons (a popup) is drawn over it too.
 //
 // The text is only rewritten when a number changes. The scores hide while the scoreboard is off (a
 // scene with no field walls to score by); the clock shows only while a timed match is on
-// (MatchClock). When the match ends, the final panel comes up under the top row with each alliance's
+// (MatchClock). When the match ends, the final panel comes up under Match Load with each alliance's
 // points by where they came from, and stays until Reset starts a new match.
 public sealed class MatchHud : MonoBehaviour
 {
     public const string ResetButtonName = "ResetButton";
     public const string CameraButtonName = "CameraViewButton";
+    public const string MatchLoadButtonName = "MatchLoadButton";
 
     // The gap between the row's buttons (BuildDriveControls.TopButtonGap).
     public const float Gap = 12f;
 
-    // The field's own red and blue: the colours in the pin and Toggle material names (PieceHalves).
+    public static readonly Vector2 ScoreSize = new Vector2(240f, 64f);
+    public static readonly Vector2 ClockSize = new Vector2(160f, 64f);
+    public const float NumberSize = 40f;
+    public const string WordSize = "80%";   // RED and BLUE, beside the number
+
+    // The field's red, and a navy for blue: the field's own blue (0, 119, 200) sat in the middle of the
+    // buttons' blue gradient and read as another button (Connor, 2026-12-02).
     public static readonly Color RedColour = new Color32(210, 38, 48, 255);
-    public static readonly Color BlueColour = new Color32(0, 119, 200, 255);
+    public static readonly Color BlueColour = new Color32(40, 53, 147, 255);
+    // Lighter tints of the two for text on the dark final panel, where the panel colours are too dark to
+    // read (both about 5:1 against it).
+    public static readonly Color RedTextColour = new Color32(239, 83, 80, 255);
+    public static readonly Color BlueTextColour = new Color32(121, 134, 203, 255);
     public static readonly Color DarkColour = new Color32(24, 26, 32, 235);
 
-    // The final panel: under the Match Load button (the top row's second line), in the middle.
     public static readonly Vector2 FinalSize = new Vector2(720f, 380f);
-    public const float FinalTop = 184f;
+    public const float FinalFontSize = 32f;
 
     public RectTransform RedPanel { get; private set; }
     public RectTransform BluePanel { get; private set; }
@@ -42,10 +55,14 @@ public sealed class MatchHud : MonoBehaviour
     public TMP_Text ClockText { get; private set; }
     public RectTransform FinalPanel { get; private set; }
     public TMP_Text FinalText { get; private set; }
+    public RectTransform MatchLoad { get; private set; }   // null in a scene without one
 
     private MatchScoreboard board;
     private MatchClock clock;
+    private TMP_FontAsset font;
+    private Vector2 matchLoadAt;   // where Build Drive Controls put it: the clock's place
     private int shownRed = -1, shownBlue = -1, shownSeconds = -1;
+    private bool? arrangedTimed;
 
     void Start()
     {
@@ -58,22 +75,33 @@ public sealed class MatchHud : MonoBehaviour
             enabled = false;
             return;
         }
-        RedText = Panel("RedScore", reset, new Vector2(-1f, 0f), RedColour);
-        BlueText = Panel("BlueScore", camera, new Vector2(1f, 0f), BlueColour);
+        MatchLoad = Find(MatchLoadButtonName);
+        TMP_Text fontFrom = MatchLoad != null ? MatchLoad.GetComponentInChildren<TMP_Text>(true) : null;
+        if (fontFrom == null) fontFrom = reset.parent.GetComponentInChildren<TMP_Text>(true);
+        font = fontFrom != null ? fontFrom.font : TMP_Settings.defaultFontAsset;
+        Image shape = reset.GetComponent<Image>();
+
+        // The scores: a gap out from Reset's left edge and Camera's right one, in their row.
+        float row = reset.anchoredPosition.y;
+        RedText = Panel("RedScore", reset, shape, new Vector2(Left(reset) - Gap - ScoreSize.x / 2f, row), ScoreSize, RedColour);
+        BlueText = Panel("BlueScore", camera, shape, new Vector2(Right(camera) + Gap + ScoreSize.x / 2f, row), ScoreSize, BlueColour);
         RedPanel = (RectTransform)RedText.transform.parent;
         BluePanel = (RectTransform)BlueText.transform.parent;
 
-        // The clock: a slot under the red score, drawn just after it.
-        ClockText = Panel("MatchClock", RedPanel, new Vector2(0f, -1f), DarkColour);
+        // The clock: centred under the row, drawn just after the blue score.
+        float under = row - reset.sizeDelta.y - Gap;
+        float middle = (reset.anchoredPosition.x + camera.anchoredPosition.x) / 2f;
+        ClockText = Panel("MatchClock", BluePanel, shape, new Vector2(middle, under), ClockSize, DarkColour);
         ClockPanel = (RectTransform)ClockText.transform.parent;
         ClockPanel.gameObject.SetActive(false);
+        if (MatchLoad != null) matchLoadAt = MatchLoad.anchoredPosition;
 
-        // The final panel: under the top row, drawn just after the blue score.
-        FinalText = Panel("FinalScore", BluePanel, Vector2.zero, DarkColour);
+        // The final panel: under where Match Load goes in a timed match, drawn just after the clock.
+        float matchLoadHeight = MatchLoad != null ? MatchLoad.sizeDelta.y : 0f;
+        FinalText = Panel("FinalScore", ClockPanel, shape, new Vector2(middle, under - ClockSize.y - Gap - matchLoadHeight - Gap),
+            FinalSize, DarkColour);
         FinalPanel = (RectTransform)FinalText.transform.parent;
-        FinalPanel.anchorMin = FinalPanel.anchorMax = FinalPanel.pivot = new Vector2(0.5f, 1f);
-        FinalPanel.sizeDelta = FinalSize;
-        FinalPanel.anchoredPosition = new Vector2(0f, -FinalTop);
+        FinalText.fontSize = FinalFontSize;
         FinalText.fontStyle = FontStyles.Normal;
         FinalText.alignment = TextAlignmentOptions.Left;   // the table; the title and the last line centre themselves
         FinalText.textWrappingMode = TextWrappingModes.Normal;
@@ -97,7 +125,7 @@ public sealed class MatchHud : MonoBehaviour
         if (clock == null) return;
 
         bool timed = clock.State != MatchClock.Phase.Off;
-        if (ClockPanel.gameObject.activeSelf != timed) ClockPanel.gameObject.SetActive(timed);
+        if (arrangedTimed != timed) Arrange(timed);
         int seconds = Mathf.CeilToInt(clock.Remaining);
         if (timed && seconds != shownSeconds) ClockText.text = MatchClock.Show(shownSeconds = seconds);
 
@@ -109,12 +137,22 @@ public sealed class MatchHud : MonoBehaviour
         }
     }
 
-    public static string Label(string alliance, int points) => $"<size=60%>{alliance}</size> {points}";
+    // The second line under the row: the clock with Match Load a line under it in a timed match, Match
+    // Load alone otherwise. Public so the validator can lay out both and look at each.
+    public void Arrange(bool timed)
+    {
+        arrangedTimed = timed;
+        ClockPanel.gameObject.SetActive(timed);
+        if (MatchLoad != null)
+            MatchLoad.anchoredPosition = timed ? matchLoadAt + new Vector2(0f, -(ClockSize.y + Gap)) : matchLoadAt;
+    }
+
+    public static string Label(string alliance, int points) => $"<size={WordSize}>{alliance}</size> {points}";
 
     // The final panel's text: the score, then each alliance's points by where they came from.
     public static string Final(MatchScoreboard.Tally red, MatchScoreboard.Tally blue)
     {
-        string r = ColorUtility.ToHtmlStringRGB(RedColour), b = ColorUtility.ToHtmlStringRGB(BlueColour);
+        string r = ColorUtility.ToHtmlStringRGB(RedTextColour), b = ColorUtility.ToHtmlStringRGB(BlueTextColour);
         return "<align=center><size=70%>FINAL SCORE</size>\n" +
                $"<size=150%><b><color=#{r}>RED {red.Points}</color>   <color=#{b}>BLUE {blue.Points}</color></b></size></align>\n" +
                "<size=75%>" +
@@ -136,21 +174,22 @@ public sealed class MatchHud : MonoBehaviour
         return found != null ? found.transform as RectTransform : null;
     }
 
-    // A panel the size of `button`, one slot away from it in the direction of `slot` (-1, 0 is the
-    // slot to its left; 0, -1 the one under it), drawn just after it.
-    private static TMP_Text Panel(string name, RectTransform button, Vector2 slot, Color colour)
+    // A top-centre-pivoted button's left and right edges, in its anchored x.
+    private static float Left(RectTransform button) => button.anchoredPosition.x - button.sizeDelta.x * button.pivot.x;
+    private static float Right(RectTransform button) => button.anchoredPosition.x + button.sizeDelta.x * (1f - button.pivot.x);
+
+    // A `size` panel at `at` in `after`'s anchors and pivot, drawn just after it, in `shape`'s sprite.
+    private TMP_Text Panel(string name, RectTransform after, Image shape, Vector2 at, Vector2 size, Color colour)
     {
-        RectTransform rect = NewRect(name, button.parent, button.gameObject.layer);
-        rect.SetSiblingIndex(button.GetSiblingIndex() + 1);
-        rect.anchorMin = button.anchorMin;
-        rect.anchorMax = button.anchorMax;
-        rect.pivot = button.pivot;
-        rect.sizeDelta = button.sizeDelta;
-        rect.anchoredPosition = button.anchoredPosition + Vector2.Scale(slot, button.rect.size + new Vector2(Gap, Gap));
+        RectTransform rect = NewRect(name, after.parent, after.gameObject.layer);
+        rect.SetSiblingIndex(after.GetSiblingIndex() + 1);
+        rect.anchorMin = after.anchorMin;
+        rect.anchorMax = after.anchorMax;
+        rect.pivot = after.pivot;
+        rect.sizeDelta = size;
+        rect.anchoredPosition = at;
 
         Image back = rect.gameObject.AddComponent<Image>();
-        // The shape (sprite) of the button it stands by; the score panels lend theirs on.
-        Image shape = button.GetComponent<Image>();
         if (shape != null)
         {
             back.sprite = shape.sprite;
@@ -165,9 +204,8 @@ public sealed class MatchHud : MonoBehaviour
         textRect.anchorMax = Vector2.one;
         textRect.offsetMin = textRect.offsetMax = Vector2.zero;
         TextMeshProUGUI text = textRect.gameObject.AddComponent<TextMeshProUGUI>();
-        TMP_Text label = button.GetComponentInChildren<TMP_Text>(true);   // a score panel's own text, for the clock
-        text.font = label != null ? label.font : TMP_Settings.defaultFontAsset;
-        text.fontSize = label != null ? label.fontSize : 32f;
+        text.font = font;
+        text.fontSize = NumberSize;
         text.fontStyle = FontStyles.Bold;
         text.color = Color.white;
         text.alignment = TextAlignmentOptions.Center;

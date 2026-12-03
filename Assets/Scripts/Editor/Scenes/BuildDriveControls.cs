@@ -72,10 +72,19 @@ public static class BuildDriveControls
     // pitch, so the row stays centred and evenly gapped at any canvas width; the earlier layout
     // pivoted the pair against the centre line and hung the camera button off the end, which read as
     // two buttons plus an afterthought.
+    //
+    // Icons, not words (Connor, 2026-12-02): a circular arrow, a house and a camera, which leaves the
+    // room either side of the row to the match score (MatchHud).
     private const float TopButtonY = -24f;
     private const float TopButtonGap = 12f;
-    private static readonly Vector2 TopButtonSize = new Vector2(180f, 64f);
+    private static readonly Vector2 TopButtonSize = new Vector2(96f, 64f);
     private static readonly float TopButtonPitch = TopButtonSize.x + TopButtonGap;
+    private static readonly Vector2 TopIconSize = new Vector2(40f, 40f);
+
+    // Match Load, the row's second line, centred under Home. With Match Timer on, MatchHud puts the
+    // clock here and moves this down a line.
+    private static readonly Vector2 MatchLoadButtonSize = new Vector2(180f, 64f);
+    private static readonly float MatchLoadButtonY = TopButtonY - TopButtonSize.y - TopButtonGap;
 
     private static readonly Vector2 ShoulderButtonSize = new Vector2(180f, 72f);
     private static readonly Vector2 PadButtonSize = new Vector2(90f, 90f);
@@ -166,6 +175,7 @@ public static class BuildDriveControls
             // Re-themed here as well as in Build Home Screen so neither tool has to have run first
             // for the row to come out consistent. ApplyButtonTheme is find-or-add, so this is free.
             BuildHomeScene.ApplyButtonTheme(home.gameObject, BuildHomeScene.AccentColor);
+            EnsureIcon(home.gameObject, HomeThemeSprites.HomeIconSprite);
         }
         else
         {
@@ -174,7 +184,8 @@ public static class BuildDriveControls
         }
 
         bool created = canvasGo.transform.Find("ResetButton") == null;
-        Button resetButton = EnsureButton(canvasGo.transform, "ResetButton", "Reset", 32f, BuildHomeScene.AccentColor);
+        Button resetButton = EnsureThemedButton(canvasGo.transform, "ResetButton", BuildHomeScene.AccentColor);
+        EnsureIcon(resetButton.gameObject, HomeThemeSprites.ResetIconSprite);
         PlaceInTopRow((RectTransform)resetButton.transform, -TopButtonPitch);
 
         // Reloading the active scene IS the reset. Wire the nav listener only when the button is
@@ -199,7 +210,7 @@ public static class BuildDriveControls
         rect.sizeDelta = TopButtonSize;
     }
 
-    // Manual match-load trigger, centered directly under the top row. MatchLoadButton
+    // Manual match-load trigger, centred directly under the top row. MatchLoadButton
     // hides it at runtime while Automatic Matchloading (Settings) is on, wires its own onClick,
     // and enables it only while a loader can actually spawn — nothing to wire here.
     private static void EnsureMatchLoadButton(GameObject canvasGo)
@@ -208,10 +219,8 @@ public static class BuildDriveControls
         RectTransform rect = (RectTransform)button.transform;
         rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
         rect.pivot = new Vector2(0.5f, 1f);
-        rect.anchoredPosition = new Vector2(0f, -96f);
-        // The same size as the row above it. It used to be 20 units wider, which is too small a
-        // difference to read as deliberate and just looks like one button is off.
-        rect.sizeDelta = TopButtonSize;
+        rect.anchoredPosition = new Vector2(0f, MatchLoadButtonY);
+        rect.sizeDelta = MatchLoadButtonSize;
         EnsureComponent<MatchLoadButton>(button.gameObject);
     }
 
@@ -278,8 +287,8 @@ public static class BuildDriveControls
     // Camera view switch — the right-hand slot of the top row, opposite Reset.
     private static void EnsureCameraViewButton(GameObject canvasGo, Camera freeCamera, Camera chaseCamera)
     {
-        Button button = EnsureButton(canvasGo.transform, "CameraViewButton", "Free Cam", 28f,
-            BuildHomeScene.AccentColor);
+        Button button = EnsureThemedButton(canvasGo.transform, "CameraViewButton", BuildHomeScene.AccentColor);
+        EnsureIcon(button.gameObject, HomeThemeSprites.CameraIconSprite);
         PlaceInTopRow((RectTransform)button.transform, TopButtonPitch);
 
         CameraViewToggle toggle = EnsureComponent<CameraViewToggle>(button.gameObject);
@@ -479,6 +488,14 @@ public static class BuildDriveControls
     // and re-theming an existing one rather than duplicating components.
     private static Button EnsureButton(Transform parent, string name, string label, float fontSize, Color color)
     {
+        Button button = EnsureThemedButton(parent, name, color);
+        EnsureLabel(button.transform, label, fontSize);
+        return button;
+    }
+
+    // Find-or-create a Button with the app's look and nothing on it yet.
+    private static Button EnsureThemedButton(Transform parent, string name, Color color)
+    {
         GameObject go = EnsureChild(parent, name);
         // The Button goes on first: ApplyButtonTheme switches its transition off and tunes the press
         // colour to whether the fill is a gradient, so it has to find one already there.
@@ -490,9 +507,29 @@ public static class BuildDriveControls
         // Sharing the one function is what keeps the top row reading as one row.
         BuildHomeScene.ApplyButtonTheme(go, color);
         button.targetGraphic = go.GetComponent<Image>();
-
-        EnsureLabel(go.transform, label, fontSize);
         return button;
+    }
+
+    // Turns a button into an icon button: its "Label" text, if it has one (Build Home Screen makes
+    // Home with the word on it), comes off, and an "Icon" image in the label's colour goes in its
+    // middle. Find-or-create, so a re-run changes nothing.
+    private static void EnsureIcon(GameObject button, Sprite icon)
+    {
+        Transform label = button.transform.Find("Label");
+        if (label != null) Object.DestroyImmediate(label.gameObject);
+
+        GameObject go = EnsureChild(button.transform, "Icon");
+        RectTransform rect = (RectTransform)go.transform;
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = TopIconSize;
+
+        Image image = EnsureComponent<Image>(go);
+        image.sprite = icon;
+        image.type = Image.Type.Simple;
+        image.preserveAspect = true;
+        image.color = BuildHomeScene.TextColor;
+        image.raycastTarget = false; // touches belong to the button
     }
 
     // Find-or-create the "Label" TMP child that fills its parent button.

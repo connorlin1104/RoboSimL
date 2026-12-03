@@ -9,6 +9,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.InputSystem.OnScreen;
 using UnityEngine.UI;
+using TMPro;
 using static HeadlessPlaySession;
 using static PlayRobot;
 using Look = PieceHalves.Look;
@@ -22,12 +23,14 @@ using Object = UnityEngine.Object;
 // made by the player's RobotSpawner, the goals' magnets and the Toggle's catch running by
 // themselves, the player's real robot tagged red, and the numbers reaching the screen.
 //
-//   - Where the HUD is: one slot left of Reset and one right of Camera, the size of those buttons, in
-//     the top row, with the match clock's slot under the red one and the final panel under the row;
-//     all of it on no button or on-screen stick and inside the screen on an iPad and on an iPhone 13;
-//     it takes no touch, and each panel draws just after the one it stands by (so a popup over the
-//     buttons covers it too). The clock and the final panel are hidden here (no match is on) but
-//     placed, so their places are checked. MatchClockSessionValidation runs a match.
+//   - Where the HUD is: the scores a gap left of Reset and right of Camera in the top row, whose three
+//     buttons are icons. Laid out for a timed match, the clock centred under Home, Match Load under
+//     the clock and the final panel under that; laid out for no timer, Match Load in the clock's
+//     place. Either way all of it on no button or on-screen stick and inside the screen on an iPad
+//     and on an iPhone 13; it takes no touch, and each panel draws just after the one it stands by
+//     (so a popup over the buttons covers it too). No match is on here, so the timed layout is set
+//     by hand (MatchHud.Arrange) and the clock and final panel are placed but hidden.
+//     MatchClockSessionValidation runs a match.
 //   - The score as the field changes, every expected number worked out by hand from the manual:
 //       at the start                          0 - 0   the two yellow halves showing are nobody's
 //       a red/blue pin on RedSouth           5 - 0   its red half shows
@@ -49,6 +52,7 @@ using Object = UnityEngine.Object;
 public static class MatchPlaySessionValidation
 {
     private const string Name = "MatchPlaySessionValidation";
+    private const string HomeButtonName = "HomeButton";
 
     private const float SettleSeconds = 4f;        // a goal takes 3 s to pull its starting pin into place (MatchValidation)
     private const float ArriveSeconds = 8f;        // game time a dropped pin or a knocked Toggle gets to come to rest
@@ -241,32 +245,70 @@ public static class MatchPlaySessionValidation
     private static void HudPlacement(MatchHud hud)
     {
         RectTransform reset = GameObject.Find(MatchHud.ResetButtonName)?.transform as RectTransform;
+        RectTransform home = GameObject.Find(HomeButtonName)?.transform as RectTransform;
         RectTransform camera = GameObject.Find(MatchHud.CameraButtonName)?.transform as RectTransform;
         Canvas canvas = hud.RedPanel.GetComponentInParent<Canvas>()?.rootCanvas;
         CanvasScaler scaler = canvas != null ? canvas.GetComponent<CanvasScaler>() : null;
         bool scales = scaler != null && scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize &&
                       scaler.screenMatchMode == CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        Claim(reset != null && camera != null && scales,
-            "Fixture: the field has its Reset and Camera buttons, on a Canvas that scales with the screen (width and height matched)");
-        if (reset == null || camera == null || !scales) return;
+        Claim(reset != null && home != null && camera != null && hud.MatchLoad != null && scales,
+            "Fixture: the field has its Reset, Home, Camera and Match Load buttons, on a Canvas that scales with the screen " +
+            "(width and height matched)");
+        if (reset == null || home == null || camera == null || hud.MatchLoad == null || !scales) return;
         var canvasRect = (RectTransform)canvas.transform;
+        Rect On(RectTransform rect) => RectOn(rect, canvasRect, scaler.referenceResolution);
 
-        Rect redOn = RectOn(hud.RedPanel, canvasRect, scaler.referenceResolution);
-        Rect resetOn = RectOn(reset, canvasRect, scaler.referenceResolution);
-        Rect blueOn = RectOn(hud.BluePanel, canvasRect, scaler.referenceResolution);
-        Rect cameraOn = RectOn(camera, canvasRect, scaler.referenceResolution);
+        // The row: the two scores either side of the three icon buttons.
+        Rect redOn = On(hud.RedPanel), resetOn = On(reset), homeOn = On(home), cameraOn = On(camera), blueOn = On(hud.BluePanel);
         Claim(Near(resetOn.xMin - redOn.xMax, MatchHud.Gap) && Near(redOn.yMin, resetOn.yMin) && Near(redOn.yMax, resetOn.yMax) &&
-              Near(redOn.width, resetOn.width),
-            $"The red score is a slot left of Reset, in its row and its size ({MatchHud.Gap} apart: red {Show(redOn)}, Reset {Show(resetOn)})");
+              Near(redOn.width, MatchHud.ScoreSize.x),
+            $"The red score is {MatchHud.Gap} left of Reset, in its row, {MatchHud.ScoreSize.x} wide (red {Show(redOn)}, Reset {Show(resetOn)})");
         Claim(Near(blueOn.xMin - cameraOn.xMax, MatchHud.Gap) && Near(blueOn.yMin, cameraOn.yMin) && Near(blueOn.yMax, cameraOn.yMax) &&
-              Near(blueOn.width, cameraOn.width),
-            $"The blue score is a slot right of Camera, in its row and its size (blue {Show(blueOn)}, Camera {Show(cameraOn)})");
-        Rect clockOn = RectOn(hud.ClockPanel, canvasRect, scaler.referenceResolution);
-        Claim(Near(redOn.yMin - clockOn.yMax, MatchHud.Gap) && Near(clockOn.xMin, redOn.xMin) && Near(clockOn.xMax, redOn.xMax) &&
-              Near(clockOn.height, redOn.height),
-            $"The clock is a slot under the red score, its size ({MatchHud.Gap} apart: clock {Show(clockOn)}, red {Show(redOn)})");
+              Near(blueOn.width, MatchHud.ScoreSize.x),
+            $"The blue score is {MatchHud.Gap} right of Camera, in its row, {MatchHud.ScoreSize.x} wide (blue {Show(blueOn)}, Camera {Show(cameraOn)})");
+        RectTransform[] icons = { reset, home, camera };
+        Claim(icons.All(b => b.GetComponentInChildren<TMP_Text>(true) == null && b.Find("Icon")?.GetComponent<Image>()?.sprite != null),
+            "Reset, Home and Camera are icons: no words on them, a picture in the middle (" +
+            string.Join(", ", icons.Select(b => $"{b.name}: '{b.GetComponentInChildren<TMP_Text>(true)?.text}', icon " +
+                                                 $"{(b.Find("Icon")?.GetComponent<Image>()?.sprite != null ? "yes" : "no")}")) + ")");
+
+        // A timed match: the clock under Home, Match Load under the clock, the final panel under that.
+        hud.Arrange(true);
+        Rect clockOn = On(hud.ClockPanel), loadOn = On(hud.MatchLoad), finalOn = On(hud.FinalPanel);
+        Claim(Near(homeOn.yMin - clockOn.yMax, MatchHud.Gap) && Near(clockOn.center.x, homeOn.center.x) &&
+              Near(clockOn.width, MatchHud.ClockSize.x) && Near(clockOn.height, MatchHud.ClockSize.y),
+            $"With the timer on, the clock is centred {MatchHud.Gap} under Home (clock {Show(clockOn)}, Home {Show(homeOn)})");
+        Claim(Near(clockOn.yMin - loadOn.yMax, MatchHud.Gap) && Near(loadOn.center.x, homeOn.center.x),
+            $"...Match Load is centred {MatchHud.Gap} under the clock (Match Load {Show(loadOn)})");
+        Claim(Near(loadOn.yMin - finalOn.yMax, MatchHud.Gap) && Near(finalOn.center.x, homeOn.center.x),
+            $"...and the final panel is centred {MatchHud.Gap} under Match Load (final {Show(finalOn)})");
+        Clashes(canvas, canvasRect, scaler, "timer on", hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel);
+
+        // No timer: no clock, and Match Load in its place.
+        hud.Arrange(false);
+        Rect loadOff = On(hud.MatchLoad);
+        Claim(!hud.ClockPanel.gameObject.activeSelf && Near(loadOff.yMax, clockOn.yMax) && Near(loadOff.center.x, clockOn.center.x),
+            $"With the timer off the clock is hidden and Match Load is in its place (Match Load {Show(loadOff)}, the clock's place " +
+            $"{Show(clockOn)})");
+        Clashes(canvas, canvasRect, scaler, "timer off", hud.RedPanel, hud.BluePanel);
 
         RectTransform[] panels = { hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel };
+        Graphic[] graphics = panels.SelectMany(p => p.GetComponentsInChildren<Graphic>(true)).ToArray();
+        Claim(graphics.Length >= 8 && graphics.All(g => !g.raycastTarget),
+            $"Nothing on the scores, the clock or the final panel takes a touch ({graphics.Count(g => g.raycastTarget)} of " +
+            $"{graphics.Length} graphics would)");
+        Claim(hud.RedPanel.GetSiblingIndex() == reset.GetSiblingIndex() + 1 && hud.BluePanel.GetSiblingIndex() == camera.GetSiblingIndex() + 1 &&
+              hud.ClockPanel.GetSiblingIndex() == hud.BluePanel.GetSiblingIndex() + 1 &&
+              hud.FinalPanel.GetSiblingIndex() == hud.ClockPanel.GetSiblingIndex() + 1 &&
+              panels.All(p => p.parent == reset.parent) && camera.parent == reset.parent,
+            "Each score is drawn just after its button, the clock just after the blue score and the final panel just after the " +
+            "clock, so whatever covers the buttons covers them too");
+    }
+
+    // Whether any of `panels` is off the screen or on a button or stick, on each of Screens.
+    private static void Clashes(Canvas canvas, RectTransform canvasRect, CanvasScaler scaler, string when,
+        params RectTransform[] panels)
+    {
         // Everything on the screen a finger can be meant for: the buttons, and the sticks.
         RectTransform[] controls = canvas.GetComponentsInChildren<Selectable>(true).Select(c => (RectTransform)c.transform)
             .Concat(canvas.GetComponentsInChildren<OnScreenControl>(true).Select(c => (RectTransform)c.transform))
@@ -289,20 +331,10 @@ public static class MatchPlaySessionValidation
                 }
             }
             Claim(clashes.Count == 0,
-                $"On an {name} screen ({size.x:0} x {size.y:0} on the Canvas) the scores, the clock and the final panel are inside " +
-                $"the screen and on none of its {controls.Length} buttons and sticks{(clashes.Count > 0 ? ": " + string.Join("; ", clashes) : string.Empty)}");
+                $"With the {when}, on an {name} screen ({size.x:0} x {size.y:0} on the Canvas), {string.Join(", ", panels.Select(p => p.name))} " +
+                $"are inside the screen and on none of its {controls.Length} buttons and sticks" +
+                (clashes.Count > 0 ? ": " + string.Join("; ", clashes) : string.Empty));
         }
-
-        Graphic[] graphics = panels.SelectMany(p => p.GetComponentsInChildren<Graphic>(true)).ToArray();
-        Claim(graphics.Length >= 8 && graphics.All(g => !g.raycastTarget),
-            $"Nothing on the scores, the clock or the final panel takes a touch ({graphics.Count(g => g.raycastTarget)} of " +
-            $"{graphics.Length} graphics would)");
-        Claim(hud.RedPanel.GetSiblingIndex() == reset.GetSiblingIndex() + 1 && hud.BluePanel.GetSiblingIndex() == camera.GetSiblingIndex() + 1 &&
-              hud.ClockPanel.GetSiblingIndex() == hud.RedPanel.GetSiblingIndex() + 1 &&
-              hud.FinalPanel.GetSiblingIndex() == hud.BluePanel.GetSiblingIndex() + 1 &&
-              panels.All(p => p.parent == reset.parent) && camera.parent == reset.parent,
-            "Each score is drawn just after its button, the clock just after the red score and the final panel just after the " +
-            "blue, so whatever covers the buttons covers them too");
     }
 
     // Where `rect` is on a Canvas of `canvasSize`, from its anchors and offsets up through its parents,

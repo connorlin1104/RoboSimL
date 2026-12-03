@@ -45,6 +45,10 @@ internal static class RoboSimPaths
     public const string UiSpinnerSprite = UiSpritesFolder + "/SpinnerRing.png";
     public const string UiChassisSprite = UiSpritesFolder + "/ChassisMark.png";
     public const string UiArrowSprite = UiSpritesFolder + "/ArrowGlyph.png";
+    // The field screen's top-row icons (Reset, Home, Camera).
+    public const string UiResetIconSprite = UiSpritesFolder + "/IconReset.png";
+    public const string UiHomeIconSprite = UiSpritesFolder + "/IconHome.png";
+    public const string UiCameraIconSprite = UiSpritesFolder + "/IconCamera.png";
 
     // The home stage's baked robots — see BuildShowcasePrefabs. Beside the other generated UI assets,
     // and deliberately NOT under RobotsFolder: RobotPrefabPaths scans that recursively for 42 callers,
