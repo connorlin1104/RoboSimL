@@ -32,7 +32,9 @@ using UnityEngine.InputSystem;
 // Every session runs with Match Timer OFF, whatever this machine has it set to, and Finish puts the
 // setting back: the batch editor reads the same PlayerPrefs as the GUI editor, and a 1:45 buzzer in
 // the middle of a two-minute AI session would stop every robot in it. A session that wants a clock
-// starts one itself (MatchClock.StartMatch).
+// starts one itself (MatchClock.StartMatch). The match-load settings (what the loaders drop, and
+// Automatic Matchloading) are likewise put back to their defaults for the session and restored after,
+// so a choice made on this machine never changes what a session's loaders do.
 //
 // A validator's RunBatch: RequireBatchMode, open and prepare its scene, stash what its session will
 // need in SessionState, then Begin. Its session is an IEnumerator stepped once per editor update —
@@ -47,6 +49,10 @@ internal static class HeadlessPlaySession
     private const string FailFastKey = Prefix + "FailFast";
     private const string HadTimerKey = Prefix + "HadMatchTimer";
     private const string TimerKey = Prefix + "MatchTimer";
+    private const string HadLoadKey = Prefix + "HadMatchLoadKind";
+    private const string LoadKey = Prefix + "MatchLoadKind";
+    private const string HadAutomaticKey = Prefix + "HadAutomaticMatchloading";
+    private const string AutomaticKey = Prefix + "AutomaticMatchloading";
 
     public const float Rest = 2.5f; // seconds given to a robot to roll out and stop
 
@@ -143,6 +149,12 @@ internal static class HeadlessPlaySession
         SessionState.SetBool(HadTimerKey, PlayerPrefs.HasKey(MatchTimerSettings.PrefKey));
         SessionState.SetBool(TimerKey, MatchTimerSettings.On);
         MatchTimerSettings.On = false;
+        SessionState.SetBool(HadLoadKey, PlayerPrefs.HasKey(MatchLoadSettings.KindPrefKey));
+        SessionState.SetInt(LoadKey, PlayerPrefs.GetInt(MatchLoadSettings.KindPrefKey, 0));
+        MatchLoadSettings.KindIndex = 0;
+        SessionState.SetBool(HadAutomaticKey, PlayerPrefs.HasKey(MatchLoadSettings.AutomaticPrefKey));
+        SessionState.SetBool(AutomaticKey, MatchLoadSettings.Automatic);
+        MatchLoadSettings.Automatic = MatchLoadSettings.DefaultAutomatic;
         // Hooked here as well as in the static constructor: with domain reload switched off in the
         // Enter Play Mode options, that constructor never runs again.
         Hook();
@@ -209,6 +221,10 @@ internal static class HeadlessPlaySession
         catch (Exception e) { problems.Add($"putting things back threw: {e}"); }
         if (SessionState.GetBool(HadTimerKey, false)) MatchTimerSettings.On = SessionState.GetBool(TimerKey, false);
         else PlayerPrefs.DeleteKey(MatchTimerSettings.PrefKey);
+        if (SessionState.GetBool(HadLoadKey, false)) PlayerPrefs.SetInt(MatchLoadSettings.KindPrefKey, SessionState.GetInt(LoadKey, 0));
+        else PlayerPrefs.DeleteKey(MatchLoadSettings.KindPrefKey);
+        if (SessionState.GetBool(HadAutomaticKey, false)) MatchLoadSettings.Automatic = SessionState.GetBool(AutomaticKey, false);
+        else PlayerPrefs.DeleteKey(MatchLoadSettings.AutomaticPrefKey);
         PlayerPrefs.Save();
 
         string verdict = problems.Count == 0

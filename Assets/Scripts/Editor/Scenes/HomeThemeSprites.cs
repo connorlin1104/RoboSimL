@@ -53,6 +53,11 @@ public static class HomeThemeSprites
     // their Image like the arrow, and drawn at 128 for the same reason.
     private const int IconSize = 128;
 
+    // The match-load picker's drawings (MatchLoadPicker): half a pin, stretched to the half's rect, and
+    // the outline of a cup's clear half, 9-sliced like the button it is drawn over.
+    private const int PinHalfSize = 64;
+    private const float OutlineThickness = 4f;
+
     // The border is what Image.Type.Sliced protects from stretching. It has to be at least the
     // radius, or the corner arc gets stretched along with the middle and comes out as an ellipse;
     // a couple of pixels past it leaves room for the anti-aliased edge.
@@ -100,6 +105,8 @@ public static class HomeThemeSprites
         written += EnsureGlyph(RoboSimPaths.UiResetIconSprite, IconSize, ResetIcon, force);
         written += EnsureGlyph(RoboSimPaths.UiHomeIconSprite, IconSize, HomeIcon, force);
         written += EnsureGlyph(RoboSimPaths.UiCameraIconSprite, IconSize, CameraIcon, force);
+        written += EnsureGlyph(RoboSimPaths.UiPinHalfSprite, PinHalfSize, PinHalf, force);
+        written += EnsureOutline(RoboSimPaths.UiOutlineSprite, ButtonSize, ButtonRadius, ButtonBorder, OutlineThickness, force);
         if (written > 0) AssetDatabase.SaveAssets();
         return written;
     }
@@ -362,6 +369,36 @@ public static class HomeThemeSprites
         return Mathf.Min(Mathf.Max(body, -lensHole), lens);
     }
 
+    // Half a pin, narrow end up: a pin is two of these, the lower one turned over, joined at the wide
+    // middle. Filled to the texture's edges so the rect it is stretched to is the half's outline.
+    private static float PinHalf(Vector2 p)
+    {
+        var inside = new Vector2(64f, 64f);
+        return Mathf.Max(Mathf.Max(1f - p.y, p.y - 127f),
+                         Mathf.Max(HalfPlane(p, new Vector2(1f, 1f), new Vector2(36f, 127f), inside),
+                                   HalfPlane(p, new Vector2(127f, 1f), new Vector2(92f, 127f), inside)));
+    }
+
+    // The outline of a rounded rectangle, `thickness` pixels wide inside its edge, 9-sliced like the
+    // filled one so it can be drawn over a button of any size.
+    private static int EnsureOutline(string path, int size, int radius, int border, float thickness, bool force)
+    {
+        if (!force && File.Exists(path)) return 0;
+
+        var pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float d = SignedRoundedDistance(x, y, size, size, radius);
+                pixels[y * size + x] = White(Mathf.Clamp01(0.5f - (Mathf.Abs(d + thickness * 0.5f) - thickness * 0.5f)));
+            }
+        }
+        WritePng(path, pixels, size, size);
+        ImportSprite(path, border);
+        return 1;
+    }
+
     // The unit vector at `degrees` anticlockwise from +x.
     private static Vector2 Ray(float degrees) =>
         new Vector2(Mathf.Cos(degrees * Mathf.Deg2Rad), Mathf.Sin(degrees * Mathf.Deg2Rad));
@@ -450,6 +487,8 @@ public static class HomeThemeSprites
     public static Sprite ResetIconSprite => Load(RoboSimPaths.UiResetIconSprite);
     public static Sprite HomeIconSprite => Load(RoboSimPaths.UiHomeIconSprite);
     public static Sprite CameraIconSprite => Load(RoboSimPaths.UiCameraIconSprite);
+    public static Sprite PinHalfSprite => Load(RoboSimPaths.UiPinHalfSprite);
+    public static Sprite OutlineSprite => Load(RoboSimPaths.UiOutlineSprite);
 
     // Generates on demand rather than requiring EnsureAll to have been called first. Build Drive
     // Controls builds the field-scene buttons from these too and can be run on its own — on a fresh

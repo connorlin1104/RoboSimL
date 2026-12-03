@@ -192,6 +192,8 @@ public static class MatchPlaySessionValidation
         foreach (object _ in Expect(board, hud, 5, 10,
             "The robot back where it started, 5 - 10: the Midfield's 8 and the central yellow's 10 are gone again")) yield return null;
 
+        foreach (object _ in LoadPicker(hud, robot, root, home, homeRotation)) yield return null;
+
         Doing = "timing a look at the field";
         const int looks = 50;
         long bytes = GC.GetAllocatedBytesForCurrentThread();
@@ -201,6 +203,64 @@ public static class MatchPlaySessionValidation
         bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
         Note($"one look at the field took {watch.Elapsed.TotalMilliseconds / looks:0.000} ms in the editor and allocated " +
              $"{bytes / looks} bytes (mean of {looks}); it looks every {MatchScoreboard.LookEverySeconds} s");
+    }
+
+    // ---- The match-load picker, and the loader dropping what it chose ----
+
+    private static IEnumerable LoadPicker(MatchHud hud, GameObject robot, ArticulationBody root, Vector3 home, Quaternion homeRotation)
+    {
+        Doing = "choosing a match load";
+        MatchLoadPicker picker = hud.Picker;
+        Claim(picker != null && picker.Chip != null && picker.Tiles.Length == MatchLoadKind.All.Length,
+            $"Fixture: the match-load picker, with a tile for each of the {MatchLoadKind.All.Length} loads");
+        if (picker == null || picker.Chip == null) yield break;
+        Claim(!picker.IsOpen && picker.ShownKind == 0 && MatchLoadSettings.KindIndex == 0,
+            $"The picker starts closed, its button showing the default load, the prefab's stack (open {picker.IsOpen}, showing " +
+            $"{picker.ShownKind}, saved {MatchLoadSettings.KindIndex})");
+
+        picker.Chip.onClick.Invoke();
+        yield return null;
+        // A tile is marked when it alone is filled differently from the rest, which all match.
+        Color Fill(int i) => picker.Tiles[i].GetComponent<Image>().color;
+        bool Marked(int tile) => Enumerable.Range(0, picker.Tiles.Length).Where(i => i != tile).All(i => Fill(i) != Fill(tile)) &&
+                                 Enumerable.Range(0, picker.Tiles.Length).Where(i => i != tile).Select(Fill).Distinct().Count() == 1;
+        string MarkedTiles() => string.Join(" ", Enumerable.Range(0, picker.Tiles.Length).Where(Marked));
+        Claim(picker.IsOpen && Marked(0), $"Tapping it opens the panel, with the chosen load's tile marked (open {picker.IsOpen}, marked " +
+                                          $"'{MarkedTiles()}', wanted 0)");
+
+        int yellowPin = Array.FindIndex(MatchLoadKind.All, k => k.Pieces == MatchLoadPieces.Pin && !k.ColourUp);
+        picker.Tiles[yellowPin].onClick.Invoke();
+        yield return null;
+        Claim(!picker.IsOpen && MatchLoadSettings.KindIndex == yellowPin && picker.ShownKind == yellowPin,
+            $"Tapping 'Pin: yellow up' chooses it: the panel closes, the choice is saved and the button shows it (open " +
+            $"{picker.IsOpen}, saved {MatchLoadSettings.KindIndex}, showing {picker.ShownKind}, wanted {yellowPin})");
+        picker.Chip.onClick.Invoke();
+        picker.Chip.onClick.Invoke();
+        Claim(!picker.IsOpen && Marked(yellowPin),
+            $"...and the button opens and closes the panel, which marks the new choice (marked '{MarkedTiles()}', wanted {yellowPin})");
+
+        Doing = "match loading at RedSouth";
+        MatchLoaderController loader = Object.FindObjectsByType<MatchLoaderController>(FindObjectsInactive.Exclude)
+            .FirstOrDefault(l => l.name.EndsWith("RedSouth"));
+        Collider tape = Object.FindObjectsByType<MatchLoadTrigger>(FindObjectsInactive.Exclude)
+            .Select(t => t.GetComponent<Collider>()).FirstOrDefault(c => c != null && c.enabled);
+        Button matchLoad = hud.MatchLoad != null ? hud.MatchLoad.GetComponent<Button>() : null;
+        Claim(loader != null && tape != null && matchLoad != null, "Fixture: RedSouth's loader, its tape and the Match Load button");
+        if (loader == null || tape == null || matchLoad == null) yield break;
+        Vector3 shift = tape.bounds.center - SolidBounds(robot).center;
+        foreach (object _ in Park(root, home + new Vector3(shift.x, 0f, shift.z), homeRotation)) yield return null;
+        Claim(loader.CanManualSpawn, $"Fixture: the robot parked on the tape, and the loader ready to drop (robot on the tape {loader.RobotOnTape})");
+
+        var before = new HashSet<Rigidbody>(Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude));
+        matchLoad.onClick.Invoke();
+        Rigidbody[] dropped = Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude)
+            .Where(b => !before.Contains(b) && GamePiece.IsPiece(b.gameObject)).ToArray();
+        string reads = string.Join(", ", dropped.Select(b => PieceHalves.TryRead(b, Vector3.up, out Look lower, out Look upper)
+            ? $"{b.name} {lower}/{upper}" : $"{b.name} ?"));
+        Claim(dropped.Length == 1 && dropped[0].name.StartsWith("Pin") && reads.EndsWith("Red/Yellow"),
+            $"Match Load at RedSouth drops what was chosen, a red/yellow pin alone with its yellow end up (dropped: {reads})");
+
+        foreach (object _ in Park(root, home, homeRotation)) yield return null;
     }
 
     // Waits up to ShowWithinSeconds for the scoreboard AND the HUD to show red - blue, then says so.
@@ -251,10 +311,12 @@ public static class MatchPlaySessionValidation
         CanvasScaler scaler = canvas != null ? canvas.GetComponent<CanvasScaler>() : null;
         bool scales = scaler != null && scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize &&
                       scaler.screenMatchMode == CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        Claim(reset != null && home != null && camera != null && hud.MatchLoad != null && scales,
-            "Fixture: the field has its Reset, Home, Camera and Match Load buttons, on a Canvas that scales with the screen " +
-            "(width and height matched)");
-        if (reset == null || home == null || camera == null || hud.MatchLoad == null || !scales) return;
+        Claim(reset != null && home != null && camera != null && hud.MatchLoad != null && hud.Picker != null && scales,
+            "Fixture: the field has its Reset, Home, Camera and Match Load buttons and the match-load picker, on a Canvas that " +
+            "scales with the screen (width and height matched)");
+        if (reset == null || home == null || camera == null || hud.MatchLoad == null || hud.Picker == null || !scales) return;
+        var picker = (RectTransform)hud.Picker.transform;
+        Transform choices = hud.Picker.Choices;
         var canvasRect = (RectTransform)canvas.transform;
         Rect On(RectTransform rect) => RectOn(rect, canvasRect, scaler.referenceResolution);
 
@@ -282,7 +344,16 @@ public static class MatchPlaySessionValidation
             $"...Match Load is centred {MatchHud.Gap} under the clock (Match Load {Show(loadOn)})");
         Claim(Near(loadOn.yMin - finalOn.yMax, MatchHud.Gap) && Near(finalOn.center.x, homeOn.center.x),
             $"...and the final panel is centred {MatchHud.Gap} under Match Load (final {Show(finalOn)})");
-        Clashes(canvas, canvasRect, scaler, "timer on", hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel);
+        Rect pickerOn = On(picker);
+        Claim(Near(pickerOn.xMin - loadOn.xMax, MatchHud.Gap) && Near(pickerOn.yMin, loadOn.yMin) && Near(pickerOn.yMax, loadOn.yMax),
+            $"...the match-load picker is {MatchHud.Gap} right of Match Load, in its line (picker {Show(pickerOn)})");
+        Clashes(canvas, canvasRect, scaler, "timer on", choices, hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel);
+        hud.Picker.Open();
+        Rect choicesOn = On(hud.Picker.Choices);
+        Claim(Near(loadOn.yMin - choicesOn.yMax, MatchHud.Gap) && Near(choicesOn.center.x, homeOn.center.x),
+            $"...and the picker's panel opens centred {MatchHud.Gap} under Match Load's line (panel {Show(choicesOn)})");
+        Clashes(canvas, canvasRect, scaler, "timer on and the picker open", choices, hud.Picker.Choices);
+        hud.Picker.Close();
 
         // No timer: no clock, and Match Load in its place.
         hud.Arrange(false);
@@ -290,7 +361,13 @@ public static class MatchPlaySessionValidation
         Claim(!hud.ClockPanel.gameObject.activeSelf && Near(loadOff.yMax, clockOn.yMax) && Near(loadOff.center.x, clockOn.center.x),
             $"With the timer off the clock is hidden and Match Load is in its place (Match Load {Show(loadOff)}, the clock's place " +
             $"{Show(clockOn)})");
-        Clashes(canvas, canvasRect, scaler, "timer off", hud.RedPanel, hud.BluePanel);
+        Rect pickerOff = On(picker);
+        Claim(Near(pickerOff.xMin - loadOff.xMax, MatchHud.Gap) && Near(pickerOff.yMin, loadOff.yMin) && Near(pickerOff.yMax, loadOff.yMax),
+            $"...and the picker is still {MatchHud.Gap} right of Match Load, in its line (picker {Show(pickerOff)})");
+        Clashes(canvas, canvasRect, scaler, "timer off", choices, hud.RedPanel, hud.BluePanel);
+        hud.Picker.Open();
+        Clashes(canvas, canvasRect, scaler, "timer off and the picker open", choices, hud.Picker.Choices);
+        hud.Picker.Close();
 
         RectTransform[] panels = { hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel };
         Graphic[] graphics = panels.SelectMany(p => p.GetComponentsInChildren<Graphic>(true)).ToArray();
@@ -305,13 +382,17 @@ public static class MatchPlaySessionValidation
             "clock, so whatever covers the buttons covers them too");
     }
 
-    // Whether any of `panels` is off the screen or on a button or stick, on each of Screens.
-    private static void Clashes(Canvas canvas, RectTransform canvasRect, CanvasScaler scaler, string when,
+    // Whether any of `panels` is off the screen or on a button or stick, on each of Screens. The picker's
+    // panel (`popup`) opens over the field where the final panel goes and is closed when that comes up,
+    // so its own tiles are not counted as buttons to keep clear of; the panel itself is checked as one of
+    // `panels`, against everything else.
+    private static void Clashes(Canvas canvas, RectTransform canvasRect, CanvasScaler scaler, string when, Transform popup,
         params RectTransform[] panels)
     {
         // Everything on the screen a finger can be meant for: the buttons, and the sticks.
         RectTransform[] controls = canvas.GetComponentsInChildren<Selectable>(true).Select(c => (RectTransform)c.transform)
             .Concat(canvas.GetComponentsInChildren<OnScreenControl>(true).Select(c => (RectTransform)c.transform))
+            .Where(c => popup == null || !c.IsChildOf(popup))
             .Distinct().ToArray();
         foreach ((string name, Vector2 screen) in Screens)
         {

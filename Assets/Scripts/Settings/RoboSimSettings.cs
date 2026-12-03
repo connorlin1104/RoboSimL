@@ -276,6 +276,23 @@ public static class MatchLoadSettings
         get => SettingsPrefs.GetBool(AutomaticPrefKey, DefaultAutomatic);
         set => SettingsPrefs.SetBool(AutomaticPrefKey, value);
     }
+
+    // What the loaders drop: one of MatchLoadKind.All, by its place in that list, picked on the field
+    // screen (MatchLoadPicker) and kept through Reset and the next session. The default is what the
+    // loaders always dropped, a stack as the match-load prefabs hold it.
+    public const string KindPrefKey = "MatchLoadKind";
+
+    public static int KindIndex
+    {
+        get => Mathf.Clamp(PlayerPrefs.GetInt(KindPrefKey, 0), 0, MatchLoadKind.All.Length - 1);
+        set
+        {
+            PlayerPrefs.SetInt(KindPrefKey, Mathf.Clamp(value, 0, MatchLoadKind.All.Length - 1));
+            PlayerPrefs.Save();
+        }
+    }
+
+    public static MatchLoadKind Kind => MatchLoadKind.All[KindIndex];
 }
 
 // Which end of the robot the drive controls treat as "front". Off (default): forward stick drives

@@ -49,6 +49,9 @@ internal static class RoboSimPaths
     public const string UiResetIconSprite = UiSpritesFolder + "/IconReset.png";
     public const string UiHomeIconSprite = UiSpritesFolder + "/IconHome.png";
     public const string UiCameraIconSprite = UiSpritesFolder + "/IconCamera.png";
+    // The match-load picker's drawings: half a pin, and the outline of a cup's clear half.
+    public const string UiPinHalfSprite = UiSpritesFolder + "/PinHalf.png";
+    public const string UiOutlineSprite = UiSpritesFolder + "/RoundedOutline.png";
 
     // The home stage's baked robots — see BuildShowcasePrefabs. Beside the other generated UI assets,
     // and deliberately NOT under RobotsFolder: RobotPrefabPaths scans that recursively for 42 callers,

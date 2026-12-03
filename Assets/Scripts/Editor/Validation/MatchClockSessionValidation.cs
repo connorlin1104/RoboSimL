@@ -258,6 +258,7 @@ public static class MatchClockSessionValidation
 
         // ---- The buzzer ----
         Doing = "the buzzer";
+        if (hud.Picker != null) hud.Picker.Open();   // left open, for the final score to close
         MotorActuator[] motors = Object.FindObjectsByType<MotorActuator>();
         MotorActuator[] running = motors.Where(m => Mathf.Abs(m.CurrentInput) > 1e-4f).ToArray();
         Claim(running.Length == 0, $"At the buzzer every motor on the field is set to 0 ({running.Length} of {motors.Length} still " +
@@ -344,6 +345,8 @@ public static class MatchClockSessionValidation
               hud.ClockText.text == MatchClock.Show(0f),
             $"...the final panel shows it and the clock reads {MatchClock.Show(0f)} (panel up {hud.FinalPanel.gameObject.activeInHierarchy}, " +
             $"clock '{hud.ClockText.text}')");
+        Claim(hud.Picker != null && !hud.Picker.IsOpen,
+            "...and the match-load picker's panel, open at the buzzer, has closed for it: it opens where the final panel goes");
         board.Look();
         Claim(board.Red == red && board.Blue == blue,
             $"...and it is what the field is worth at rest: a fresh look says {board.Red} - {board.Blue}");

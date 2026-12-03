@@ -621,6 +621,9 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - It pulls away BEFORE the cascade comes down. Lowered in place, the intake comes down on what it just dropped.
       - Seen in the first measuring run: let go over open floor and lowered where it stood, the mechanism sat on the cup.
 - Still to design: matchload, Toggle, goal and block controllers.
+  - Matchload: a loader can drop any of the 8 loads (built 12-02, for the player's picker).
+    - Use `MatchLoaderController.Spawn(kind, extraHeight)` with one of `MatchLoadKind.All`: a stack, a pin or a cup, each either way up.
+    - The player's choice lives in `MatchLoadSettings.KindIndex`. An AI loader should choose its own and leave that alone.
 
 ## Layer 4 — Tuning the weights (gradient descent, OFFLINE, via SPSA)
 - Weights: ~10–20 numbers, each a task value × a game-state factor.

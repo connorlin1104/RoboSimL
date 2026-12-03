@@ -6,9 +6,10 @@ using UnityEngine.UI;
 // under Home, with Match Load moved down a line to make room for it:
 //   RED | Reset | Home | Camera | BLUE
 //                  1:45
-//              [Match Load]
+//              [Match Load] [load v]
 // With Match Timer off there is no clock, and Match Load stays where Build Drive Controls put it, in
-// the clock's place.
+// the clock's place. The match-load picker (MatchLoadPicker) moves with it, a gap to its right, or in
+// its place with Automatic Matchloading on, when there is no Match Load button.
 //
 // Built at runtime beside the Reset and Camera buttons, under their Canvas, so no field scene has to
 // be rebuilt for it. Each panel is a row's height, one button gap from its neighbours, in the
@@ -56,11 +57,13 @@ public sealed class MatchHud : MonoBehaviour
     public RectTransform FinalPanel { get; private set; }
     public TMP_Text FinalText { get; private set; }
     public RectTransform MatchLoad { get; private set; }   // null in a scene without one
+    public MatchLoadPicker Picker { get; private set; }     // likewise
 
     private MatchScoreboard board;
     private MatchClock clock;
     private TMP_FontAsset font;
     private Vector2 matchLoadAt;   // where Build Drive Controls put it: the clock's place
+    private Vector2 pickerAt;
     private int shownRed = -1, shownBlue = -1, shownSeconds = -1;
     private bool? arrangedTimed;
 
@@ -95,6 +98,13 @@ public sealed class MatchHud : MonoBehaviour
         ClockPanel = (RectTransform)ClockText.transform.parent;
         ClockPanel.gameObject.SetActive(false);
         if (MatchLoad != null) matchLoadAt = MatchLoad.anchoredPosition;
+        Picker = FindAnyObjectByType<MatchLoadPicker>(FindObjectsInactive.Exclude);
+        if (Picker != null)
+        {
+            var pickerRect = (RectTransform)Picker.transform;
+            if (MatchLoadSettings.Automatic && MatchLoad != null) pickerRect.anchoredPosition = matchLoadAt;
+            pickerAt = pickerRect.anchoredPosition;
+        }
 
         // The final panel: under where Match Load goes in a timed match, drawn just after the clock.
         float matchLoadHeight = MatchLoad != null ? MatchLoad.sizeDelta.y : 0f;
@@ -132,19 +142,21 @@ public sealed class MatchHud : MonoBehaviour
         bool final = clock.State == MatchClock.Phase.Final;
         if (final && !FinalPanel.gameObject.activeSelf)
         {
+            if (Picker != null) Picker.Close();   // its panel opens where the final panel goes
             FinalText.text = Final(board.TallyFor(Alliance.Red), board.TallyFor(Alliance.Blue));
             FinalPanel.gameObject.SetActive(true);
         }
     }
 
-    // The second line under the row: the clock with Match Load a line under it in a timed match, Match
-    // Load alone otherwise. Public so the validator can lay out both and look at each.
+    // The second line under the row: the clock with Match Load and the picker a line under it in a timed
+    // match, Match Load and the picker alone otherwise. Public so the validator can lay out both and look at each.
     public void Arrange(bool timed)
     {
         arrangedTimed = timed;
         ClockPanel.gameObject.SetActive(timed);
-        if (MatchLoad != null)
-            MatchLoad.anchoredPosition = timed ? matchLoadAt + new Vector2(0f, -(ClockSize.y + Gap)) : matchLoadAt;
+        var down = new Vector2(0f, timed ? -(ClockSize.y + Gap) : 0f);
+        if (MatchLoad != null) MatchLoad.anchoredPosition = matchLoadAt + down;
+        if (Picker != null) ((RectTransform)Picker.transform).anchoredPosition = pickerAt + down;
     }
 
     public static string Label(string alliance, int points) => $"<size={WordSize}>{alliance}</size> {points}";

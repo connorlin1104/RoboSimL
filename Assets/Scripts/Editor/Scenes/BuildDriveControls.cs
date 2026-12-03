@@ -133,6 +133,7 @@ public static class BuildDriveControls
 
         EnsureTopBarButtons(canvasGo);
         EnsureMatchLoadButton(canvasGo);
+        EnsureMatchLoadPicker(canvasGo);
         Camera chaseCamera = EnsureChaseCamera(scene, out Camera freeCamera);
         EnsureCameraViewButton(canvasGo, freeCamera, chaseCamera);
         BuildShoulderClusters(canvasGo);
@@ -222,6 +223,39 @@ public static class BuildDriveControls
         rect.anchoredPosition = new Vector2(0f, MatchLoadButtonY);
         rect.sizeDelta = MatchLoadButtonSize;
         EnsureComponent<MatchLoadButton>(button.gameObject);
+    }
+
+    // The match-load picker, the size of a top-row button, a gap right of Match Load: the button wearing
+    // the load the loaders drop, which opens the panel of all eight (MatchLoadPicker builds the drawings
+    // and the panel at runtime from what is wired here). MatchHud moves it with Match Load.
+    private static void EnsureMatchLoadPicker(GameObject canvasGo)
+    {
+        GameObject root = EnsureChild(canvasGo.transform, "MatchLoadPicker");
+        RectTransform rect = (RectTransform)root.transform;
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 1f);
+        rect.anchoredPosition = new Vector2(MatchLoadButtonSize.x / 2f + TopButtonGap + TopButtonSize.x / 2f, MatchLoadButtonY);
+        rect.sizeDelta = TopButtonSize;
+
+        Button chip = EnsureThemedButton(root.transform, "Chip", BuildHomeScene.AccentColor);
+        RectTransform chipRect = (RectTransform)chip.transform;
+        chipRect.anchorMin = Vector2.zero;
+        chipRect.anchorMax = Vector2.one;
+        chipRect.offsetMin = chipRect.offsetMax = Vector2.zero;
+
+        MatchLoadPicker picker = EnsureComponent<MatchLoadPicker>(root);
+        SerializedObject so = new SerializedObject(picker);
+        so.FindProperty("chip").objectReferenceValue = chip;
+        so.FindProperty("fill").objectReferenceValue = HomeThemeSprites.Button;
+        so.FindProperty("panel").objectReferenceValue = HomeThemeSprites.Panel;
+        so.FindProperty("pinHalf").objectReferenceValue = HomeThemeSprites.PinHalfSprite;
+        so.FindProperty("outline").objectReferenceValue = HomeThemeSprites.OutlineSprite;
+        so.FindProperty("chevron").objectReferenceValue = HomeThemeSprites.Arrow;
+        so.FindProperty("font").objectReferenceValue = HomeThemeFonts.Regular;
+        so.FindProperty("panelColour").colorValue = BuildHomeScene.PanelColor;
+        so.FindProperty("tileColour").colorValue = BuildHomeScene.NeutralColor;
+        so.FindProperty("chosenColour").colorValue = BuildHomeScene.SelectedColor;
+        so.FindProperty("textColour").colorValue = BuildHomeScene.TextColor;
+        so.ApplyModifiedPropertiesWithoutUndo();
     }
 
     // --- Camera views -----------------------------------------------------------------------

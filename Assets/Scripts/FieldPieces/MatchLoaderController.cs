@@ -165,22 +165,41 @@ public class MatchLoaderController : MonoBehaviour
         return Vector3.Distance(pos, spawnPoint.position) <= clearRadius;
     }
 
-    private void SpawnSingleMatchLoad(float extraHeight)
-    {
-        if (spawnPoint == null || elementPrefab == null) return;
+    private void SpawnSingleMatchLoad(float extraHeight) => currentItem = Spawn(MatchLoadSettings.Kind, extraHeight);
 
-        // Spawns exactly ONE cup/pin unit at the anchor position, leaning by spawnTilt. Manual spawns add
-        // extraHeight straight up so the unit drops into a waiting robot.
-        currentItem = Instantiate(elementPrefab, spawnPoint.position + Vector3.up * extraHeight, SpawnRotation);
+    // Spawns exactly ONE match load at the anchor position, leaning by spawnTilt, made into `kind`
+    // (MatchLoadShaper: the prefab is a stack; a pin or a cup alone loses the other piece, and a piece
+    // the wrong way up is turned end for end). Manual spawns add extraHeight straight up so the load
+    // drops into a waiting robot. Public for the validator; the game spawns through SpawnSingleMatchLoad.
+    public GameObject Spawn(MatchLoadKind kind, float extraHeight)
+    {
+        if (spawnPoint == null || elementPrefab == null) return null;
+        GameObject item = Instantiate(elementPrefab, spawnPoint.position + Vector3.up * extraHeight, SpawnRotation);
+
+        // Shaped before MinHeightClamp goes on: the clamp lifts the meshes off the colliders along the
+        // world's up, and a piece turned over after that would carry its lift below it.
+        MatchLoadShaper.Apply(item, kind);
 
         // Zero out physics velocity instantly at birth so it drops cleanly, and give each body
         // a MinHeightClamp so it can't be crushed through the floor. The prefab root has no
         // Rigidbody, so reset the child bodies (cup + pin) instead.
-        foreach (Rigidbody rb in currentItem.GetComponentsInChildren<Rigidbody>())
+        foreach (Rigidbody rb in item.GetComponentsInChildren<Rigidbody>())
         {
             rb.linearVelocity = Vector3.zero;
             rb.angularVelocity = Vector3.zero;
             if (rb.GetComponent<MinHeightClamp>() == null) rb.gameObject.AddComponent<MinHeightClamp>();
+        }
+        return item;
+    }
+
+    // Whose loader this is, from its name (MatchLoaderRedNorth, ...BlueSouth): the colour of the pins it
+    // drops. None for a name with neither.
+    public Alliance Alliance
+    {
+        get
+        {
+            float sign = AllianceSign(transform);
+            return sign > 0f ? Alliance.Red : sign < 0f ? Alliance.Blue : Alliance.None;
         }
     }
 
