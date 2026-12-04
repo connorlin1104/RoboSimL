@@ -183,6 +183,7 @@ public static class AiScoreSessionValidation
         public float yawUp, tiltUp, speedUp; // the most it yawed (degrees/s), tilted (degrees) and rolled (units/s) with the lift off the bottom
         public float liftPeak;              // the highest its lift got, as a share of its travel
         public float rollingAsLiftRose;     // the fastest the robot was rolling at any moment its lift was going UP
+        public int risingSteps;             // ...and how many steps the lift was seen going up on
         public float raisedAt = float.NaN;  // how far its wheels were from the goal when the lift or wrist first moved
         public string heldByAtRaise = "";   // ...and what had the piece then
         public float loweredAt = float.NaN; // how far they were when the lift first started back down, or the wrist back
@@ -196,7 +197,7 @@ public static class AiScoreSessionValidation
         public float hungOff = float.NaN;   // ...how far that was from the goal's stack axis
         public float hungAbove = float.NaN; // ...how far above its place on the goal
         public float plumb = float.NaN;     // ...how many degrees off upright the scoring intake's stack was
-        public float pieceSpeed = float.NaN; // ...and how fast the piece was moving
+        public float pieceSpeed = float.NaN; // ...and how fast the piece was moving, over its last step
         public float liftAtDrop = float.NaN; // lift progress then
         public Vector3 seat;                // where the goal said the piece would sit, when it was asked
         public int before, after;           // the goal's count
@@ -239,17 +240,21 @@ public static class AiScoreSessionValidation
 
         AiScore.ScoreState step = AiScore.ScoreState.Idle;
         Vector2 faced = Facing();
-        Vector3 lastHung = At(piece);
-        float lastTime = Time.time, peak = 0f, wristPeak = 0f, lastProgress = lift.Progress;
+        Vector3 lastHung = Vector3.zero;
+        float lastTime = float.NaN, peak = 0f, wristPeak = 0f, lastProgress = lift.Progress;
         bool moved = false;
-        while (scorer.Busy && Time.time - started < ScoreSeconds)
+
+        // Measured once a physics step, not once a frame (see HeadlessPlaySession.EachStep): the
+        // scoring intake takes the piece in one step and is run backwards for only the one step it
+        // lets go in, and a frame can hold a dozen steps. Missing that step failed this file on 12-02.
+        void Sample()
         {
-            if (when != null && midway != null && when()) { midway(); midway = null; }
+            if (!scorer.Busy || Time.time - started >= ScoreSeconds) return;
             if (scorer.State != step) { step = scorer.State; r.steps += (r.steps.Length > 0 ? " > " : "") + step; }
 
             float away = (Where() - axis).magnitude, progress = lift.Progress, wrist = WristDegrees();
             bool up = progress > Raised || wrist > Turned;
-            if (progress > lastProgress + 0.004f) r.rollingAsLiftRose = Mathf.Max(r.rollingAsLiftRose, Speed());
+            if (progress > lastProgress + 0.004f) { r.risingSteps++; r.rollingAsLiftRose = Mathf.Max(r.rollingAsLiftRose, Speed()); }
             lastProgress = progress;
             r.liftPeak = Mathf.Max(r.liftPeak, progress);
             r.nearest = Mathf.Min(r.nearest, away);
@@ -296,8 +301,14 @@ public static class AiScoreSessionValidation
                     r.hungAbove = r.hung.y - r.seat.y;
                 }
             }
+        }
+        EachStep(Sample);
+        while (scorer.Busy && Time.time - started < ScoreSeconds)
+        {
+            if (when != null && midway != null && when()) { midway(); midway = null; }
             yield return null;
         }
+        StopEachStep();
         r.ended = scorer.State;
         r.why = scorer.Why;
         r.seconds = Time.time - started;
@@ -320,7 +331,7 @@ public static class AiScoreSessionValidation
         r.driverAfter = driver.State;
         Note($"{label}: {r.ended}/{r.why} in {r.seconds:F1} s through {r.steps}; asked {r.startedFrom:F2} units from the goal, stood back to {r.furthest:F2}, turned {r.turnedDown:F0} degrees with its lift down; " +
              $"lift first moved {r.raisedAt:F2} from the goal with the piece in {r.heldByAtRaise}, first came back {r.loweredAt:F2} from it; wheels came within {r.nearest:F2}, body within {r.bodyNearest:F2} of the stack axis; " +
-             $"with the lift up: yaw {r.yawUp:F0} degrees/s, tilt {r.tiltUp:F1} degrees, {r.speedUp:F2} units/s, lift peaked at {r.liftPeak:F2} and rose while rolling at up to {r.rollingAsLiftRose:F2} units/s; {(r.letGo ? "let go" : "did NOT let go")}: hung {r.hungOff:F2} off the axis, {r.hungAbove:F2} above its place, {r.plumb:F1} degrees off plumb, moving at {r.pieceSpeed:F2} units/s, lift at {r.liftAtDrop:F2}; " +
+             $"with the lift up: yaw {r.yawUp:F0} degrees/s, tilt {r.tiltUp:F1} degrees, {r.speedUp:F2} units/s, lift peaked at {r.liftPeak:F2} and rose (on {r.risingSteps} steps) while rolling at up to {r.rollingAsLiftRose:F2} units/s; {(r.letGo ? "let go" : "did NOT let go")}: hung {r.hungOff:F2} off the axis, {r.hungAbove:F2} above its place, {r.plumb:F1} degrees off plumb, moving at {r.pieceSpeed:F2} units/s, lift at {r.liftAtDrop:F2}; " +
              $"goal {r.before} -> {r.after} ({goal.DescribeStack()}), piece {(r.seated ? "in its place" : "NOT in its place")}, {r.restsOff:F2} off the axis and {r.restsAbove:F2} above its place, carried by {r.carriedBy}; tower moved {r.towerMoved:F3}; " +
              $"ends {r.endsFrom:F2} from the goal, lift {r.liftAfter:F2}, wrist {r.wristAfter:F0}, motors {r.motorsAfter:F0}, driver {r.driverAfter}, {r.speedAfter:F2} units/s; floor intake motor ran {r.floorMotor:F0}, scoring intake took in: {r.tookIn}, ran backwards in: {(r.reversedIn.Length > 0 ? r.reversedIn : "no step")}");
     }

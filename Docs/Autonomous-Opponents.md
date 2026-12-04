@@ -17,6 +17,10 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - Match Timer (Home > Robot) plays a 1:45 match: buzzer, every robot stopped, then the final score.
   - Every robot plays for red or blue. Every goal and Toggle knows its quadrant.
   - Field HUD changes after Connor's test (12-02, `5a39785`, `e6b45a1`): icon buttons, navy blue score, clock under Home, Match Load under the clock, and a picker of 8 match loads.
+- **`AiScoreSessionValidation` flaked after the HUD work (12-02): the TEST, not the AI.**
+  - AiScore runs the scoring intake forwards for one physics step to take the cup, and backwards for one step to drop it.
+  - The session looked once per editor frame, and one frame can hold up to 32 steps, so it sometimes missed those steps.
+  - Fixed: `HeadlessPlaySession.EachStep` measures at the end of every physics step. 3 of 3 runs green; 5 mutants caught.
 - **Refactor done** (11-29 to 11-30): same behaviour, robot fields frozen.
   - Scripts 79,887 -> 77,051 lines; the biggest files split (BuildHomeScene, ClawBuilder, RobotMotorController).
   - Shared helpers: `Checks.Report`, `TestRobot`, `EditorUtil`, `MechanismRegistry`, `RobotSelfCollision`, `RobotRoot`.

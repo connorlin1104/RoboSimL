@@ -7,6 +7,8 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.LowLevel;
+using FixedStep = UnityEngine.PlayerLoop.FixedUpdate;
 
 // The harness under every validator that needs a REAL Play session rather than hand-stepped physics:
 // the game actually running, MonoBehaviours awake, input arriving through the Input System.
@@ -38,7 +40,8 @@ using UnityEngine.InputSystem;
 //
 // A validator's RunBatch: RequireBatchMode, open and prepare its scene, stash what its session will
 // need in SessionState, then Begin. Its session is an IEnumerator stepped once per editor update —
-// `yield return null` waits a frame, and Hold waits out game time.
+// `yield return null` waits a frame, and Hold waits out game time. What has to be seen on every
+// physics step is measured through EachStep instead.
 [InitializeOnLoad]
 internal static class HeadlessPlaySession
 {
@@ -215,6 +218,8 @@ internal static class HeadlessPlaySession
     private static void Finish(Entry entry)
     {
         EditorApplication.update -= Tick;
+        stepped = null;
+        SetStepper(false);
         SessionState.EraseString(RunningKey);
 
         try { entry?.restore?.Invoke(); }
@@ -266,6 +271,52 @@ internal static class HeadlessPlaySession
             each?.Invoke();
             yield return null;
         }
+    }
+
+    // An editor update is not a physics step. One update can hold no step or a dozen: measured 12-02
+    // in AiScoreSession, 4 to 15 updates a step on average, and single updates of 90 to 320 ms holding
+    // 9 to 32 steps. So what the game does for ONE step (an intake run backwards for the step it lets
+    // go in) can start and end inside one update and never be seen from the session, and a change taken
+    // between two updates can span any number of steps. What has to be seen every step is measured in
+    // `each`: it runs once a physics step, at the end of the step (after every FixedUpdate and the
+    // simulation), so it sees what the game's code set that step and where the step left everything,
+    // with Time.time the step's own time. One at a time, until StopEachStep or the end of the session.
+    public static void EachStep(Action each)
+    {
+        stepped = each;
+        SetStepper(true);
+    }
+
+    public static void StopEachStep() => stepped = null;
+
+    private static Action stepped;
+    private struct Stepper { }   // names the system in the player loop
+
+    private static void Step()
+    {
+        if (stepped == null) return;
+        try { stepped(); }
+        catch (Exception e)
+        {
+            stepped = null;
+            problems.Add($"the session's per-step measuring threw during '{Doing}': {e}");
+        }
+    }
+
+    // Puts Step at the end of the player loop's FixedUpdate (on), or takes it out (off).
+    private static void SetStepper(bool on)
+    {
+        PlayerLoopSystem loop = PlayerLoop.GetCurrentPlayerLoop();
+        for (int i = 0; i < loop.subSystemList.Length; i++)
+        {
+            if (loop.subSystemList[i].type != typeof(FixedStep)) continue;
+            PlayerLoopSystem fixedStep = loop.subSystemList[i];
+            List<PlayerLoopSystem> systems = fixedStep.subSystemList.Where(s => s.type != typeof(Stepper)).ToList();
+            if (on) systems.Add(new PlayerLoopSystem { type = typeof(Stepper), updateDelegate = Step });
+            fixedStep.subSystemList = systems.ToArray();
+            loop.subSystemList[i] = fixedStep;
+        }
+        PlayerLoop.SetPlayerLoop(loop);
     }
 
     // Three precautions against the session being treated as a game nobody is looking at. This
