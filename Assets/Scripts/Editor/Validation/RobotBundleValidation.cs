@@ -455,14 +455,14 @@ public static class RobotBundleValidation
         "ButtonRouter=c87004c4",
         "CascadeLift=eda59298",
         "CascadeRig=aa11ad67",
-        "ClawGrab=cd531bc6",
+        "ClawGrab=63076e35",          // re-pinned 2026-12-03 without a bump: see RobotMotorController
         "ClawRig=097b5931",
         "Dr4bBallast=5ba0a193",
         "Dr4bLift=e1c0ca0c",
         "Dr4bMoveFollower=8205b931",
         "IgnoreFieldFloor=c8866665",
         "IgnoreRobotSelfCollision=811c9dc5",
-        "IntakePull=e72f6705",
+        "IntakePull=b934122e",        // re-pinned 2026-12-03 without a bump: see RobotMotorController
         "JointCoupler=c2cbd390",
         "MotorActuator=99f59dc3",
         // Added 2026-09-06 with NO Version bump, and the validator agreed: this is a script ADDED
@@ -485,7 +485,11 @@ public static class RobotBundleValidation
         // what every shipped robot is. A bump would have taken every published robot offline until
         // it was republished, for nothing. RobotBundleFormat's rule stands for changes that are NOT
         // load-safe; this one was judged, not skipped.
-        "RobotMotorController=5df6eeb9",
+        // Re-pinned again 2026-12-03 WITHOUT a bump, Connor's call, with ClawGrab and IntakePull.
+        // Fields added 11-03 to 11-22: driveWatts and spinCoastSeconds here, solidWhileHeld on
+        // IntakePull and ClawGrab. An old bundle reads driveWatts 0 (acceleration from driveForceTractionMultiple, as
+        // before the field), spinCoastSeconds DefaultSpinCoastSeconds (0.5) and solidWhileHeld true.
+        "RobotMotorController=89798921",
     };
 
     private static void CheckScriptLayout(ValidationUtil.Checks checks)

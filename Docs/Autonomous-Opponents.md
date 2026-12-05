@@ -44,9 +44,10 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   2. The other task controllers (matchload, Toggle, goal, block). The goal one scores pins.
   3. Four robots, and the second performance gate.
   4. Assignment (Hungarian) with the Communication knob.
+- **v3 turning a cup upside down is REAL, not a bug** (Connor, 12-03: his real v3 does the same).
+  - Slice 3's goal controller plans for it: which half of a cup ends up down decides which pin half it hides.
+  - Still open, and separate: an upside-down cup on a pin sits 0.16 units high, so the goal counts it 3 s late (see 1d).
 - 🔨 Waiting on Connor:
-  - Cups arrive upside down. On a pin that sits 0.16 units high and is counted 3 s late (see 1d).
-    - Since slice 2 it changes the score too: which half of a cup is down decides which pin half it hides.
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - **An AI robot does not go round another robot. It hits it** (see 1e): measured, the player's parked robot was shoved 14 units.
     - Worth doing before four robots share a field: "other robots as cost zones" under Layer 2.
@@ -266,7 +267,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       - 0.49 for the north goal with a pin on it, 0.63 with a cup on that.
       - 0.62 for the central goal with a pin on it, 0.76 with a cup on that, 0.90 with two.
   - **Two things the GAME does, found on the way. Neither is the AI's.**
-    - v3 delivers a cup UPSIDE DOWN (measured: 178 degrees from how it stood on the floor).
+    - v3 delivers a cup UPSIDE DOWN (measured: 178 degrees from how it stood on the floor). Connor 12-03: a real v3 does too, so it stays.
       - Why is my reading of `IntakePull`, not measured: the floor intake lays it on its side, and the scoring intake stands it up by whichever end is then uppermost.
       - An upside-down cup on a pin sits 0.16 units above its place.
         - The goal still counts it, but only when its own 3 s pull-in timer runs out.
