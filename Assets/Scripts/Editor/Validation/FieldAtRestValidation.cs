@@ -28,10 +28,23 @@ using Debug = UnityEngine.Debug;
 // That is how the first pass of this investigation got "986 mm" out of a 15 mm move.
 public static class FieldAtRestValidation
 {
+    // ONE SCENE PER LAUNCH, headless (2026-12-06). PhysX here runs without enhanced determinism, so a
+    // scene's first two seconds depend on what the same session simulated before it. Measured: loaded
+    // first, LiteScene's worst piece (a pin lying in a cup) creeps 0.42 mm; loaded after SampleScene it
+    // crept 3.2, and after a few reloads field pins creep 2-5 mm under every collision mode, the old
+    // Discrete included, all asleep by 0.4 s. Checking both scenes in one session made the second one's
+    // result depend on the first. Each batch entry below measures its scene on a fresh load, as the
+    // settle tool and BuildLiteFieldScene do. The menu item still checks both, in the editor's session,
+    // and says so.
     [MenuItem("Tools/RoboSim/Validate/Validate Field At Rest", false, 41)]
-    public static void Validate() => ValidationUtil.RunInteractive("Field At Rest", Run);
+    public static void Validate() => ValidationUtil.RunInteractive("Field At Rest",
+        () => Run(RoboSimPaths.MainScene, RoboSimPaths.LiteScene) +
+              "\n(Run in this editor session: after other physics, pieces can creep 2-5 mm on their own. " +
+              "The headless entries measure each scene on a fresh load.)");
 
-    public static void RunBatchValidate() => ValidationUtil.RunBatch("Field At Rest", Run);
+    public static void RunBatchValidateMain() => ValidationUtil.RunBatch("Field At Rest", () => Run(RoboSimPaths.MainScene));
+
+    public static void RunBatchValidateLite() => ValidationUtil.RunBatch("Field At Rest", () => Run(RoboSimPaths.LiteScene));
 
     // The window the symptom lives in, and how far a piece may creep inside it. These two are
     // internal because SettleFieldPieces settles TO them: "at rest" means "this check would pass",
@@ -66,10 +79,10 @@ public static class FieldAtRestValidation
     // still tight enough to catch a piece spawned halfway through another one.
     private const float MaxPiecePenetration = 0.08f;    // 8 mm
 
-    private static string Run()
+    private static string Run(params string[] scenes)
     {
         var report = new List<string>();
-        foreach (string scene in new[] { RoboSimPaths.MainScene, RoboSimPaths.LiteScene })
+        foreach (string scene in scenes)
         {
             EditorSceneManager.OpenScene(scene, OpenSceneMode.Single);
             var bodies = new List<Rigidbody>(
