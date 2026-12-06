@@ -9,7 +9,9 @@ using UnityEngine;
 // THE BUGS THESE EXIST FOR, both reported off the same robot:
 //   1. Reversing the scoring mechanism handed the cup back to physics in the same instant it let go, so
 //      it turned solid while still between the rollers, found itself interpenetrating plastic, and
-//      jammed. It has to FALL first and turn solid a beat later (IntakePull.dropGhostSeconds).
+//      jammed. Since 2026-12-06 it is solid to the world at once and passes through ONLY its own robot
+//      until it is clear (IntakePull.dropGhostSeconds); before that it was fully ghosted for 0.15 s and
+//      could fall into the stack below.
 //   2. A piece dropped into a goal was caught at the post top and then crawled down it at the magnet's
 //      gentle sideways glide speed — "floating to the goal instead of using gravity to drop it in". The
 //      descent is its own speed now (GoalStackMagnet.pullInFallSpeed), easing off only for the landing.
@@ -41,8 +43,10 @@ public static class ScoringDropValidation
         SimulationMode previousMode = Physics.simulationMode;
         try
         {
-            checks = ADroppedPieceFallsBeforeItTurnsSolid();
-            checks += TheGhostWindowIsOptional();
+            checks = ADroppedPieceIsSolidButPassesThroughItsRobot();
+            checks += ThePassThroughHasAFloorAndACap();
+            checks += ThePassThroughIsOptional();
+            checks += APieceTakenByAnotherIntakeStopsPassingThrough();
 
             Physics.simulationMode = SimulationMode.Script;
             checks += APieceDropsIntoTheGoalInsteadOfFloatingDown();
@@ -56,66 +60,122 @@ public static class ScoringDropValidation
         }
 
         return $"Validate Scoring Drop: PASSED ({checks} checks) — a piece released by the outtake is " +
-               "falling under gravity while it is still ghosted and only turns solid once it is clear, " +
+               "solid to the world at once and passes through only its own robot until it is clear, " +
                "and a piece dropped into a goal descends the post several times faster than the old " +
                "glide while still seating and staying seated.";
     }
 
     // --- 1. Out of the mechanism ---------------------------------------------------------------------
+    //
+    // Rewritten 2026-12-06. The old rule switched the released piece's colliders OFF for dropGhostSeconds
+    // (1.2 units of fall), so a piece let go close above a goal fell INTO the stack and turned solid
+    // inside it (PhysicalScoringProbe). Now it is solid to the world at once and muted only against its
+    // own robot, until it is clear of it. The fixture's "robot" is the outtake's own hierarchy with one
+    // solid roller wrapped round the piece; the "goal" is a solid box that belongs to nobody.
 
-    private static int ADroppedPieceFallsBeforeItTurnsSolid()
+    private static int ADroppedPieceIsSolidButPassesThroughItsRobot()
     {
-        IntakePull outtake = MakeOuttake(out Rigidbody piece);
+        IntakePull outtake = MakeOuttake(out Rigidbody piece, out Collider roller, out Collider goal);
+        Collider pc = piece.GetComponent<Collider>();
         ValidationUtil.Assert(outtake.TryCapture(piece), "the fixture starts with the outtake holding a piece");
         ValidationUtil.Assert(piece.isKinematic && !AnyColliderLive(piece),
             "a held piece is kinematic and ghosted — that is the carry model this releases FROM");
 
         ValidationUtil.Assert(outtake.EjectOneNow(), "reversing must release the piece it is holding");
-
-        // The whole point, and the two halves are opposites: gravity back NOW...
         ValidationUtil.Assert(!piece.isKinematic,
-            "the released piece must be DYNAMIC the instant it is let go — it is supposed to be falling " +
-            "the whole time it is ghosted, not hanging in the mechanism waiting to become solid");
+            "the released piece must be DYNAMIC the instant it is let go — falling, not hanging in the mechanism");
         ValidationUtil.Assert(IntakePull.CarrierOf(piece) == null,
             "...and nobody's piece any more, or nothing could ever pick it up again");
-
-        // ...solidity NOT back yet. This is the jam: turning solid here puts it inside the rollers.
-        ValidationUtil.Assert(!AnyColliderLive(piece),
-            "it must still be GHOSTED at the moment of release. Turning solid in the same step is what " +
-            "wedged the cup in the mechanism — PhysX finds it interpenetrating plastic and either jams " +
-            "it there or pops it out sideways");
-
-        // One step short of the window: still ghosted. Without this, a window of any length — including
-        // one that expired immediately — would satisfy the check below.
-        StepFor(outtake, outtake.dropGhostSeconds - ValidationUtil.StepSeconds * 2f);
-        ValidationUtil.Assert(!AnyColliderLive(piece),
-            "it must still be ghosted just BEFORE the window runs out, or 'wait for the window' is not " +
-            "what turns it solid and dropGhostSeconds means nothing");
-
-        StepFor(outtake, ValidationUtil.StepSeconds * 3f);
         ValidationUtil.Assert(AllCollidersLive(piece),
-            "...and solid once the window has run out. A piece that stayed ghosted would fall straight " +
-            "through the goal it was dropped onto");
+            "it must be SOLID at once. Switched off, it falls up to 1.2 units through whatever is under it " +
+            "and turns solid inside the stack it was dropped on");
+        ValidationUtil.Assert(Physics.GetIgnoreCollision(pc, roller),
+            "...but it must pass through its OWN robot, or it is solid inside the rollers and jams there");
+        ValidationUtil.Assert(!Physics.GetIgnoreCollision(pc, goal),
+            "...and only its own robot: a goal or a piece under it must stop it from the first step");
+
+        // Still inside the roller after the window: still passing through it.
+        StepFor(outtake, outtake.dropGhostSeconds + 0.1f);
+        ValidationUtil.Assert(Physics.GetIgnoreCollision(pc, roller),
+            "still inside the robot after dropGhostSeconds, it must still pass through it: unmuting it now " +
+            "would pop it out of the mechanism sideways");
+
+        // Clear of it: collides with the robot again.
+        piece.transform.position += Vector3.right * 5f;
+        Physics.SyncTransforms();
+        StepFor(outtake, ValidationUtil.StepSeconds * 2f);
+        ValidationUtil.Assert(!Physics.GetIgnoreCollision(pc, roller),
+            "once clear of the robot it must collide with it again, or the robot drives through its own drop");
 
         Cleanup();
-        return 7;
+        return 9;
     }
 
-    // The escape hatch, and the proof that the window is doing the delaying rather than something else
-    // in the release path.
-    private static int TheGhostWindowIsOptional()
+    // Two limits on the pass-through: never shorter than dropGhostSeconds, never longer than a second.
+    private static int ThePassThroughHasAFloorAndACap()
     {
-        IntakePull outtake = MakeOuttake(out Rigidbody piece);
+        IntakePull outtake = MakeOuttake(out Rigidbody piece, out Collider roller, out _);
+        Collider pc = piece.GetComponent<Collider>();
+        ValidationUtil.Assert(outtake.TryCapture(piece) && outtake.EjectOneNow(), "the fixture needs a released piece");
+        piece.transform.position += Vector3.right * 5f;   // clear of the robot at once
+        Physics.SyncTransforms();
+        StepFor(outtake, outtake.dropGhostSeconds - ValidationUtil.StepSeconds * 3f);
+        ValidationUtil.Assert(Physics.GetIgnoreCollision(pc, roller),
+            "even clear of the robot it must pass through it for dropGhostSeconds: the mechanism moves too, " +
+            "and that window is what the setting is for");
+        StepFor(outtake, ValidationUtil.StepSeconds * 4f);
+        ValidationUtil.Assert(!Physics.GetIgnoreCollision(pc, roller), "...and not a moment longer once it is clear");
+        Cleanup();
+
+        outtake = MakeOuttake(out piece, out roller, out _);
+        pc = piece.GetComponent<Collider>();
+        ValidationUtil.Assert(outtake.TryCapture(piece) && outtake.EjectOneNow(), "the fixture needs a released piece");
+        StepFor(outtake, 0.9f);
+        ValidationUtil.Assert(Physics.GetIgnoreCollision(pc, roller), "inside the robot at 0.9 s it still passes through");
+        StepFor(outtake, 0.2f);
+        ValidationUtil.Assert(!Physics.GetIgnoreCollision(pc, roller),
+            "...but not past a second: a piece that comes to rest inside the robot must not be a ghost to it forever");
+        Cleanup();
+        return 6;
+    }
+
+    // Caught by a DIFFERENT intake while still passing through the first robot. Capturing switches the
+    // piece's colliders off, and IgnoreCollision cannot be undone on a disabled collider, so the first
+    // robot has to be given back its collisions before that happens.
+    private static int APieceTakenByAnotherIntakeStopsPassingThrough()
+    {
+        IntakePull outtake = MakeOuttake(out Rigidbody piece, out Collider roller, out _);
+        Collider pc = piece.GetComponent<Collider>();
+        GameObject otherMouth = Track(new GameObject("OtherMouth"));
+        otherMouth.AddComponent<BoxCollider>().isTrigger = true;
+        IntakePull other = otherMouth.AddComponent<IntakePull>();
+        other.logEvents = false;
+        other.stabilizeHoldPoint = false;
+        other.reverseDropsInPlace = true;
+        other.dropGhostSeconds = 0f;
+
+        ValidationUtil.Assert(outtake.TryCapture(piece) && outtake.EjectOneNow() && Physics.GetIgnoreCollision(pc, roller),
+            "the fixture needs a piece falling out of the first robot, passing through it");
+        ValidationUtil.Assert(other.TryCapture(piece), "...and a second intake that catches it");
+        ValidationUtil.Assert(other.EjectOneNow() && AllCollidersLive(piece), "...and lets it go again, solid");
+        ValidationUtil.Assert(!Physics.GetIgnoreCollision(pc, roller),
+            "the first robot must collide with it again. Left muted, that piece passes through that robot for " +
+            "the rest of the match");
+        Cleanup();
+        return 4;
+    }
+
+    // The escape hatch: 0 is the old solid-at-once behaviour, robot included.
+    private static int ThePassThroughIsOptional()
+    {
+        IntakePull outtake = MakeOuttake(out Rigidbody piece, out Collider roller, out _);
         outtake.dropGhostSeconds = 0f;
         ValidationUtil.Assert(outtake.TryCapture(piece) && !AnyColliderLive(piece),
             "the fixture starts with a captured, ghosted piece");
-
         ValidationUtil.Assert(outtake.EjectOneNow(), "the fixture needs the release to happen");
-        ValidationUtil.Assert(AllCollidersLive(piece) && !piece.isKinematic,
-            "with the window set to 0 the piece must be solid immediately — the old behaviour. If this " +
-            "also came back ghosted, the delay above would be coming from somewhere other than " +
-            "dropGhostSeconds and setting it to 0 would not turn the delay off");
-
+        ValidationUtil.Assert(AllCollidersLive(piece) && !piece.isKinematic &&
+                              !Physics.GetIgnoreCollision(piece.GetComponent<Collider>(), roller),
+            "with dropGhostSeconds 0 the piece must be solid against everything at once, its robot included");
         Cleanup();
         return 3;
     }
@@ -233,7 +293,24 @@ public static class ScoringDropValidation
         spawned.Clear();
     }
 
-    // A scoring mechanism set up the way the real one is: reverse LETS GO rather than launching.
+    // A scoring mechanism set up the way the real one is: reverse LETS GO rather than launching. Its
+    // hierarchy is the "robot": one solid roller round where the piece is held. The "goal" is a solid box
+    // under the piece that belongs to nobody.
+    private static IntakePull MakeOuttake(out Rigidbody piece, out Collider roller, out Collider goal)
+    {
+        IntakePull outtake = MakeOuttake(out piece);
+        var r = new GameObject("Roller");
+        r.transform.SetParent(outtake.transform, false);
+        roller = r.AddComponent<BoxCollider>();
+        ((BoxCollider)roller).size = new Vector3(1f, 1f, 1f);
+        GameObject g = Track(new GameObject("GoalBox"));
+        g.transform.position = new Vector3(0f, -0.6f, 0f);
+        goal = g.AddComponent<BoxCollider>();
+        ((BoxCollider)goal).size = new Vector3(1f, 0.5f, 1f);
+        Physics.SyncTransforms();
+        return outtake;
+    }
+
     private static IntakePull MakeOuttake(out Rigidbody piece)
     {
         Cleanup();

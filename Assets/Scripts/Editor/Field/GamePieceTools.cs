@@ -392,7 +392,7 @@ public static class TunePiecePhysics
         int prefabBodies = TunePrefabs(mat);
 
         Debug.Log($"Tune Piece Physics: cup {CupMassKg * 1000f:0.#} g, pin {PinMassKg * 1000f:0.#} g, " +
-                  $"damping {LinearDamping}/{AngularDamping}, friction {DynamicFriction} " +
+                  $"damping {LinearDamping}/{AngularDamping}, friction {DynamicFriction}, {PieceCollisionMode} " +
                   $"via '{Path.GetFileName(MaterialPath)}' → {sceneBodies} scene bodies, {prefabBodies} prefab bodies. " +
                   $"Field material combine fixed: {fieldFixed}.");
         return sceneBodies + prefabBodies;
@@ -419,12 +419,23 @@ public static class TunePiecePhysics
     private static float MassFor(string pieceName) =>
         pieceName.StartsWith("Cup") ? CupMassKg : pieceName.StartsWith("Pin") ? PinMassKg : 0f;
 
+    // ---- Collision detection (2026-12-06) ----
+    // ContinuousDynamic, because scoring is done by the real colliders now (no goal magnets) and those
+    // walls are 0.01 thick. A piece let go 3.2 above a goal arrives at ~25 u/s, 0.25 per 100 Hz step:
+    // with Discrete, 29 of 72 probe drops ended up inside a wall or another piece; with ContinuousDynamic,
+    // 0 of 72, and a 5-piece stack sat 10 s without moving (PhysicalScoringProbe, V2). Speculative was 3.
+    // The match-load prefabs already had it; the scene pieces were Discrete.
+    private const CollisionDetectionMode PieceCollisionMode = CollisionDetectionMode.ContinuousDynamic;
+
     private static void ApplyToBody(Rigidbody body, PhysicsMaterial mat, bool recordUndo)
     {
         float mass = MassFor(body.gameObject.name);
         if (mass > 0f) body.mass = Mathf.Max(mass, MinPieceMassKg);
         body.linearDamping = LinearDamping;
         body.angularDamping = AngularDamping;
+        // A kinematic body only takes Speculative, and Unity warns if told otherwise. No shipped piece is
+        // kinematic at rest; skipping keeps a hand-posed one from spamming the console.
+        if (!body.isKinematic) body.collisionDetectionMode = PieceCollisionMode;
         foreach (Collider c in body.GetComponentsInChildren<Collider>())
         {
             if (recordUndo) Undo.RecordObject(c, "Tune Piece Physics");

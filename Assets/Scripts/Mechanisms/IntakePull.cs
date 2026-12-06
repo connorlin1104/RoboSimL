@@ -37,14 +37,16 @@ using UnityEngine.InputSystem;
 // outward shove on loose pieces sitting in the mouth — that shove would kick away the very piece just
 // dropped.
 //
-// A DROPPED PIECE FALLS FIRST AND TURNS SOLID A BEAT LATER (dropGhostSeconds). Handing it back to physics
-// in the same instant is what jammed the mechanism: the piece is still BETWEEN the rollers when it becomes
-// solid, so PhysX finds it interpenetrating plastic and either wedges it there or pops it out sideways.
-// Gravity takes it the moment it is released — it is falling the whole time — it just stays ghosted for a
-// short window so it drops CLEAR before anything can collide with it. That window is measured in TIME,
-// not in distance the way a launched piece is: a piece that is only falling starts at zero speed, so a
-// distance window would keep it ghosted long past the goal it was aimed at. Keep it short for the same
-// reason (a ghosted piece is invisible to the goal magnets, and gravity here is ~98).
+// A DROPPED PIECE IS SOLID TO THE WORLD AT ONCE, AND PASSES THROUGH ITS OWN ROBOT UNTIL IT IS CLEAR
+// (dropGhostSeconds, rewritten 2026-12-06). Handing it back to physics fully solid in the same instant is
+// what jammed the mechanism: the piece is still BETWEEN the rollers, so PhysX finds it interpenetrating
+// plastic and wedges it or pops it out sideways. The first fix switched ALL its colliders off for 0.15 s,
+// which is 1.2 units of fall: let go any closer to a goal than that and the piece fell INTO the stack
+// below and turned solid inside it, stuck (measured, PhysicalScoringProbe). That is exactly how a real v3
+// scores (Connor, 12-06): it lowers the held stack INTO the goal, so the shapes lock it in, then outtakes
+// while the cascade lifts. So now only the pairs between the piece and THIS robot are muted
+// (Physics.IgnoreCollision), for at least dropGhostSeconds and then until no robot collider overlaps it,
+// capped at MaxPassThroughSeconds. The goal and the pieces under it stop it from the first step.
 //
 // TWO INTAKES CAN HAND A PIECE OVER, and they have to, because a carried piece is INVISIBLE. The instant
 // an intake captures a piece the piece goes kinematic with its colliders switched OFF, so it fires no
@@ -148,12 +150,11 @@ public class IntakePull : MonoBehaviour
     [Header("Eject")]
     [Tooltip("ON: reverse just LETS GO — each piece turns back into a physical object exactly where it sits and GRAVITY does the rest, the way a real scoring mechanism dumps (reverse, and the cup/pin falls out). Nothing is launched and nothing loose is shoved, so Eject Speed / Clearance / Acceleration below are ignored. OFF (default): pieces are thrown out through the mouth. Use ON for a basket or claw carried on an arm or chain, OFF for a roller intake that has to spit pieces clear of itself.")]
     public bool reverseDropsInPlace;
-    [Tooltip("Reverse Drops In Place only: how long a released piece stays GHOSTED (colliders off) after " +
-             "the mechanism lets go of it. It is FALLING under gravity the whole time — this only delays " +
-             "it turning SOLID, so it drops clear instead of becoming solid while still inside the " +
-             "mechanism and jamming there. Raise it if pieces still catch on the way out; 0 = solid the " +
-             "instant it is released (the old behaviour). Keep it short: a ghosted piece is invisible to " +
-             "the goal magnets and gravity here is ~98, so a long window drops it straight past the goal.")]
+    [Tooltip("Reverse Drops In Place only: a released piece is solid to the WORLD at once (goals, pieces, " +
+             "walls stop it) but passes through THIS ROBOT for at least this long, and after that until " +
+             "it is clear of the robot (1 s at most). That is what lets it fall out of the mechanism " +
+             "instead of jamming in it. 0 = solid against the robot too, the instant it is released " +
+             "(the old behaviour).")]
     public float dropGhostSeconds = 0.15f;
     [Tooltip("Seconds between releasing one piece and the next while reverse is held — pieces leave ONE AT A TIME (bottom of the stack first) so they don't clump together, overlap and jam. Tap reverse for just one. Set 0 to dump the whole stack at once.")]
     public float ejectInterval = 0.2f;
@@ -194,16 +195,32 @@ public class IntakePull : MonoBehaviour
     // stops two of them carrying the same piece at once).
     private static readonly Dictionary<Rigidbody, IntakePull> carriers = new Dictionary<Rigidbody, IntakePull>();
 
-    // A piece on its way OUT: no longer held, not solid yet. Kept out of `held` so its slot frees up at
-    // once and it can never get stuck back on the stack.
+    // A piece on its way OUT: no longer held, not yet fully solid. Kept out of `held` so its slot frees up
+    // at once and it can never get stuck back on the stack.
     //
-    // Two ways to count as "clear", because the two exits look nothing alike. A LAUNCHED piece flies, so
-    // it is measured by DISTANCE from where it left — on a freely moving body that always completes,
-    // there is no arrival point to miss. A piece that is only DROPPED starts at zero speed, so distance
-    // would keep it ghosted long past the goal it was aimed at; it is measured by TIME instead.
-    // clearance > 0 selects the first, ghostLeft > 0 the second (counted down, not compared against
-    // Time.time, so the headless validator can drive it a step at a time).
-    private class Ejected { public Rigidbody rb; public Vector3 launchPos; public float clearance; public float ghostLeft; }
+    // Two exits, and they look nothing alike. A LAUNCHED piece flies with its colliders off, and is clear
+    // once it is `clearance` from where it left — on a freely moving body that always completes. A
+    // DROPPED piece is solid to the world from the start and only `robotMuted` against this robot; it is
+    // clear once `ghostLeft` has run out AND no robot collider overlaps it (or `age` reaches the cap).
+    // Counted down, not compared against Time.time, so the headless validator can drive it a step at a time.
+    private class Ejected
+    {
+        public Rigidbody rb; public Vector3 launchPos; public float clearance; public float ghostLeft; public float age;
+        public List<(Collider piece, Collider robot)> robotMuted;
+    }
+
+    // A dropped piece passes through its own robot for at most this long, overlapping or not: a piece that
+    // comes to rest inside the robot must not stay a ghost to it forever.
+    private const float MaxPassThroughSeconds = 1f;
+
+    // Every dropped piece some intake is still letting through its own robot, and which intake. Any intake
+    // that captures one ends that first (Capture): capturing switches the piece's colliders off, and
+    // IgnoreCollision cannot be undone on a disabled collider, so the pairs would stay muted for good.
+    private static readonly Dictionary<Rigidbody, IntakePull> passingThrough = new Dictionary<Rigidbody, IntakePull>();
+
+    // Only robot colliders within this distance of the piece are muted against it. Robots carry hundreds
+    // of colliders; a falling piece can only meet the ones near the mechanism it left.
+    private const float PassThroughReach = 2f;
 
     // Pieces overlapping the mouth, counted (a cup/pin has several child colliders → several triggers).
     private readonly Dictionary<Rigidbody, int> inMouth = new Dictionary<Rigidbody, int>();
@@ -304,7 +321,11 @@ public class IntakePull : MonoBehaviour
         held.Clear();
         proxies.Clear();
         releasedAt.Clear();
-        foreach (Ejected e in ejected) if (e.rb != null) SetPieceColliders(e.rb, true);
+        foreach (Ejected e in ejected)
+        {
+            EndMute(e);
+            if (e.rb != null) SetPieceColliders(e.rb, true);
+        }
         ejected.Clear();
     }
 
@@ -535,6 +556,9 @@ public class IntakePull : MonoBehaviour
         ShiftUpBelow(free);
         int slot = 0;
         inMouth.Remove(rb);
+        // Picked up while still falling out of a robot (this one or another): give it back its collisions
+        // with that robot now, while its colliders are still on.
+        if (passingThrough.TryGetValue(rb, out IntakePull dropper) && dropper != null) dropper.EndPassThrough(rb);
 
         // Descoring: a piece seated on a goal by GoalStackMagnet must leave the goal's stack the
         // moment the intake takes it, or the magnet would keep counting (and re-slotting) it.
@@ -771,30 +795,114 @@ public class IntakePull : MonoBehaviour
     // Reverse as a real scoring mechanism does it: stop holding the piece, hand it back to GRAVITY exactly
     // where it is, and let the fall do the work — no launch velocity, nothing pushed. One piece at a time.
     //
-    // Dynamics come back immediately (the piece starts falling the instant you reverse), but the COLLIDERS
-    // come back dropGhostSeconds later. Turning solid in the same instant was the jam: the cup is still
-    // inside the mechanism at the moment of release, so PhysX finds it interpenetrating plastic and either
-    // wedges it there or pops it out sideways. The short ghost window lets it fall CLEAR first. Timed, not
-    // distance-based like a launch — see the Ejected comment for why — and short, because a ghosted piece
-    // is invisible to the goal magnets.
+    // Solid to the world from this step, so a piece lowered into a goal is stopped and guided by the goal
+    // and the pieces already on it. Muted against its own robot until it is clear (see the header and
+    // StepEjected), so it falls out of the mechanism instead of jamming in it.
     private void DropInPlace(Held h)
     {
         held.Remove(h);
         Rigidbody rb = h.rb;
         Forget(rb);                          // physical again — no longer a piece anyone is carrying
         if (rb == null) return;
-        rb.isKinematic = h.wasKinematic;     // gravity has it from THIS step; only solidity is delayed
+        rb.isKinematic = h.wasKinematic;     // gravity has it from THIS step
 
         if (passThroughWhileHeld)
         {
+            SetPieceColliders(rb, true);
             if (dropGhostSeconds > 0f)
-                ejected.Add(new Ejected { rb = rb, launchPos = rb.position, ghostLeft = dropGhostSeconds });
-            else
-                SetPieceColliders(rb, true);                 // window off: the old solid-at-once behaviour
+            {
+                ejected.Add(new Ejected { rb = rb, launchPos = rb.position, ghostLeft = dropGhostSeconds,
+                                          robotMuted = MuteAgainstRobot(rb) });
+                passingThrough[rb] = this;
+            }
         }
+        // Mute it against the copies of what is still held NOW, not next step: it is solid from this
+        // step on, and the piece above it in the stack is touching it.
+        releasedAt[rb] = Time.time;
+        SyncProxies();
 
         if (logEvents)
-            Debug.Log($"IntakePull: dropped '{rb.name}' in place — falling now, solid in {dropGhostSeconds:0.##}s.", this);
+            Debug.Log($"IntakePull: dropped '{rb.name}' in place — falling now, solid to everything but " +
+                      $"this robot until it is clear of it.", this);
+    }
+
+    // Mute every solid collider of the piece against every solid robot collider near it. The robot's
+    // copies of OTHER held pieces are left out: HeldPieceProxies mutes those against released pieces
+    // itself (releasedAt), and unmuting them here would undo that.
+    private List<(Collider piece, Collider robot)> MuteAgainstRobot(Rigidbody rb)
+    {
+        var pairs = new List<(Collider, Collider)>();
+        Physics.SyncTransforms();
+        var pieceCols = new List<Collider>();
+        foreach (Collider c in rb.GetComponentsInChildren<Collider>())
+            if (c.enabled && !c.isTrigger) pieceCols.Add(c);
+        if (pieceCols.Count == 0) return pairs;
+
+        Bounds reach = pieceCols[0].bounds;
+        foreach (Collider c in pieceCols) reach.Encapsulate(c.bounds);
+        reach.Expand(PassThroughReach * 2f);
+
+        foreach (Collider r in RobotRoot.Chassis(this).GetComponentsInChildren<Collider>())
+        {
+            if (r == null || r.isTrigger || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+            if (r.name == HeldPieceProxies.ProxyName || r.attachedRigidbody == rb) continue;
+            if (!r.bounds.Intersects(reach)) continue;
+            foreach (Collider p in pieceCols)
+            {
+                Physics.IgnoreCollision(p, r, true);
+                pairs.Add((p, r));
+            }
+        }
+        return pairs;
+    }
+
+    // Is any muted robot collider still overlapping the piece? The piece's collider poses are rebuilt from
+    // the BODY's pose: a released piece keeps the interpolation it was carried with, so in FixedUpdate its
+    // transform can trail the physics by a step.
+    private static bool StillInsideRobot(Ejected e)
+    {
+        Rigidbody rb = e.rb;
+        Quaternion fix = rb.rotation * Quaternion.Inverse(rb.transform.rotation);
+        foreach ((Collider piece, Collider robot) in e.robotMuted)
+        {
+            if (!Live(piece) || !Live(robot)) continue;
+            Vector3 pos = rb.position + fix * (piece.transform.position - rb.transform.position);
+            Quaternion rot = fix * piece.transform.rotation;
+            if (Physics.ComputePenetration(piece, pos, rot, robot, robot.transform.position, robot.transform.rotation,
+                                           out _, out _))
+                return true;
+        }
+        return false;
+    }
+
+    private void EndMute(Ejected e)
+    {
+        Unmute(e);
+        if ((object)e.rb != null && passingThrough.TryGetValue(e.rb, out IntakePull owner) && owner == this)
+            passingThrough.Remove(e.rb);
+    }
+
+    private static void Unmute(Ejected e)
+    {
+        if (e.robotMuted == null) return;
+        foreach ((Collider piece, Collider robot) in e.robotMuted)
+            if (Live(piece) && Live(robot)) Physics.IgnoreCollision(piece, robot, false);
+        e.robotMuted = null;
+    }
+
+    private static bool Live(Collider c) => c != null && c.enabled && c.gameObject.activeInHierarchy;
+
+    // Stop a dropped piece passing through the robot early — it is being picked up again (by any intake,
+    // see passingThrough). Must happen while its colliders are still on: IgnoreCollision refuses disabled
+    // colliders.
+    private void EndPassThrough(Rigidbody rb)
+    {
+        for (int i = ejected.Count - 1; i >= 0; i--)
+        {
+            if (ejected[i].rb != rb || ejected[i].robotMuted == null) continue;
+            EndMute(ejected[i]);
+            ejected.RemoveAt(i);
+        }
     }
 
     // Eject one piece: pull it from `held` NOW (freeing its slot), make it a free dynamic body flying
@@ -819,20 +927,30 @@ public class IntakePull : MonoBehaviour
         if (logEvents) Debug.Log($"IntakePull: ejected '{rb.name}' — launched out (re-solidifies after {ejectClearance:0.#}u).", this);
     }
 
-    // Re-solidify pieces on their way out once they're clear of the mechanism — ghosted until then, so
-    // they pass cleanly through the rollers and turn solid in the air. A LAUNCHED piece is clear once it
-    // has travelled ejectClearance from where it left (distance-based on a freely-moving body, so it
-    // ALWAYS completes — there's no arrival point to miss); a DROPPED one is clear once dropGhostSeconds
-    // have run out, because it starts from rest and distance would keep it ghosted past the goal.
+    // Finish pieces on their way out once they're clear of the mechanism. A LAUNCHED piece is ghosted
+    // until it has travelled ejectClearance from where it left (distance-based on a freely-moving body, so
+    // it ALWAYS completes), then turns solid. A DROPPED one has been solid to the world all along; its
+    // pairs with this robot are unmuted once dropGhostSeconds have run out and nothing of the robot
+    // overlaps it any more, or after MaxPassThroughSeconds whatever happens.
     //
-    // Public + dt-parameterized for the same reason GoalStackMagnet.StepMagnet is: edit-mode validation
-    // never calls FixedUpdate, and a test that re-implemented this would not be testing it.
+    // Public + dt-parameterized because edit-mode validation never calls FixedUpdate, and a test that
+    // re-implemented this would not be testing it.
     public void StepEjected(float dt)
     {
         for (int i = ejected.Count - 1; i >= 0; i--)
         {
             Ejected e = ejected[i];
-            if (e.rb == null) { ejected.RemoveAt(i); continue; }
+            if (e.rb == null) { EndMute(e); ejected.RemoveAt(i); continue; }
+            if (e.robotMuted != null)
+            {
+                e.ghostLeft -= dt;
+                e.age += dt;
+                if (e.ghostLeft > 0f || (e.age < MaxPassThroughSeconds && StillInsideRobot(e))) continue;
+                EndMute(e);
+                ejected.RemoveAt(i);
+                if (logEvents) Debug.Log($"IntakePull: '{e.rb.name}' is clear of the robot — collides with it again.", this);
+                continue;
+            }
             bool clear = e.clearance > 0f
                 ? (e.rb.position - e.launchPos).sqrMagnitude >= e.clearance * e.clearance
                 : (e.ghostLeft -= dt) <= 0f;
@@ -1042,7 +1160,7 @@ public class IntakePull : MonoBehaviour
         Debug.Log(
             $"IntakePull[{name}] ready. Hold point = '{HierarchyPath(h)}' at world {h.position}. " +
             $"maxHeld={maxHeld}, glideSpeed={glideSpeed}, slotSpacing={slotSpacing}, dropWhenIdle={dropWhenIdle}, " +
-            $"reverse={(reverseDropsInPlace ? $"DROPS pieces in place (gravity; ghosted {dropGhostSeconds:0.##}s so they fall clear before turning solid)" : $"LAUNCHES pieces out at {ejectSpeed}")}. " +
+            $"reverse={(reverseDropsInPlace ? $"DROPS pieces in place (gravity; solid to the world at once, passing through this robot until clear of it)" : $"LAUNCHES pieces out at {ejectSpeed}")}. " +
             (intakeCount > 1
                 ? $"NOTE: {intakeCount} IntakePull components on this robot — this one " +
                   (takeFromOtherIntakes
