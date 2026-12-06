@@ -249,50 +249,201 @@ public static class RebuildPinColliders
 }
 
 // Adds a MinHeightClamp to every pre-placed cup/pin body in the scene so they can't be crushed
-// through the floor, and syncs the existing ones to the values below. Spawned pieces get the clamp
-// automatically from MatchLoaderController; this tool covers the ~85 pieces already placed on the
-// field. It filters by name so the robot and the field rollers (which also have Rigidbodies) are
-// skipped.
+// through the floor, syncs the existing ones to the values below, and fits each piece's drawn mesh
+// back onto its colliders. Spawned pieces get the clamp automatically from MatchLoaderController;
+// this tool covers the ~85 pieces already placed on the field. It filters by name so the robot and
+// the field rollers (which also have Rigidbodies) are skipped.
 //
-// Re-runnable: tweak the constants, re-run, and every cup/pin on the field picks up the new values.
-// To dial VisualLift in by eye instead, select one cup and drag its MinHeightClamp > Visual Lift in
-// the Inspector (it updates live, no play mode needed), then paste the value you liked here and
-// re-run to apply it to the whole field.
+// The fit: the drawn mesh's middle (its extent along the piece's axis, and across it) is moved onto
+// the colliders' middle, then the clamp records that as the meshes' unlifted rest and adds the lift
+// for the piece's pose (MinHeightClamp). Before 12-06 the lift was baked along the world's up in the
+// pose each piece was placed in, so upright cups were drawn 0.1 along their own axis from where they
+// sit (PhysicalScoringProbe measured +-0.1) and ones placed lying down 0.1 sideways.
+//
+// Re-runnable: the fit measures where the mesh is now, so a second run changes nothing. To dial a
+// lift in by eye, select one piece and drag its MinHeightClamp > Visual Lift in the Inspector (it
+// updates live), then put the value you liked in MinHeightClamp.CupLift / PinLift and re-run.
 public class AddPieceFloorClamps
 {
     private const float FloorY = 0.72f;
     private const float Tolerance = 0.05f;
-    private const float VisualLift = 0.03f; // cosmetic mesh lift only — see MinHeightClamp
 
     [MenuItem("Tools/RoboSim/Field & Pieces/Add Floor Clamp to Pieces", false, 13)]
     private static void AddClamps()
     {
-        Rigidbody[] bodies = Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude);
-        int added = 0, synced = 0;
-        foreach (Rigidbody body in bodies)
-        {
-            string n = body.gameObject.name;
-            // Cup bodies are named "Cup"; pin bodies "Pin<colors>". Rollers/robot don't match.
-            if (!(n.StartsWith("Cup") || n.StartsWith("Pin"))) continue;
+        Debug.Log(Apply(recordUndo: true, out int bodies));
+        if (bodies > 0) EditorSceneManager.MarkAllScenesDirty();
+    }
 
-            // The lift moves the piece's mesh children, so record the whole hierarchy for undo.
-            Undo.RegisterFullObjectHierarchyUndo(body.gameObject, "Add Height Clamp to Pieces");
+    // Batch: -executeMethod AddPieceFloorClamps.RunBatch opens and SAVES both field scenes, and fits
+    // the match-load prefabs' meshes. Not the menu method (see TunePiecePhysics.RunBatch).
+    public static void RunBatch() => Run(save: true);
+
+    // Batch: -executeMethod AddPieceFloorClamps.RunBatchReport changes and saves nothing: it logs how
+    // far every piece's mesh sits from its colliders, in both scenes and the match-load prefabs.
+    public static void RunBatchReport() => Run(save: false);
+
+    private static void Run(bool save)
+    {
+        var log = new System.Text.StringBuilder();
+        foreach (string path in new[] { RoboSimPaths.MainScene, RoboSimPaths.LiteScene })
+        {
+            var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            log.AppendLine($"== {path}");
+            if (save)
+            {
+                log.AppendLine(Apply(recordUndo: false, out int bodies));
+                if (bodies == 0) throw new System.InvalidOperationException($"Floor clamps: no Cup*/Pin* bodies in {path}.");
+                if (!EditorSceneManager.SaveScene(scene)) throw new System.InvalidOperationException($"Floor clamps: failed to save {path}.");
+            }
+            else log.AppendLine(Report(Pieces()));
+        }
+        foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { RoboSimPaths.MatchLoadPrefabsFolder }))
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            GameObject root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                var bodies = new List<Rigidbody>();
+                foreach (Rigidbody b in root.GetComponentsInChildren<Rigidbody>(true)) if (IsPiece(b.name)) bodies.Add(b);
+                log.AppendLine($"== {path}");
+                log.AppendLine(Report(bodies));
+                if (!save) continue;
+                // No clamp in the prefab (the loader adds one at spawn and records the meshes' places
+                // then), so the prefab's meshes themselves must sit on the colliders.
+                int moved = 0;
+                foreach (Rigidbody b in bodies) if (FitMesh(b.transform, recordUndo: false)) moved++;
+                if (moved > 0) PrefabUtility.SaveAsPrefabAsset(root, path);
+                log.AppendLine($"  moved {moved} prefab mesh(es) onto their colliders");
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+        }
+        Debug.Log("Floor clamps " + (save ? "(applied)" : "(report only)") + ":\n" + log);
+    }
+
+    private static bool IsPiece(string n) => n.StartsWith("Cup") || n.StartsWith("Pin");
+
+    private static List<Rigidbody> Pieces()
+    {
+        var list = new List<Rigidbody>();
+        // Cup bodies are named "Cup"; pin bodies "Pin<colors>". Rollers/robot don't match.
+        foreach (Rigidbody body in Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude))
+            if (IsPiece(body.gameObject.name)) list.Add(body);
+        return list;
+    }
+
+    private static string Apply(bool recordUndo, out int bodies)
+    {
+        List<Rigidbody> pieces = Pieces();
+        string before = Report(pieces);
+        int added = 0, synced = 0, fitted = 0;
+        foreach (Rigidbody body in pieces)
+        {
+            // The fit moves the piece's mesh children, so record the whole hierarchy for undo.
+            if (recordUndo) Undo.RegisterFullObjectHierarchyUndo(body.gameObject, "Add Height Clamp to Pieces");
 
             MinHeightClamp clamp = body.GetComponent<MinHeightClamp>();
-            if (clamp == null) { clamp = Undo.AddComponent<MinHeightClamp>(body.gameObject); added++; }
+            if (clamp == null) { clamp = recordUndo ? Undo.AddComponent<MinHeightClamp>(body.gameObject) : body.gameObject.AddComponent<MinHeightClamp>(); added++; }
             else synced++;
 
             clamp.floorY = FloorY;
             clamp.tolerance = Tolerance;
-            clamp.visualLift = VisualLift;
-            clamp.ApplyVisualLift(); // no-op when the mesh already carries this lift
+            clamp.visualLift = MinHeightClamp.LiftFor(body.name);
+            if (FitMesh(body.transform, recordUndo)) fitted++;
+            clamp.CaptureRest();
+            clamp.ApplyVisualLift();
             EditorUtility.SetDirty(clamp);
         }
+        bodies = pieces.Count;
+        return $"Add Height Clamp to Pieces: added MinHeightClamp to {added} cup/pin bodies, synced {synced} existing " +
+               $"(lift cup {MinHeightClamp.CupLift} / pin {MinHeightClamp.PinLift}, floorY={FloorY}, tolerance={Tolerance}), " +
+               $"moved {fitted} meshes onto their colliders.\n BEFORE:\n{before}\n AFTER:\n{Report(pieces)}";
+    }
 
-        if (bodies.Length > 0) EditorSceneManager.MarkSceneDirty(bodies[0].gameObject.scene);
-        Debug.Log($"Add Height Clamp to Pieces: added MinHeightClamp to {added} cup/pin bodies, " +
-                  $"synced {synced} existing (visualLift={VisualLift}, floorY={FloorY}, " +
-                  $"tolerance={Tolerance}); scanned {bodies.Length} rigidbodies.");
+    // How close counts as ON the colliders: 0.5 mm real. The meshes' own vertex layout reads up to
+    // 0.002 off (the match-load cup), and the error this fixed was 0.03-0.1.
+    internal const float FitTolerance = 0.005f;
+
+    // Moves the piece's mesh-only children so the drawn mesh's middle sits on the colliders' middle.
+    // False when it was already there (within FitTolerance) or the piece cannot be measured.
+    private static bool FitMesh(Transform piece, bool recordUndo)
+    {
+        if (!TryMeshOffset(piece, out Vector3 offset, out _)) return false;
+        if (offset.magnitude < FitTolerance) return false;
+        foreach (Transform root in MinHeightClamp.VisualRootsOf(piece))
+        {
+            if (recordUndo) Undo.RecordObject(root, "Fit Piece Mesh");
+            root.position -= offset;
+        }
+        return true;
+    }
+
+    // Where the drawn mesh's middle sits from the colliders' middle, in world units: along the piece's
+    // axis by the two extents, across it by the vertices' average. NOT the extents across: a pin is
+    // 3-fold (three wings, three indents), and the middle of a 3-fold shape's extent along a line moves
+    // as it turns about its axis (it read a pin 0.005-0.023 off depending on its roll).
+    internal static bool TryMeshOffset(Transform piece, out Vector3 offset, out Vector3 axis)
+    {
+        offset = Vector3.zero;
+        if (!MinHeightClamp.TryWorldAxis(piece, out axis, out Vector3 onAxis)) return false;
+
+        float cLo = float.MaxValue, cHi = float.MinValue;
+        foreach (BoxCollider b in piece.GetComponentsInChildren<BoxCollider>(true))
+        {
+            if (!b.name.StartsWith("CupWall_") && !b.name.StartsWith("PinCollider_")) continue;
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 corner = b.transform.TransformPoint(b.center + Vector3.Scale(b.size * 0.5f,
+                    new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1)));
+                float d = Vector3.Dot(corner - onAxis, axis);
+                cLo = Mathf.Min(cLo, d); cHi = Mathf.Max(cHi, d);
+            }
+        }
+
+        float lo = float.MaxValue, hi = float.MinValue;
+        Vector3 acrossSum = Vector3.zero;
+        int verts = 0;
+        foreach (Transform root in MinHeightClamp.VisualRootsOf(piece))
+            foreach (MeshFilter mf in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh == null) continue;
+                foreach (Vector3 vtx in mf.sharedMesh.vertices)
+                {
+                    Vector3 d = mf.transform.TransformPoint(vtx) - onAxis;
+                    float along = Vector3.Dot(d, axis);
+                    lo = Mathf.Min(lo, along); hi = Mathf.Max(hi, along);
+                    acrossSum += d - axis * along;
+                    verts++;
+                }
+            }
+        if (verts == 0 || cLo > cHi) return false;
+        offset = axis * ((lo + hi) * 0.5f - (cLo + cHi) * 0.5f) + acrossSum / verts;
+        return true;
+    }
+
+    // One line per kind of offset: how far each piece's mesh sits from its colliders, along its axis
+    // (+ toward the end its colliders call Top) and across it, against what the clamp's lift should
+    // make it for the piece's pose (straight up by the lift x how far it lies on its side).
+    private static string Report(List<Rigidbody> pieces)
+    {
+        var sb = new System.Text.StringBuilder();
+        float worst = 0f; string worstName = "-";
+        foreach (Rigidbody body in pieces)
+        {
+            if (!TryMeshOffset(body.transform, out Vector3 offset, out Vector3 axis))
+            { sb.AppendLine($"    {body.name,-22} cannot measure"); continue; }
+            float upright = Vector3.Dot(axis, Vector3.up);
+            MinHeightClamp clamp = body.GetComponent<MinHeightClamp>();
+            float lift = clamp != null ? clamp.visualLift : 0f;
+            Vector3 expected = Vector3.up * (lift * Mathf.Sqrt(Mathf.Max(0f, 1f - upright * upright)));
+            float along = Vector3.Dot(offset, axis), across = Vector3.ProjectOnPlane(offset, axis).magnitude;
+            float miss = (offset - expected).magnitude;
+            if (miss > worst) { worst = miss; worstName = body.name; }
+            sb.AppendLine($"    {body.name,-22} axis.up {upright:+0.00;-0.00}  mesh off colliders: along {along:+0.000;-0.000} across {across:0.000}" +
+                          $"  (lift {lift:0.00} -> expected {expected.y:0.000} up)  miss {miss:0.000}");
+        }
+        sb.Append($"  worst miss from the expected lift: {worst:0.000} ({worstName}), {pieces.Count} pieces");
+        return sb.ToString();
     }
 }
 

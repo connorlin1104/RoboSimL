@@ -176,8 +176,8 @@ public class MatchLoaderController : MonoBehaviour
         if (spawnPoint == null || elementPrefab == null) return null;
         GameObject item = Instantiate(elementPrefab, spawnPoint.position + Vector3.up * extraHeight, SpawnRotation);
 
-        // Shaped before MinHeightClamp goes on: the clamp lifts the meshes off the colliders along the
-        // world's up, and a piece turned over after that would carry its lift below it.
+        // Shaped before MinHeightClamp goes on: the clamp records the meshes' unlifted places when it
+        // is added, so they must already be the shaped piece's.
         MatchLoadShaper.Apply(item, kind);
 
         // Zero out physics velocity instantly at birth so it drops cleanly, and give each body
@@ -187,7 +187,10 @@ public class MatchLoaderController : MonoBehaviour
         {
             rb.linearVelocity = Vector3.zero;
             rb.angularVelocity = Vector3.zero;
-            if (rb.GetComponent<MinHeightClamp>() == null) rb.gameObject.AddComponent<MinHeightClamp>();
+            MinHeightClamp clamp = rb.GetComponent<MinHeightClamp>();
+            if (clamp == null) clamp = rb.gameObject.AddComponent<MinHeightClamp>();
+            clamp.visualLift = MinHeightClamp.LiftFor(rb.name);
+            clamp.ApplyVisualLift();
         }
         return item;
     }
