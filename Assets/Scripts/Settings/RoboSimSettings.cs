@@ -180,8 +180,8 @@ public static class DriveFeelSettings
 
 // Which field scene Drive loads: the full competition field, or the stripped-down "lite" field.
 //
-// The full field is ~4,000 GameObjects and ~1,400 shadow-casting renderers, and its 45 stack magnets
-// run a Physics.OverlapSphere each every fixed step (100 Hz). The lite field keeps one of each
+// The full field is ~4,000 GameObjects and ~1,400 shadow-casting renderers, and 73 loose pieces
+// for physics to step (100 Hz). The lite field keeps one of each
 // feature — one cup, pin, goal, wall, match loader and roller — which is enough to exercise every
 // mechanism while running an order of magnitude cheaper. Build it with
 // Tools > RoboSim > Scenes > Build Lite Field Scene.

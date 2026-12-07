@@ -80,7 +80,7 @@ public class RollerSnap : MonoBehaviour
     // Public + dt-parameterized so the edit-mode physics smoke test can drive it between
     // Physics.Simulate steps (MonoBehaviours don't tick in edit-mode simulation). The correction is
     // a per-step velocity change, so dt does not enter the arithmetic; the parameter is the harness
-    // contract shared with the magnets.
+    // contract the edit-mode tests step it by.
     public void StepDetent(float dt)
     {
         if (!Resolve()) return;   // fail-safe if components were stripped

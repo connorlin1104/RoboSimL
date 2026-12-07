@@ -416,10 +416,6 @@ public class ClawGrab : MonoBehaviour
     {
         if (rb == null || IsHeld(rb)) return;
 
-        // A piece seated on a goal by GoalStackMagnet must leave that stack the moment the claw takes
-        // it, or the magnet keeps counting (and re-seating) a piece the claw is carrying away.
-        GoalStackMagnet.ReleaseIfSeated(rb);
-
         // Snatching back something dropped a moment ago: end its grace cleanly, so the capture below
         // starts from normal collision rather than inheriting a half-expired set of muted pairs.
         EndRelease(rb);
@@ -663,8 +659,7 @@ public class ClawGrab : MonoBehaviour
 
     // The axis that runs ALONG this piece, in its own local frame — see PieceGeometry.MeasureUpAxis
     // for why it is measured through the MESH's rotation rather than the body's. This was a
-    // line-for-line copy of that function; IntakePull, GoalStackMagnet and PieceStackMagnet all
-    // forward to it, and this was the one the consolidation that created PieceGeometry missed.
+    // line-for-line copy of that function; IntakePull and GoalStack forward to it, and this was the one the consolidation that created PieceGeometry missed.
     private Vector3 ComputeUpAxis(Rigidbody rb) => PieceGeometry.MeasureUpAxis(rb, uprightMeshAxis);
 
     // Half the piece's size along its long axis (halfExtent) and half its widest cross-section (radius),

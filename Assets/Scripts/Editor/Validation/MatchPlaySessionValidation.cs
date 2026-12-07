@@ -20,7 +20,7 @@ using Object = UnityEngine.Object;
 //
 // MatchValidation checks the rules, the stack reading, the Toggles and the Midfield in edit mode,
 // with everything stepped by hand. This is the half that only a running game shows: the scoreboard
-// made by the player's RobotSpawner, the goals' magnets and the Toggle's catch running by
+// made by the player's RobotSpawner, the goals read off real colliders and the Toggle's catch running by
 // themselves, the player's real robot tagged red, and the numbers reaching the screen.
 //
 //   - Where the HUD is: the scores a gap left of Reset and right of Camera in the top row, whose three
@@ -102,9 +102,9 @@ public static class MatchPlaySessionValidation
         FieldLayout layout = board.Layout;
         FieldLayout.Quadrant north = layout.Quadrants.FirstOrDefault(q => q.Name == "North");
         FieldLayout.Quadrant south = layout.Quadrants.FirstOrDefault(q => q.Name == "South");
-        GoalStackMagnet central = layout.MidfieldGoal;
-        GoalStackMagnet northGoal = north?.Goals.FirstOrDefault(g => g.name == "GoalNeutralNorth");
-        GoalStackMagnet redSouth = south?.Goals.FirstOrDefault(g => g.name == "GoalRedSouth");
+        GoalStack central = layout.MidfieldGoal;
+        GoalStack northGoal = north?.Goals.FirstOrDefault(g => g.name == "GoalNeutralNorth");
+        GoalStack redSouth = south?.Goals.FirstOrDefault(g => g.name == "GoalRedSouth");
         RollerSnap toggle = north?.Toggle;
         RobotSpawner spawner = Object.FindObjectsByType<RobotSpawner>(FindObjectsInactive.Exclude)
             .FirstOrDefault(s => s.SpawnedRobot != null && RobotAlliance.Of(s.SpawnedRobot.transform) == Alliance.Red);
@@ -136,7 +136,7 @@ public static class MatchPlaySessionValidation
         // ---- A pin on RedSouth ----
         Doing = "scoring a pin on GoalRedSouth";
         Rigidbody pin = Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude).OrderBy(rb => rb.name).FirstOrDefault(rb =>
-            rb.name.StartsWith("PinRedBlue") && !rb.isKinematic && !GoalStackMagnet.IsClaimed(rb) && !PieceStackMagnet.IsClaimed(rb));
+            rb.name.StartsWith("PinRedBlue") && MatchValidation.IsLoose(rb));
         Claim(pin != null, "Fixture: a loose red/blue pin to score");
         if (pin == null) yield break;
         MatchValidation.Drop(redSouth, pin, Look.Blue, 0.5f);
@@ -284,7 +284,7 @@ public static class MatchPlaySessionValidation
         return text != null && text.Contains(alliance) && number.Success && int.Parse(number.Groups[1].Value) == points;
     }
 
-    private static string StackOf(GoalStackMagnet goal)
+    private static string StackOf(GoalStack goal)
     {
         var stack = new List<MatchRules.StackPiece>();
         PieceHalves.ReadGoal(goal, stack);

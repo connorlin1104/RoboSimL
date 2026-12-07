@@ -5,44 +5,29 @@ using UnityEditor.SceneManagement;
 
 // Headless validation of the field-interaction features, without entering play mode (modeled on
 // RobotPhysicsValidation): edit-mode scripted physics (Physics.simulationMode = Script + Physics.Simulate)
-// runs four checks in the saved field scene:
-//   - Magnet hit:  a cup dropped slightly off a goal's stack axis gets captured, centered, upright.
-//   - Magnet hold: a lateral bump on the seated cup self-corrects (it stays seated and centered).
-//   - Magnet miss: a cup dropped clearly off-axis is NOT captured (no teleport-in on a miss).
+// runs these checks in the saved field scene:
 //   - Roller latch: on the North roller — it holds a face (teleported 30 deg off, it comes back),
 //                   it catches a spin (15 rad/s is stopped on a face inside a budget of travel), a
 //                   robot-mass bump clicks it one face, a HARD spin (30-60 rad/s, what a turning
 //                   robot's corner or a swinging arm leaves it with) still turns it only one face, no
 //                   bump in the speed table runs past one face, and two bumps turn it two faces.
 //
-// Edit-mode simulation never runs MonoBehaviours, so the loop calls the public
-// GoalStackMagnet.StepMagnet / RollerSnap.StepDetent between Simulate steps — that is why those
-// methods are public and dt-parameterized. The simulation mutates the open scene; it is ALWAYS
+// Edit-mode simulation never runs MonoBehaviours, so the loop calls the public RollerSnap.StepDetent
+// between Simulate steps — that is why it is public and dt-parameterized. The simulation mutates the open scene; it is ALWAYS
 // reloaded from disk afterwards so simulated poses are never saved.
 //
 // Also asserts SCENE = CODE for every RollerSnap: a serialized scene value wins over the C# default,
 // and the scene once sat at maxCorrectionPerStep 0.2 while the code said 0.35 — a retune nobody
 // could see. Attach or Tune Roller Detents copies the code onto the scene; this fails if it was not run.
 //
-// Requires the scene fixes to have been applied first (Add Goal Stack Magnets, Attach or Tune Roller
-// Detents). Batch: -executeMethod FieldFeatureValidation.RunBatch (throws -> nonzero exit).
+// The goal magnet checks that used to live here (hit, hold, miss, cup magnet, seated pieces sit still)
+// went with the magnets on 12-06: scoring is real colliders now, checked by PhysicalScoringValidation.
+//
+// Requires the roller fix to have been applied first (Attach or Tune Roller Detents). Batch: -executeMethod FieldFeatureValidation.RunBatch (throws -> nonzero exit).
 public static class FieldFeatureValidation
 {
-
-    // How long a freshly seated piece is given to finish arriving before the steady-state checks run.
-    // Its arrival turn is over inside one second; this is generous on purpose, because the cost of
-    // being too short is a test that fails on physics doing exactly what it should.
-    private const int SeatedSettleSteps = 150; // 1.5 s
-
-    // Total angle a seated, undisturbed piece may turn through in one second. Measured 0.000 deg on a
-    // held piece; a piece the hold has stopped gripping tumbles through hundreds.
-    private const float MaxSeatedRotationPerSecond = 2f;
-    private const float MaxSeatedAxisError = 0.15f;   // world units off the stack axis once seated
     private const float MaxDetentErrorDeg = 2f;
     private const float MaxDetentRestSpeed = 0.3f;    // rad/s about the axle once settled
-    private const float MaxCupAxisError = 0.2f;       // world units off a cup's stack axis once held
-
-    private static PieceStackMagnet[] _cupMagnets;
 
     [MenuItem("Tools/RoboSim/Validate/Validate Field Features", false, 40)]
     private static void ValidateMenu()
@@ -57,19 +42,10 @@ public static class FieldFeatureValidation
     {
         EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
 
-        GoalStackMagnet[] magnets = Object.FindObjectsByType<GoalStackMagnet>(FindObjectsInactive.Exclude);
-        if (magnets.Length == 0)
-            throw new System.InvalidOperationException(
-                "No GoalStackMagnet in the scene — run Tools > RoboSim > Field & Pieces > Add Goal Stack Magnets first.");
         RollerSnap[] snaps = Object.FindObjectsByType<RollerSnap>(FindObjectsInactive.Exclude);
         if (snaps.Length == 0)
             throw new System.InvalidOperationException(
                 "No RollerSnap in the scene — run Tools > RoboSim > Field & Pieces > Attach or Tune Roller Detents first.");
-        _cupMagnets = Object.FindObjectsByType<PieceStackMagnet>(FindObjectsInactive.Exclude);
-        if (_cupMagnets.Length == 0)
-            Debug.Log("FieldFeatureValidation: no PieceStackMagnet in the scene — cup-magnet check " +
-                      "skipped (run Add Cup Stack Magnets to include it).");
-
         var failures = new List<string>();
 
         // SCENE = CODE, checked before anything is simulated and ACCUMULATED rather than thrown: the
@@ -90,11 +66,7 @@ public static class FieldFeatureValidation
         Physics.simulationMode = SimulationMode.Script;
         try
         {
-            TestMagnetHitAndHold(magnets, snaps, failures);
-            TestMagnetMiss(magnets, snaps, failures);
-            TestRollerLatch(magnets, snaps, failures);
-            TestCupMagnet(magnets, snaps, failures);
-            TestSeatedPiecesSitStill(magnets, snaps, failures);
+            TestRollerLatch(snaps, failures);
         }
         finally
         {
@@ -106,150 +78,19 @@ public static class FieldFeatureValidation
         if (failures.Count > 0)
             throw new System.InvalidOperationException(
                 "Field-feature smoke tests FAILED:\n  - " + string.Join("\n  - ", failures));
-        return "FieldFeatureValidation: PASSED (magnet hit, hold, miss; roller latch: holds a face, catches a "
-               + "spin, one hit is one face at any speed, two hits two faces; cup magnet; seated pieces sit still; "
-               + "scene rollers match the code).";
+        return "FieldFeatureValidation: PASSED (roller latch: holds a face, catches a spin, one hit is one face "
+               + "at any speed, two hits two faces; scene rollers match the code).";
     }
 
     // One combined physics step: manual component ticks (edit-mode sim runs no MonoBehaviours),
     // then the world step — the same order FixedUpdate would give at play time.
-    private static void Step(GoalStackMagnet[] magnets, RollerSnap[] snaps, int steps)
+    private static void Step(RollerSnap[] snaps, int steps)
     {
         for (int i = 0; i < steps; i++)
         {
-            foreach (GoalStackMagnet m in magnets) if (m != null) m.StepMagnet(ValidationUtil.StepSeconds);
-            if (_cupMagnets != null)
-                foreach (PieceStackMagnet c in _cupMagnets) if (c != null) c.StepMagnet(ValidationUtil.StepSeconds);
             foreach (RollerSnap s in snaps) if (s != null) s.StepDetent(ValidationUtil.StepSeconds);
             Physics.Simulate(ValidationUtil.StepSeconds);
         }
-    }
-
-    private static void TestMagnetHitAndHold(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures)
-    {
-        GoalStackMagnet magnet = PickMagnet(magnets);
-        Rigidbody cup = FindLoosePiece("Cup");
-        if (magnet.stackAnchor == null || cup == null)
-        {
-            failures.Add("magnet hit: no stack anchor or no loose Cup* piece to test with");
-            return;
-        }
-
-        Vector3 up = magnet.stackAnchor.up;
-        Vector3 lateral = Vector3.Cross(up, Vector3.forward).sqrMagnitude > 1e-4f
-            ? Vector3.Cross(up, Vector3.forward).normalized : Vector3.right;
-
-        // Drop the cup from 2.5 units above the stack base, 0.3 off-axis — clear of the goal's wall
-        // geometry, falling straight down through the capture window (the fall-speed gate must
-        // catch it on the way in, before it can ricochet off the snug pocket).
-        PlacePieceCenter(cup, magnet.stackAnchor.position + up * 2.5f + lateral * 0.3f);
-        bool everClaimed = false;
-        var trace = new System.Text.StringBuilder();
-        for (int i = 0; i < 400 && !(everClaimed && i > 250); i++) // up to 4 s to fall, capture, settle
-        {
-            Step(magnets, snaps, 1);
-            everClaimed |= GoalStackMagnet.IsClaimed(cup);
-            if (i % 20 == 0)
-            {
-                Vector3 rel = cup.worldCenterOfMass - magnet.stackAnchor.position;
-                trace.Append($"[t={i * ValidationUtil.StepSeconds:0.0} h={Vector3.Dot(rel, up):0.00} " +
-                             $"r={(rel - up * Vector3.Dot(rel, up)).magnitude:0.00} vy={Vector3.Dot(cup.linearVelocity, up):0.0} " +
-                             $"stack={magnet.SeatedCount} claimed={GoalStackMagnet.IsClaimed(cup)}] ");
-            }
-        }
-
-        float axisError = AxisDistance(magnet.stackAnchor, cup.worldCenterOfMass);
-        if (!GoalStackMagnet.IsClaimed(cup))
-            failures.Add($"magnet hit: '{cup.name}' was not captured on '{magnet.name}' " +
-                         $"(ever claimed during the drop: {everClaimed}; anchor {magnet.stackAnchor.position}, " +
-                         $"up {magnet.stackAnchor.up}; cup ended at {cup.worldCenterOfMass}, axis error " +
-                         $"{axisError:0.###}u; stack: {magnet.DescribeStack()})\n    trace: {trace}");
-        else
-        {
-            // LET IT ARRIVE BEFORE ASKING WHETHER IT IS STILL. The capture loop above exits as soon as
-            // the piece has been claimed for 250 steps, and a piece pulled onto the stake is still
-            // travelling then — it makes one last settling turn as it comes down onto its slot.
-            // Measured, from exactly the point this test used to start asserting:
-            //     second 1: turned through 8.468 deg (net 8.359)   <- the arrival, one monotonic turn
-            //     second 2 onward: 0.000 deg, every second, forever
-            // So the old failure was measuring the arrival and calling it a failure to hold. Everything
-            // below is a claim about the STEADY state, which is what the magnet promises.
-            Step(magnets, snaps, SeatedSettleSteps);
-            axisError = AxisDistance(magnet.stackAnchor, cup.worldCenterOfMass);
-
-            if (axisError > MaxSeatedAxisError)
-                failures.Add($"magnet hit: seated '{cup.name}' is {axisError:0.###}u off the stack axis (max {MaxSeatedAxisError})");
-
-            // The magnet keeps the piece's dropped attitude rather than standing it
-            // upright, so don't assert upright — assert it is HELD STEADY (not tumbling) instead.
-            //
-            // MEASURED AS ANGLE TRAVELLED, NOT AS ANGULAR VELOCITY, and that distinction is the
-            // whole check (2026-08-19). Sampling rb.angularVelocity here reported 0.38-1.53 rad/s
-            // on a piece that was rotationally FROZEN, and failed this test for months on that
-            // basis. Two things conspire: AddTorque(VelocityChange) queues a velocity change that
-            // PhysX applies at the START of the next step, so the hold zeroes the spin before any
-            // of it is integrated; and the contact solver then leaves a fresh residual at the END
-            // of the step, which is what a post-step sample reads. The residual is never turned
-            // into rotation — it is cancelled again before the next integration. Verified by
-            // measuring both on the same seated cup over 2 s: 1.239 rad/s reported, 0.000 degrees
-            // travelled, and identical with the hold's attitude correction disabled entirely.
-            //
-            // Angle travelled is also the STRONGER assertion, not a softened one: it catches a
-            // slow steady creep that an instantaneous sample can miss between steps, and it
-            // catches a back-and-forth buzz that would average to nothing. It is the property the
-            // message actually claims — "the hold should freeze its dropped attitude".
-            //
-            // WHAT IT DOES NOT GUARD, so nobody reads more into a green here than is there:
-            // deleting the hold's AddTorque entirely still passes this. A cup seated in a goal is
-            // a hex ring in a hex pocket threaded on the post — the GEOMETRY holds its attitude,
-            // and it comes to rotational rest whether or not the magnet is doing anything. A
-            // disturbance the magnet alone must answer could not be constructed here for the same
-            // reason: the pocket will not let the piece turn in the first place. Where the hold
-            // genuinely carries the attitude is higher in a stack, where pieces are collision-muted
-            // against each other and nothing but the magnet is holding them — that is where a test
-            // with teeth would have to live.
-            Quaternion previous = cup.rotation;
-            float travelledDeg = 0f;
-            for (int i = 0; i < 100; i++)   // 1 s
-            {
-                Step(magnets, snaps, 1);
-                travelledDeg += Quaternion.Angle(previous, cup.rotation);
-                previous = cup.rotation;
-            }
-            if (travelledDeg > MaxSeatedRotationPerSecond)
-                failures.Add($"magnet hit: seated '{cup.name}' turned through {travelledDeg:0.##} deg in 1 s " +
-                             $"(budget {MaxSeatedRotationPerSecond}) — the hold should freeze its dropped attitude");
-
-            // Casual bump: a sideways shove within the magnet's strength must self-correct.
-            cup.linearVelocity += lateral * 2f;
-            Step(magnets, snaps, 150); // 1.5 s to recover
-            float afterBump = AxisDistance(magnet.stackAnchor, cup.worldCenterOfMass);
-            if (!GoalStackMagnet.IsClaimed(cup))
-                failures.Add("magnet hold: a 2 u/s bump knocked the seated cup off the goal");
-            else if (afterBump > MaxSeatedAxisError)
-                failures.Add($"magnet hold: cup did not re-center after a bump ({afterBump:0.###}u off-axis)");
-        }
-    }
-
-    private static void TestMagnetMiss(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures)
-    {
-        GoalStackMagnet magnet = PickMagnet(magnets);
-        Rigidbody pin = FindLoosePiece("Pin");
-        if (magnet.stackAnchor == null || pin == null)
-        {
-            failures.Add("magnet miss: no stack anchor or no loose Pin* piece to test with");
-            return;
-        }
-
-        Vector3 up = magnet.stackAnchor.up;
-        Vector3 lateral = Vector3.Cross(up, Vector3.forward).sqrMagnitude > 1e-4f
-            ? Vector3.Cross(up, Vector3.forward).normalized : Vector3.right;
-
-        // A clear miss: 2.5 units off-axis (capture radius is ~0.6) — must NOT get pulled in.
-        PlacePieceCenter(pin, magnet.stackAnchor.position + up * 1.8f + lateral * 2.5f);
-        Step(magnets, snaps, 200); // 2 s
-        if (GoalStackMagnet.IsClaimed(pin))
-            failures.Add($"magnet miss: '{pin.name}' dropped 2.5u off-axis was captured — misses must stay out");
     }
 
     // --- Roller latch -----------------------------------------------------------------------------
@@ -292,7 +133,7 @@ public static class FieldFeatureValidation
     // retune has numbers. Change the values here; the code default should sit at 40-50% of the
     // largest one the wheel still beats.
 
-    private static void TestRollerLatch(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures)
+    private static void TestRollerLatch(RollerSnap[] snaps, List<string> failures)
     {
         GameObject roller = GameObject.Find(LatchRollerName);
         HingeJoint hinge = roller != null ? roller.GetComponentInChildren<HingeJoint>(true) : null;
@@ -304,7 +145,7 @@ public static class FieldFeatureValidation
                          "face was not found — run Rig Rollers, then Attach or Tune Roller Detents");
             return;
         }
-        PrimeHingeTracker(magnets, snaps, hinge, rb);
+        PrimeHingeTracker(snaps, hinge, rb);
         if (float.IsNaN(hinge.angle))
         {
             failures.Add($"roller latch: '{LatchRollerName}' hinge angle is still NaN after a 0.5 rad/s nudge and " +
@@ -313,11 +154,11 @@ public static class FieldFeatureValidation
         }
         Vector3 axisW = (hinge.transform.rotation * hinge.axis).normalized;
 
-        HoldsAFace(magnets, snaps, failures, hinge, snap, rb, axisW);
-        CatchesASpin(magnets, snaps, failures, hinge, snap, rb, axisW);
-        RobotBumpsItToTheNextFace(magnets, snaps, failures, hinge, snap, rb, axisW);
-        OneFacePerHardSpin(magnets, snaps, failures, hinge, snap, rb, axisW);
-        TwoBumpsTwoFaces(magnets, snaps, failures, hinge, snap, rb, axisW);
+        HoldsAFace(snaps, failures, hinge, snap, rb, axisW);
+        CatchesASpin(snaps, failures, hinge, snap, rb, axisW);
+        RobotBumpsItToTheNextFace(snaps, failures, hinge, snap, rb, axisW);
+        OneFacePerHardSpin(snaps, failures, hinge, snap, rb, axisW);
+        TwoBumpsTwoFaces(snaps, failures, hinge, snap, rb, axisW);
     }
 
     // PhysX fills HingeJoint.angle only once the joint has actually MOVED. A roller nothing has
@@ -328,17 +169,17 @@ public static class FieldFeatureValidation
     // of travel the detent erases, and after it a NaN is the real failure (a joint PhysX refused to
     // build), not a body that was resting — or, in a fixture, one the wheel never woke.
     private const float PrimeRadPerSec = 0.5f;
-    private static void PrimeHingeTracker(GoalStackMagnet[] magnets, RollerSnap[] snaps, HingeJoint hinge, Rigidbody rb)
+    private static void PrimeHingeTracker(RollerSnap[] snaps, HingeJoint hinge, Rigidbody rb)
     {
         Vector3 axis = (hinge.transform.rotation * hinge.axis).normalized;
         rb.angularVelocity = axis * PrimeRadPerSec;
-        Step(magnets, snaps, 2);
+        Step(snaps, 2);
     }
 
     // A roller nudged off a face comes back onto it. The nudge is a TELEPORT about the hinge anchor:
     // the anchors sit up to 19 u from the transform origins, so rotating the transform in place would
     // carry the axle with it and measure PhysX dragging the joint back together, not the detent.
-    private static void HoldsAFace(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures,
+    private static void HoldsAFace(RollerSnap[] snaps, List<string> failures,
         HingeJoint hinge, RollerSnap snap, Rigidbody rb, Vector3 axisW)
     {
         Vector3 pivotW = hinge.transform.TransformPoint(hinge.anchor);
@@ -349,7 +190,7 @@ public static class FieldFeatureValidation
 
         // One step so the joint tracker sees the new pose (the detent gets one between-face step
         // in, a third of a degree).
-        Step(magnets, snaps, 1);
+        Step(snaps, 1);
         float start = Mathf.Abs(FaceErrorDeg(hinge, snap));
         // Tautology guard: the teleport has to register as JOINT ANGLE. Rotated about the wrong point
         // PhysX projects the joint back together, the roller reads as barely off the face, and a test
@@ -366,7 +207,7 @@ public static class FieldFeatureValidation
         int landedStep = -1;
         for (int i = 1; i <= settleSteps; i++)
         {
-            Step(magnets, snaps, 1);
+            Step(snaps, 1);
             if (landedStep < 0 && Mathf.Abs(FaceErrorDeg(hinge, snap)) <= MaxDetentErrorDeg) landedStep = i;
         }
         float end = Mathf.Abs(FaceErrorDeg(hinge, snap));
@@ -387,7 +228,7 @@ public static class FieldFeatureValidation
     // the old model disengaged above 4 rad/s and let damping alone bring it down to that, ~525 deg
     // later — the number the travel budget is written against. Travel is the joint's own angle,
     // unwrapped step by step, rather than a velocity integral: it is what PhysX actually turned.
-    private static void CatchesASpin(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures,
+    private static void CatchesASpin(RollerSnap[] snaps, List<string> failures,
         HingeJoint hinge, RollerSnap snap, Rigidbody rb, Vector3 axisW)
     {
         rb.angularVelocity = axisW * LatchSpinRadPerSec;
@@ -397,7 +238,7 @@ public static class FieldFeatureValidation
         int steps = Mathf.RoundToInt(LatchSpinSeconds / ValidationUtil.StepSeconds);
         for (int i = 1; i <= steps; i++)
         {
-            path += Mathf.Abs(StepAndTurn(magnets, snaps, hinge, ref previous));
+            path += Mathf.Abs(StepAndTurn(snaps, hinge, ref previous));
             if (restStep < 0 && AxleSpeed(rb, axisW) < MaxDetentRestSpeed &&
                 Mathf.Abs(FaceErrorDeg(hinge, snap)) <= MaxDetentErrorDeg)
                 restStep = i;
@@ -441,10 +282,10 @@ public static class FieldFeatureValidation
     // fixture is a robot-mass cube, coasting at a deliberate speed with the momentum a drivetrain
     // gives it, hitting the top corner from the free side; the bump must advance the roller most of
     // a face, the hook must stop it within three, and it must be sitting on a face at the end.
-    private static void RobotBumpsItToTheNextFace(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures,
+    private static void RobotBumpsItToTheNextFace(RollerSnap[] snaps, List<string> failures,
         HingeJoint hinge, RollerSnap snap, Rigidbody rb, Vector3 axisW)
     {
-        float travel = BumpAndMeasure(magnets, snaps, hinge, axisW, ClickSpeed, out string why);
+        float travel = BumpAndMeasure(snaps, hinge, axisW, ClickSpeed, out string why);
         if (why != null)
         {
             failures.Add($"roller latch (a bump clicks it over): could not build the bumper — {why}");
@@ -466,7 +307,7 @@ public static class FieldFeatureValidation
                   $"turned '{hinge.name}' {Mathf.Abs(travel):0.#} deg; {end:0.##} deg off a face and {rest:0.###} rad/s " +
                   $"at {BumpSeconds} s.");
 
-        SpeedTable(magnets, snaps, failures, hinge, snap, rb, axisW);
+        SpeedTable(snaps, failures, hinge, snap, rb, axisW);
     }
 
     // The feel table behind RollerSnap.maxCorrectionPerStep. A bump kicks the roller to about (speed / corner radius)
@@ -475,23 +316,23 @@ public static class FieldFeatureValidation
     // Where a hit STARTS to click is informational; that none runs past one face is asserted, at every speed and at
     // the hardest hit, a heavy robot at the top speed. The roller is re-seated between bumps; Run()'s finally reloads
     // the scene from disk regardless.
-    private static void SpeedTable(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures, HingeJoint hinge,
+    private static void SpeedTable(RollerSnap[] snaps, List<string> failures, HingeJoint hinge,
         RollerSnap snap, Rigidbody rb, Vector3 axisW)
     {
         var table = new System.Text.StringBuilder();
         table.AppendLine($"FieldFeatureValidation roller speed table — a bumper hitting '{hinge.name}' on its top corner, " +
                          "by speed and mass (u/s, kg -> degrees, faces):");
-        foreach (float speed in BumpSpeeds) TableRow(magnets, snaps, failures, hinge, snap, rb, axisW, table, speed, BumperMass);
-        TableRow(magnets, snaps, failures, hinge, snap, rb, axisW, table, HardHitSpeed, HardHitMass);
-        Reseat(magnets, snaps, hinge, snap, rb);
+        foreach (float speed in BumpSpeeds) TableRow(snaps, failures, hinge, snap, rb, axisW, table, speed, BumperMass);
+        TableRow(snaps, failures, hinge, snap, rb, axisW, table, HardHitSpeed, HardHitMass);
+        Reseat(snaps, hinge, snap, rb);
         Debug.Log(table.ToString());
     }
 
-    private static void TableRow(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures, HingeJoint hinge,
+    private static void TableRow(RollerSnap[] snaps, List<string> failures, HingeJoint hinge,
         RollerSnap snap, Rigidbody rb, Vector3 axisW, System.Text.StringBuilder table, float speed, float mass)
     {
-        string seat = Reseat(magnets, snaps, hinge, snap, rb);
-        float turned = BumpAndMeasure(magnets, snaps, hinge, axisW, speed, out string why, mass);
+        string seat = Reseat(snaps, hinge, snap, rb);
+        float turned = BumpAndMeasure(snaps, hinge, axisW, speed, out string why, mass);
         if (why != null)
         {
             table.AppendLine($"  {speed,4:0.#} u/s {mass,2:0} kg -> fixture failed: {why}");
@@ -510,18 +351,18 @@ public static class FieldFeatureValidation
     // leaves the roller with, and the hook has to take ALL of it out on the next face, not just what it can brake in a
     // step, or a hard enough one runs on through faces. Each spin starts from rest on a face and must end, a second
     // later, exactly one face on and at rest.
-    private static void OneFacePerHardSpin(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures,
+    private static void OneFacePerHardSpin(RollerSnap[] snaps, List<string> failures,
         HingeJoint hinge, RollerSnap snap, Rigidbody rb, Vector3 axisW)
     {
         var lines = new System.Text.StringBuilder($"FieldFeatureValidation roller latch (one face per hard spin) on '{hinge.name}':");
         foreach (float spin in HardSpins)
         {
-            string seat = Reseat(magnets, snaps, hinge, snap, rb);
+            string seat = Reseat(snaps, hinge, snap, rb);
             rb.angularVelocity = axisW * spin;
             float previous = hinge.angle;
             float net = 0f;
             int steps = Mathf.RoundToInt(LatchSpinSeconds / ValidationUtil.StepSeconds);
-            for (int i = 0; i < steps; i++) net += StepAndTurn(magnets, snaps, hinge, ref previous);
+            for (int i = 0; i < steps; i++) net += StepAndTurn(snaps, hinge, ref previous);
             int faces = Mathf.RoundToInt(Mathf.Abs(net) / RollerSnap.FaceSpacingDeg);
             float end = Mathf.Abs(FaceErrorDeg(hinge, snap));
             float speed = AxleSpeed(rb, axisW);
@@ -538,12 +379,12 @@ public static class FieldFeatureValidation
 
     // ...and a second hit turns it again: 654V v2's two side toggles, the nearer one clicking it and then the other as the
     // robot turns in, turn it two faces. The hook has to stop the spin, not lock the roller against the next click.
-    private static void TwoBumpsTwoFaces(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures,
+    private static void TwoBumpsTwoFaces(RollerSnap[] snaps, List<string> failures,
         HingeJoint hinge, RollerSnap snap, Rigidbody rb, Vector3 axisW)
     {
-        Reseat(magnets, snaps, hinge, snap, rb);
-        float first = BumpAndMeasure(magnets, snaps, hinge, axisW, ClickSpeed, out string why);
-        float second = why == null ? BumpAndMeasure(magnets, snaps, hinge, axisW, ClickSpeed, out why) : float.NaN;
+        Reseat(snaps, hinge, snap, rb);
+        float first = BumpAndMeasure(snaps, hinge, axisW, ClickSpeed, out string why);
+        float second = why == null ? BumpAndMeasure(snaps, hinge, axisW, ClickSpeed, out why) : float.NaN;
         if (why != null)
         {
             failures.Add($"roller latch (two bumps, two faces): could not build the bumper — {why}");
@@ -566,7 +407,7 @@ public static class FieldFeatureValidation
     // The free side is the one where the start box is clear of colliders — a roller in a wall has
     // exactly one. Returns the roller's net travel over BumpSeconds (NaN if its tracker never read),
     // and destroys the cube whatever happens.
-    private static float BumpAndMeasure(GoalStackMagnet[] magnets, RollerSnap[] snaps, HingeJoint hinge, Vector3 axisW,
+    private static float BumpAndMeasure(RollerSnap[] snaps, HingeJoint hinge, Vector3 axisW,
         float speed, out string why, float mass = BumperMass)
     {
         why = null;
@@ -651,11 +492,11 @@ public static class FieldFeatureValidation
         {
             Physics.SyncTransforms();
             body.linearVelocity = travelDir * speed;
-            PrimeHingeTracker(magnets, snaps, hinge, hinge.GetComponent<Rigidbody>());
+            PrimeHingeTracker(snaps, hinge, hinge.GetComponent<Rigidbody>());
             float previous = hinge.angle;
             float net = 0f;
             int steps = Mathf.RoundToInt(BumpSeconds / ValidationUtil.StepSeconds);
-            for (int i = 0; i < steps; i++) net += StepAndTurn(magnets, snaps, hinge, ref previous);
+            for (int i = 0; i < steps; i++) net += StepAndTurn(snaps, hinge, ref previous);
             return net;
         }
         finally
@@ -667,12 +508,12 @@ public static class FieldFeatureValidation
     // Stop the roller and let the detent alone put it back on a face, so every sweep entry starts
     // from the same place. Returns a note when it did not get there — the entry is then measured
     // from wherever it sat, and says so.
-    private static string Reseat(GoalStackMagnet[] magnets, RollerSnap[] snaps, HingeJoint hinge, RollerSnap snap,
+    private static string Reseat(RollerSnap[] snaps, HingeJoint hinge, RollerSnap snap,
         Rigidbody rb)
     {
         rb.angularVelocity = Vector3.zero;
         rb.linearVelocity = Vector3.zero;
-        Step(magnets, snaps, ReseatSteps);
+        Step(snaps, ReseatSteps);
         float off = Mathf.Abs(FaceErrorDeg(hinge, snap));
         return off <= MaxDetentErrorDeg ? "" : $"   (started {off:0.#} deg off a face)";
     }
@@ -690,244 +531,12 @@ public static class FieldFeatureValidation
 
     private static float AxleSpeed(Rigidbody rb, Vector3 axisW) => Mathf.Abs(Vector3.Dot(rb.angularVelocity, axisW));
 
-
-
-    private static float StepAndTurn(GoalStackMagnet[] magnets, RollerSnap[] snaps, HingeJoint hinge, ref float previousAngle)
+    private static float StepAndTurn(RollerSnap[] snaps, HingeJoint hinge, ref float previousAngle)
     {
-        Step(magnets, snaps, 1);
+        Step(snaps, 1);
         float turned = Mathf.DeltaAngle(previousAngle, hinge.angle);
         previousAngle = hinge.angle;
         return turned;
-    }
-
-    // A scored piece must SIT there. Connor's report, standing for months: cups pulled onto a goal
-    // "are like jittery and most of the time vibrating".
-    //
-    // The cause was two magnets holding one piece. GoalStackMagnet and PieceStackMagnet each keep a
-    // private claim registry, and neither used to consult the other, so a cup could be seated on a
-    // goal AND stacked on the cup below it at once. Two holds do not average out: each is a deadbeat
-    // (desiredVel = toSlot/step) aimed at a DIFFERENT slot, each does one AddForce per step, and the
-    // last writer wins — alternately. Measured on three cups seated on one goal and left 2 s:
-    //     goal-claimed only        0 direction reversals, peak |v| 0.000 u/s  (the body sleeps)
-    //     goal + cup claimed     199 direction reversals in 200 steps, peak |v| 4.0 u/s
-    // 40 u of path to end up 0.4 u from where it started, at half the physics rate — a visible buzz.
-    //
-    // TWO ASSERTIONS, because either alone is weak. The double-claim sweep is the sharp one: it is
-    // exact, deterministic, and names the actual invariant. The motion budget is the one that still
-    // holds if some future third holder invents a new way to fight over a piece — and the gap it is
-    // policing is three orders of magnitude (8000 mm of path against 1), so a generous budget is
-    // still a real check rather than a threshold nobody can trip.
-    private static void TestSeatedPiecesSitStill(GoalStackMagnet[] magnets, RollerSnap[] snaps,
-        List<string> failures)
-    {
-        GoalStackMagnet magnet = PickMagnet(magnets);
-        if (magnet == null || magnet.stackAnchor == null)
-        {
-            failures.Add("seated stillness: no goal magnet with a stack anchor to test with");
-            return;
-        }
-
-        Vector3 up = magnet.stackAnchor.up;
-        Vector3 lateral = Vector3.Cross(up, Vector3.forward).sqrMagnitude > 1e-4f
-            ? Vector3.Cross(up, Vector3.forward).normalized : Vector3.right;
-
-        // Stack three, because ONE is not enough to reproduce this: the bottom piece rests on the
-        // goal itself and is held by a real contact, and it was quiet even while the pieces above it
-        // buzzed. The conflict needs a piece sitting on another piece.
-        var seated = new List<Rigidbody>();
-        for (int c = 0; c < 3; c++)
-        {
-            Rigidbody cup = FindLoosePieceExcluding("Cup", seated);
-            if (cup == null) break;
-            PlacePieceCenter(cup, magnet.stackAnchor.position + up * (2.5f + c * 0.4f) + lateral * 0.15f);
-            Step(magnets, snaps, 300);
-            if (GoalStackMagnet.IsClaimed(cup)) seated.Add(cup);
-        }
-        if (seated.Count < 2)
-        {
-            failures.Add($"seated stillness: only {seated.Count} cup(s) seated on '{magnet.name}' — " +
-                         "cannot measure a stack. Usually means capture itself is broken; the magnet " +
-                         "hit test above says which.");
-            return;
-        }
-        Step(magnets, snaps, 300); // settle
-
-        // ONE PIECE, ONE MAGNET. Exact, and it is the invariant that actually regressed.
-        var doubled = new List<string>();
-        foreach (Rigidbody rb in Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude))
-            if (GoalStackMagnet.IsClaimed(rb) && PieceStackMagnet.IsClaimed(rb)) doubled.Add(rb.name);
-        if (doubled.Count > 0)
-            failures.Add($"seated stillness: {doubled.Count} piece(s) held by a goal AND a cup magnet " +
-                         $"at once ({string.Join(", ", doubled)}). Two deadbeat holds aimed at " +
-                         "different slots alternate one AddForce per step and buzz the piece at half " +
-                         "the physics rate. Both TryCapture filters must skip what the other holds.");
-
-        // ...and the felt form: a piece at rest travels essentially nowhere over a second.
-        foreach (Rigidbody cup in seated)
-        {
-            if (!GoalStackMagnet.IsClaimed(cup)) continue;   // drifted off on its own — not this test's claim
-            Vector3 previous = cup.worldCenterOfMass;
-            float path = 0f;
-            for (int i = 0; i < 100; i++)
-            {
-                Step(magnets, snaps, 1);
-                Vector3 p = cup.worldCenterOfMass;
-                path += (p - previous).magnitude;
-                previous = p;
-            }
-            if (path > MaxSeatedPathPerSecond)
-                failures.Add($"seated stillness: '{cup.name}' travelled {path:0.00} u in 1 s while " +
-                             $"seated and undisturbed (budget {MaxSeatedPathPerSecond:0.00} u). A scored " +
-                             "piece must sit still — something is fighting the magnet for it.");
-        }
-    }
-
-    // How far a seated, undisturbed piece may travel in one second. Measured: 0.001 u when one
-    // magnet holds it, 40 u when two do.
-    private const float MaxSeatedPathPerSecond = 0.5f;
-
-    private static Rigidbody FindLoosePieceExcluding(string prefix, List<Rigidbody> exclude)
-    {
-        foreach (Rigidbody rb in Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude))
-        {
-            if (!rb.name.StartsWith(prefix) || rb.isKinematic || exclude.Contains(rb)) continue;
-            if (GoalStackMagnet.IsClaimed(rb) || PieceStackMagnet.IsClaimed(rb)) continue;
-            return rb;
-        }
-        return null;
-    }
-
-    // Cup magnet: drop a pin onto a cup held perfectly still + upright (re-pinned each step at a
-    // clear high spot, so the test isolates the magnet's capture/hold from the cup settling itself),
-    // and require the pin to be captured, centered on the cup's axis, and to survive a small bump.
-    // Skipped (not failed) if no cup magnet is in the scene.
-    private static void TestCupMagnet(GoalStackMagnet[] magnets, RollerSnap[] snaps, List<string> failures)
-    {
-        PieceStackMagnet cupMag = null;
-        foreach (PieceStackMagnet m in _cupMagnets)
-        {
-            if (m == null) continue;
-            foreach (PieceStackMagnet.PieceProfile p in m.pieceProfiles)
-                if (p != null && p.namePrefix == "Pin") { cupMag = m; break; }
-            if (cupMag != null) break;
-        }
-        if (cupMag == null) return; // none applied — Run() logged the skip
-
-        Rigidbody cup = cupMag.GetComponent<Rigidbody>();
-        Rigidbody pin = FindLoosePieceForCup("Pin", cup);
-        if (cup == null || pin == null)
-        {
-            failures.Add("cup magnet: no cup rigidbody or no loose Pin* piece to test with");
-            return;
-        }
-
-        // Hold the cup upright and still at a clear high spot (2 m up), re-pinned every step.
-        Vector3 cupPos = new Vector3(0f, 20f, 0f);
-        Vector3 cupWorldUp = cupMag.transform.TransformDirection(cupMag.localUpAxis);
-        cupWorldUp = cupWorldUp.sqrMagnitude > 1e-4f ? cupWorldUp.normalized : cupMag.transform.up;
-        Quaternion cupRot = Quaternion.FromToRotation(cupWorldUp, Vector3.up) * cup.transform.rotation;
-
-        float pinRest = 0.8f;
-        foreach (PieceStackMagnet.PieceProfile p in cupMag.pieceProfiles)
-            if (p != null && p.namePrefix == "Pin") pinRest = p.restHeight;
-
-        PinCup(cup, cupPos, cupRot);
-        Vector3 basePos = cupMag.transform.TransformPoint(cupMag.localBaseOffset);
-        PlacePieceCenter(pin, basePos + Vector3.up * (pinRest + 0.4f));
-        pin.linearVelocity = Vector3.down * 2f;
-
-        bool everClaimed = false;
-        for (int i = 0; i < 300 && !(everClaimed && i > 200); i++)
-        {
-            PinCup(cup, cupPos, cupRot);           // keep the base perfectly at rest + upright
-            Step(magnets, snaps, 1);
-            everClaimed |= PieceStackMagnet.IsClaimed(pin);
-        }
-
-        if (!PieceStackMagnet.IsClaimed(pin))
-        {
-            float off = AxisDistanceUp(cupMag.transform.TransformPoint(cupMag.localBaseOffset), pin.worldCenterOfMass);
-            failures.Add($"cup magnet: '{pin.name}' dropped onto cup '{cup.name}' was not held " +
-                         $"(ever claimed: {everClaimed}; pin ended {off:0.###}u off the cup axis)");
-            return;
-        }
-
-        float axisError = AxisDistanceUp(cupMag.transform.TransformPoint(cupMag.localBaseOffset), pin.worldCenterOfMass);
-        if (axisError > MaxCupAxisError)
-            failures.Add($"cup magnet: held '{pin.name}' is {axisError:0.###}u off the cup's stack axis (max {MaxCupAxisError})");
-
-        // Casual bump: a sideways shove within the magnet's strength must self-correct.
-        pin.linearVelocity += Vector3.forward * 2f;
-        for (int i = 0; i < 150; i++) { PinCup(cup, cupPos, cupRot); Step(magnets, snaps, 1); }
-        if (!PieceStackMagnet.IsClaimed(pin))
-            failures.Add("cup magnet hold: a 2 u/s bump knocked the pin off the cup");
-    }
-
-    // Force a cup to a fixed, motionless, upright pose (the deterministic resting base for the test).
-    private static void PinCup(Rigidbody cup, Vector3 pos, Quaternion rot)
-    {
-        cup.transform.SetPositionAndRotation(pos, rot);
-        cup.linearVelocity = Vector3.zero;
-        cup.angularVelocity = Vector3.zero;
-        Physics.SyncTransforms();
-    }
-
-    // Horizontal distance of a point from a vertical axis through basePos (world up).
-    private static float AxisDistanceUp(Vector3 basePos, Vector3 point)
-    {
-        Vector3 delta = point - basePos;
-        return (delta - Vector3.up * Vector3.Dot(delta, Vector3.up)).magnitude;
-    }
-
-    // A loose, unclaimed dynamic piece by prefix, excluding a specific body (the test cup).
-    private static Rigidbody FindLoosePieceForCup(string prefix, Rigidbody exclude)
-    {
-        foreach (Rigidbody rb in Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude))
-        {
-            if (!rb.name.StartsWith(prefix) || rb.isKinematic || rb == exclude) continue;
-            if (GoalStackMagnet.IsClaimed(rb) || PieceStackMagnet.IsClaimed(rb)) continue;
-            return rb;
-        }
-        return null;
-    }
-
-    // A deterministic test goal: prefer a Neutral goal (standard geometry, sits flat mid-field)
-    // over whatever FindObjectsByType happens to return first.
-    private static GoalStackMagnet PickMagnet(GoalStackMagnet[] magnets)
-    {
-        foreach (GoalStackMagnet m in magnets)
-            if (m.name.Contains("Neutral") && m.stackAnchor != null) return m;
-        return magnets[0];
-    }
-
-    // A dynamic scene piece by name prefix that no magnet has already claimed (the authored field
-    // may legitimately have pieces sitting in goals).
-    private static Rigidbody FindLoosePiece(string prefix)
-    {
-        foreach (Rigidbody rb in Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude))
-        {
-            if (!rb.name.StartsWith(prefix) || rb.isKinematic) continue;
-            if (GoalStackMagnet.IsClaimed(rb)) continue;
-            return rb;
-        }
-        return null;
-    }
-
-    // Teleport a piece so its CENTER OF MASS lands on target (the pieces keep off-center CAD
-    // pivots), and zero its motion.
-    private static void PlacePieceCenter(Rigidbody rb, Vector3 targetCom)
-    {
-        rb.transform.position += targetCom - rb.worldCenterOfMass;
-        rb.linearVelocity = Vector3.zero;
-        rb.angularVelocity = Vector3.zero;
-        Physics.SyncTransforms();
-    }
-
-    private static float AxisDistance(Transform anchor, Vector3 point)
-    {
-        Vector3 delta = point - anchor.position;
-        Vector3 up = anchor.up;
-        return (delta - up * Vector3.Dot(delta, up)).magnitude;
     }
 
 }

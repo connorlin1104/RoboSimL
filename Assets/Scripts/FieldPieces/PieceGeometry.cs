@@ -1,8 +1,8 @@
 using UnityEngine;
 
 // Shared geometry measurement for the Cup*/Pin* field pieces. One implementation of "which way
-// does this piece stand", used by every auto-upright hold: GoalStackMagnet, PieceStackMagnet and
-// IntakePull each carried their own copy of this measurement before.
+// does this piece stand", used by the intakes' auto-upright and by GoalStack's tilt test. The old
+// goal and cup magnets and IntakePull each carried their own copy of this measurement before.
 public static class PieceGeometry
 {
     // The piece's "standing" axis expressed in its RIGIDBODY-local frame. It's the explicit

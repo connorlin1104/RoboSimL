@@ -134,6 +134,7 @@ public static class AiPurePursuit
         public float pivotRate;     // RobotMotorController.pivotTurnRate
         public float movingRate;    // RobotMotorController.turnRate
         public float lateralGrip;   // units/s^2 the tyres can hold sideways: gravity x their sideways friction
+        public float spinCoast;     // RobotMotorController.spinCoastSeconds: a released turn fades on this time constant
     }
 
     public struct Pose
@@ -288,6 +289,40 @@ public static class AiPurePursuit
         if (Mathf.Abs(spin) < s.pivotMinTurn) spin = Mathf.Sign(off) * s.pivotMinTurn;
         return Mathf.Clamp(spin, -1f, 1f);
     }
+
+    // Turning on the spot until `bodyPoint` of the robot (right, ahead of the middle of its wheels) is
+    // in line with `target` as seen from there: no more than `within` units to either side of it.
+    //
+    // For the last hundredths that a Reach does not steer out. Rolling slowly, this robot hardly yaws
+    // for a small turn command (654V_v3 backing in at a crawl, 12-06: asked for turn 0.14, it yawed
+    // about 1 degree/s), but on the spot pivotMinTurn moves it. No faster than `maxRate` degrees/s,
+    // and let go early by what it will coast on (a released turn fades over Drive.spinCoast).
+    // Arrived once in line and turning slower than SwingStill.
+    public static Command Swing(in Pose pose, Vector2 bodyPoint, Vector2 target, float within, float maxRate, Settings s, in Drive drive)
+    {
+        var command = new Command();
+        Vector2 right = new Vector2(pose.forward.y, -pose.forward.x);
+        Vector2 point = pose.forward * bodyPoint.y + right * bodyPoint.x, to = target - pose.position;
+        float reach = Mathf.Max(point.magnitude, 0.01f);
+        float off = -Vector2.SignedAngle(point, to) * Mathf.Deg2Rad;    // positive: turn right
+        float coastsTo = off - pose.yawRate * drive.spinCoast;           // where it ends up if let go now
+        if (Mathf.Abs(off) * reach <= within && Mathf.Abs(pose.yawRate) * Mathf.Rad2Deg < SwingStill)
+        {
+            command.arrived = true;
+            return command;
+        }
+        if (Mathf.Abs(coastsTo) * reach <= within) return command;      // let go: it coasts into line
+        command.offRoute = Mathf.Abs(off) * reach;
+
+        float most = Mathf.Max(maxRate, 0f) * Mathf.Deg2Rad;
+        float wanted = Mathf.Clamp(s.pivotGain * coastsTo, -most, most);
+        float spin = TurnForSpin(wanted + s.steerFeedback * (wanted - pose.yawRate), drive);
+        if (Mathf.Abs(spin) < s.pivotMinTurn) spin = Mathf.Sign(coastsTo) * s.pivotMinTurn;
+        command.turn = Mathf.Clamp(spin, -1f, 1f);
+        return command;
+    }
+
+    private const float SwingStill = 2f;    // degrees/s: slower than this counts as no longer turning
 
     // --- Speed ----------------------------------------------------------------------------------
 

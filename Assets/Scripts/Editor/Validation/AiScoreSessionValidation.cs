@@ -16,13 +16,18 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //
 // AiNavigationValidation checks the arithmetic of backing up and what AiScore refuses, in edit
 // mode. This is the half that cannot be argued: a real v3 with a cup hanging off its tail, backing
-// up to a post it must not hit, and a goal that decides for itself whether it has caught anything.
+// up to a goal it must not hit, lowering the cup INTO it, and the goal's and the pieces' own
+// colliders deciding whether it went in.
 //
-//   - a cup onto the central goal, from close by: handed to the scoring intake, the robot drives
-//     OUT to where it stands back, lines up, raises, backs in, lets go, pulls clear and stows —
-//     in that order, each thing where it should happen — and the goal has the cup;
-//   - a second cup onto the same goal, from across the field: it turns round with its lift down,
-//     and lets go one cup higher;
+// A cup goes over a pin, never on a cup or an empty goal, so the test stands a pin on a goal
+// between two of the AI's cups, and takes pieces back off: that is the test arranging the field.
+//
+//   - a cup onto the central goal's pin, from close by: handed to the scoring intake, the robot
+//     drives OUT to where it stands back, lines up, raises, backs in, lowers the cup into the goal,
+//     lets go as the lift goes back up, pulls clear and stows — in that order, each thing where it
+//     should happen — and the goal has the cup;
+//   - a pin stood on that cup, then a second cup onto the same goal, from across the field: it
+//     turns round with its lift down, and lowers it two places higher;
 //   - a cup onto another goal, at another height, CALLED OFF as it backs in with its lift up — it
 //     keeps the cup, pulls clear and stows — and then sent again, and scored;
 //   - a cup fetched and scored through the test fixture, which then sends the robot on;
@@ -33,9 +38,10 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //
 // And then THE CONTROLS, which are what the claims above rest on:
 //
-//   - a goal that will not catch (its capture radius set to nothing): the robot does everything it
-//     does when it works, lets go, and reports a MISS. If it ever reported Scored there, Scored
-//     above would be something it says whenever its intake is empty;
+//   - a cup put in the place it is going for after its lift has gone up: the robot does everything
+//     it does when it works, lowers onto that cup, lets go, and reports a MISS (a cup does not go on
+//     a cup). If it ever reported Scored there, Scored above would be something it says whenever its
+//     intake is empty;
 //   - a lift that will not rise: it gives up as Stuck without ever backing in, stows, keeps the cup;
 //   - a tolerance nobody could meet for how near the goal's middle the cup must hang: it backs in,
 //     does NOT let go, and says OffTarget;
@@ -61,10 +67,11 @@ public static class AiScoreSessionValidation
     private const float ScoreSeconds = 40f; // ...and a score, all of it
     private const float TripSeconds = 20f;  // ...and a drive
     private const float Near = 0.8f;        // units from the point it was sent to that count as having got there
-    private const float OnAxis = 0.15f;     // units from the goal's stack axis a scored piece may rest
-    private const float InPlace = 0.35f;    // units from its place a scored piece may rest: the goal's own allowance
-    private const float Undisturbed = 0.05f; // units a piece already on the goal may have moved
-    private const float Clear = 0.03f;      // units the robot's body has to stay from the goal's side
+    private const float OnAxis = GoalStack.OffAxisWithin;  // units across from its place a scored piece may rest: a stack leans, so not from the axis
+    private const float SpunAt = 1.5f;      // rad/s about the goal's axis: within what the goal counts (GoalStack.MaxSpin), not still
+    private const float InPlace = GoalStack.HeightWithin;  // units from its place a scored piece may rest: the goal's own allowance
+    private const float Undisturbed = 0.1f; // units a piece already on the goal may have moved: pressed on, a pin wedges up to 0.08 deeper
+    private const float Clear = 0.01f;      // units the robot's body has to stay from the goal's side: its tail meets it 0.05 short of the middle
     private const float Raised = 0.05f;     // lift progress that counts as off the bottom
     private const float Turned = 5f;        // degrees of wrist that count as off its rest
 
@@ -110,7 +117,7 @@ public static class AiScoreSessionValidation
     // How near the robot's body is to the goal's stack axis, on the floor, over the height of the
     // goal: the nearest point of every solid collider it spawned with, asked of PhysX. A goal's side
     // is half its width from that axis, so nearer than that is touching it.
-    private static float BodyFromAxis(GoalStackMagnet goal, float top)
+    private static float BodyFromAxis(GoalStack goal, float top)
     {
         Vector3 axis = goal.stackAnchor.position;
         float nearest = float.PositiveInfinity;
@@ -130,6 +137,44 @@ public static class AiScoreSessionValidation
         return nearest;
     }
 
+    // How far two pieces' solid colliders are inside each other, in units: the deepest pair.
+    private static float Depth(Rigidbody a, Rigidbody b)
+    {
+        float deepest = 0f;
+        foreach (Collider x in a.GetComponentsInChildren<Collider>())
+        {
+            if (x.isTrigger || !x.enabled) continue;
+            foreach (Collider y in b.GetComponentsInChildren<Collider>())
+            {
+                if (y.isTrigger || !y.enabled || !x.bounds.Intersects(y.bounds)) continue;
+                if (Physics.ComputePenetration(x, x.transform.position, x.transform.rotation, y, y.transform.position, y.transform.rotation, out _, out float d))
+                    deepest = Mathf.Max(deepest, d);
+            }
+        }
+        return deepest;
+    }
+
+    // The gap between the robot's solid colliders and the goal's, in units: the nearest any two come,
+    // found by walking closest points back and forth (exact enough for convex shapes). Non-convex
+    // mesh colliders are skipped, on either side.
+    private static float GapToGoal(GoalStack goal)
+    {
+        float gap = float.PositiveInfinity;
+        Collider[] shell = goal.GetComponentsInChildren<Collider>().Where(c => c.enabled && !c.isTrigger && !(c is MeshCollider m && !m.convex)).ToArray();
+        foreach (Collider k in body)
+        {
+            if (k == null || !k.enabled || (k is MeshCollider mesh && !mesh.convex)) continue;
+            foreach (Collider c in shell)
+            {
+                if (k.bounds.SqrDistance(c.bounds.center) > 4f) continue;
+                Vector3 q = k.ClosestPoint(c.bounds.center), p = c.ClosestPoint(q);
+                for (int i = 0; i < 6; i++) { q = k.ClosestPoint(p); p = c.ClosestPoint(q); }
+                gap = Mathf.Min(gap, (p - q).magnitude);
+            }
+        }
+        return gap;
+    }
+
     // --- Arranging the field --------------------------------------------------------------------
 
     private sealed class Stood
@@ -139,11 +184,28 @@ public static class AiScoreSessionValidation
         public Quaternion standing;
     }
 
-    // Stands a piece on the floor at `at`, at rest, upright — taking it off whatever goal has it.
-    private static void Stand(Stood s, Vector2 at)
+    // Stands a piece on the floor at `at`, at rest, as it stood at the start — taking it off whatever
+    // goal has it.
+    private static void Stand(Stood s, Vector2 at) => PutAtRest(s.piece, at, s.height, s.standing);
+
+    // Stands `piece` in the next place up on `goal`, upright and at rest, a touch above it so it
+    // settles in rather than starting inside what is below. False if it does not go there.
+    private static bool PutOn(GoalStack goal, Rigidbody piece)
     {
-        GoalStackMagnet.ReleaseIfSeated(s.piece);
-        PutAtRest(s.piece, at, s.height, s.standing);
+        if (!goal.TryGetSeat(piece, out Vector3 seat)) return false;
+        Vector3 local = PieceGeometry.MeasureUpAxis(piece);
+        Quaternion upright = local == Vector3.zero ? piece.rotation
+            : Quaternion.FromToRotation(piece.rotation * local, goal.stackAnchor.up) * piece.rotation;
+        PutAtRest(piece, Flat(seat), seat.y + 0.03f, upright);
+        return true;
+    }
+
+    // A cup goes on this goal: its top piece is a pin. Read here from the pieces the goal counts.
+    private static readonly List<Rigidbody> Counted = new List<Rigidbody>();
+    private static bool TopIsPin(GoalStack goal)
+    {
+        goal.SeatedPieces(Counted);
+        return Counted.Count > 0 && Counted[Counted.Count - 1].name.StartsWith("Pin", StringComparison.Ordinal);
     }
 
     private static IEnumerable DriveTo(Vector2 to)
@@ -186,19 +248,41 @@ public static class AiScoreSessionValidation
         public int risingSteps;             // ...and how many steps the lift was seen going up on
         public float raisedAt = float.NaN;  // how far its wheels were from the goal when the lift or wrist first moved
         public string heldByAtRaise = "";   // ...and what had the piece then
-        public float loweredAt = float.NaN; // how far they were when the lift first started back down, or the wrist back
+        public float loweredAt = float.NaN; // how far they were when the lift first started back down, or the wrist back, other than INTO the goal
         public float nearest = float.PositiveInfinity; // the nearest its wheels came to the goal
         public float bodyNearest = float.PositiveInfinity; // ...and the nearest its body came to the goal's stack axis
         public float floorMotor;            // the most the floor intake's motor was run
         public bool tookIn;                 // the scoring intake's motor was run forwards
         public string reversedIn = "";      // the steps in which the scoring intake's motor was run backwards
+        public float overAbove = float.NaN; // how far above its place the piece hung as the robot finished backing in
+        public float liftOver = float.NaN;  // ...and lift progress then
+        // How far the piece's place on the goal is to the side of the robot's centre line (+ = its
+        // right), as it starts to raise, as it starts to back in, and as it finishes; and how far the
+        // piece hangs to the side of its place and short of it then. Where a miss comes from.
+        public float sideAtRaise = float.NaN, sideBackingIn = float.NaN, sideBackedIn = float.NaN;
+        public float hangSide = float.NaN, hangShort = float.NaN;
+        public float placeBeyond = float.NaN;   // ...and how far its place is beyond the middle of the goal's pocket, seen from the robot
+        public float cameRound = float.NaN;     // degrees round the goal between where it set off from and where it raised
+        public float turnAsked, throttleAsked, yawMade; public int backingSteps;   // means over backing in: what the driver asked, what the robot did (degrees/s)
+        public float goalGap = float.NaN;   // the gap between the robot's body and the goal's colliders as it starts lowering
+        public float seatedAfter = float.NaN, confirmFrom = float.NaN;  // seconds after letting go: the goal first counted the piece; it began confirming
+        public string lastSeen = "";        // the piece as the robot last asked the goal about it
+        public string settling = "";        // every 0.25 s after letting go: the piece's speed/spin, and the piece under it's
+        public float spinWhileConfirming;   // seconds to keep the piece spinning on its place (about the goal's axis) once the robot starts confirming
+        public float confirmAt = float.NaN; // when it started confirming (Time.time)
+        public bool countedSpinning;        // ...the goal counted the piece while it was being spun
+        public float confirmedIn = float.NaN; // seconds from starting to confirm to the end
+        public float hangSideLow = float.NaN, hangShortLow = float.NaN; // as hangSide/hangShort, the moment it let go
+        public Rigidbody watched;           // another piece on the goal to follow while lowering (the controls' blocker)
+        public bool watchedCounted;         // ...the goal counted it at some point
+        public string watchedNote = "";     // ...what became of it
+        public float deepest;               // ...and the deepest the two pieces' colliders went into each other
         public bool letGo;                  // the piece left the scoring intake
-        public Vector3 hung;                // where it hung the last moment it was carried
+        public Vector3 hung;                // where it hung the last moment it was carried: lowered into the goal
         public float hungOff = float.NaN;   // ...how far that was from the goal's stack axis
         public float hungAbove = float.NaN; // ...how far above its place on the goal
         public float plumb = float.NaN;     // ...how many degrees off upright the scoring intake's stack was
-        public float pieceSpeed = float.NaN; // ...and how fast the piece was moving, over its last step
-        public float liftAtDrop = float.NaN; // lift progress then
+        public float pieceSpeed = float.NaN; // ...and how fast the piece was moving ACROSS, over its last step (the lift moves it up and down)
         public Vector3 seat;                // where the goal said the piece would sit, when it was asked
         public int before, after;           // the goal's count
         public bool seated;                 // the goal's own word on the piece, after
@@ -214,7 +298,7 @@ public static class AiScoreSessionValidation
     // `send` is what asks for the score when it is not this file calling ScoreOn itself; the run is
     // then taken to begin when AiScore becomes busy. `midway` is done once, the first time `when`
     // is true.
-    private static IEnumerable Score(string label, Rigidbody piece, GoalStackMagnet goal, Run r,
+    private static IEnumerable Score(string label, Rigidbody piece, GoalStack goal, Run r,
         Action send = null, Func<bool> when = null, Action midway = null)
     {
         Doing = label;
@@ -237,6 +321,7 @@ public static class AiScoreSessionValidation
             goal.TryGetSeat(piece, out r.seat);
         }
         r.startedFrom = (Where() - axis).magnitude;
+        Vector2 startedDir = Where() - axis;
 
         AiScore.ScoreState step = AiScore.ScoreState.Idle;
         Vector2 faced = Facing();
@@ -247,12 +332,71 @@ public static class AiScoreSessionValidation
         // Measured once a physics step, not once a frame (see HeadlessPlaySession.EachStep): the
         // scoring intake takes the piece in one step and is run backwards for only the one step it
         // lets go in, and a frame can hold a dozen steps. Missing that step failed this file on 12-02.
+        float letGoAt = 0f, since0 = Time.time, nextSettle = 0f;
+        AiScore.ScoreState lastStep0 = scorer.State;
         void Sample()
         {
             if (!scorer.Busy || Time.time - started >= ScoreSeconds) return;
             if (scorer.State != step) { step = scorer.State; r.steps += (r.steps.Length > 0 ? " > " : "") + step; }
 
             float away = (Where() - axis).magnitude, progress = lift.Progress, wrist = WristDegrees();
+            Vector2 facing = Facing(), right = new Vector2(facing.y, -facing.x), place = Flat(r.seat);
+            float side = Vector2.Dot(place - Where(), right);
+            if (step == AiScore.ScoreState.Raising && float.IsNaN(r.sideAtRaise)) { r.sideAtRaise = side; r.cameRound = Vector2.Angle(startedDir, Where() - axis); }
+            if (step == AiScore.ScoreState.Lowering && float.IsNaN(r.goalGap)) r.goalGap = GapToGoal(goal);
+            if (r.watched != null && !r.watchedCounted) r.watchedCounted = goal.IsSeated(r.watched);
+            if (r.watched != null && (step == AiScore.ScoreState.Lowering || step == AiScore.ScoreState.Dropping))
+            {
+                r.deepest = Mathf.Max(r.deepest, Depth(piece, r.watched));
+                bool held = goal.IsSeated(r.watched);
+                if (r.watchedNote.Length == 0 && !held)
+                    r.watchedNote = $"left its place in {step} {Time.time - since0:F2} s in, {Flat(r.watched.worldCenterOfMass - goal.stackAnchor.position).magnitude:F3} off the axis, " +
+                                    $"{Vector3.Angle(r.watched.rotation * PieceGeometry.MeasureUpAxis(r.watched), Vector3.up):F1} degrees off upright, at {r.watched.linearVelocity.magnitude:F2} units/s; " +
+                                    $"the robot's piece then {At(piece).y - r.seat.y:F2} above its place and {Flat(At(piece) - goal.stackAnchor.position).magnitude:F3} off the axis";
+            }
+            if (scorer.State != lastStep0) { lastStep0 = scorer.State; since0 = Time.time; }
+            if (r.letGo)
+            {
+                float since = Time.time - letGoAt;
+                if (since >= nextSettle && r.settling.Length < 1600)
+                {
+                    nextSettle += 0.25f;
+                    goal.SeatedPieces(Counted);
+                    int at = Counted.IndexOf(piece);
+                    Rigidbody under = at > 0 ? Counted[at - 1] : null;
+                    r.settling += $" {since:F2}:{piece.linearVelocity.magnitude:F2}/{piece.angularVelocity.magnitude:F2}" +
+                                  (under != null ? $"|{under.linearVelocity.magnitude:F2}/{under.angularVelocity.magnitude:F2}" : at < 0 ? "|out" : "");
+                }
+                if (float.IsNaN(r.seatedAfter) && goal.IsSeated(piece)) r.seatedAfter = since;
+                if (step == AiScore.ScoreState.Confirming)
+                {
+                    if (float.IsNaN(r.confirmFrom)) { r.confirmFrom = since; r.confirmAt = Time.time; }
+                    if (Time.time - r.confirmAt < r.spinWhileConfirming)
+                    {
+                        piece.angularVelocity = goal.stackAnchor.up * SpunAt;
+                        r.countedSpinning |= goal.IsSeated(piece);
+                    }
+                    r.lastSeen = $"{Flat(piece.worldCenterOfMass - goal.stackAnchor.position).magnitude:F3} off the axis, " +
+                                 $"{Vector3.Angle(piece.transform.up, Vector3.up):F1} degrees off upright (or flipped), " +
+                                 $"{piece.linearVelocity.magnitude:F2} units/s, {piece.angularVelocity.magnitude:F2} rad/s, stack {goal.DescribeStack()}";
+                }
+            }
+            if (step == AiScore.ScoreState.BackingIn)
+            {
+                if (float.IsNaN(r.sideBackingIn)) r.sideBackingIn = side;
+                r.sideBackedIn = side;
+                r.turnAsked += driver.LastCommand.turn;
+                r.throttleAsked += driver.LastCommand.throttle;
+                r.yawMade += root.angularVelocity.y * Mathf.Rad2Deg;
+                r.backingSteps++;
+                if (IntakePull.CarrierOf(piece) == scoring)
+                {
+                    Vector2 miss = Flat(At(piece)) - place;
+                    r.hangSide = Vector2.Dot(miss, right);
+                    r.hangShort = Vector2.Dot(miss, facing);
+                    r.placeBeyond = Vector2.Dot(place - axis, -facing);
+                }
+            }
             bool up = progress > Raised || wrist > Turned;
             if (progress > lastProgress + 0.004f) { r.risingSteps++; r.rollingAsLiftRose = Mathf.Max(r.rollingAsLiftRose, Speed()); }
             lastProgress = progress;
@@ -272,7 +416,10 @@ public static class AiScoreSessionValidation
                 r.speedUp = Mathf.Max(r.speedUp, Speed());
                 peak = Mathf.Max(peak, progress);
                 wristPeak = Mathf.Max(wristPeak, wrist);
-                if (float.IsNaN(r.loweredAt) && (progress < peak - 0.05f || wrist < wristPeak - Turned)) r.loweredAt = away;
+                // Lowering the piece into the goal and lifting off it again is the lift going down on
+                // purpose, at the goal; what is measured is the first time it comes down otherwise.
+                bool inGoal = step == AiScore.ScoreState.Lowering || step == AiScore.ScoreState.Dropping;
+                if (float.IsNaN(r.loweredAt) && !inGoal && (progress < peak - 0.05f || wrist < wristPeak - Turned)) r.loweredAt = away;
             }
             faced = Facing();
 
@@ -286,18 +433,22 @@ public static class AiScoreSessionValidation
                 if (IntakePull.CarrierOf(piece) == scoring)
                 {
                     Vector3 hangs = At(piece);
-                    if (Time.time > lastTime) r.pieceSpeed = (hangs - lastHung).magnitude / (Time.time - lastTime);
+                    if (Time.time > lastTime) r.pieceSpeed = Flat(hangs - lastHung).magnitude / (Time.time - lastTime);
                     lastHung = hangs;
                     lastTime = Time.time;
                     r.hung = hangs;
                     r.plumb = scoring.slotAnchors != null && scoring.slotAnchors.Length > 0 && scoring.slotAnchors[0] != null
                         ? Vector3.Angle(scoring.slotAnchors[0].up, Vector3.up) : float.NaN;
-                    r.liftAtDrop = progress;
+                    if (step == AiScore.ScoreState.BackingIn) { r.overAbove = hangs.y - r.seat.y; r.liftOver = progress; }
                 }
                 else if (step == AiScore.ScoreState.Dropping || step == AiScore.ScoreState.Leaving)
                 {
                     r.letGo = true;
+                    letGoAt = Time.time;
                     r.hungOff = (Flat(r.hung) - axis).magnitude;
+                    Vector2 low = Flat(r.hung) - place;
+                    r.hangSideLow = Vector2.Dot(low, right);
+                    r.hangShortLow = Vector2.Dot(low, facing);
                     r.hungAbove = r.hung.y - r.seat.y;
                 }
             }
@@ -312,14 +463,22 @@ public static class AiScoreSessionValidation
         r.ended = scorer.State;
         r.why = scorer.Why;
         r.seconds = Time.time - started;
+        r.confirmedIn = Time.time - r.confirmAt;
         if (scorer.Busy) scorer.Cancel();
 
         foreach (object _ in Hold(1f)) yield return null;
         r.after = goal.SeatedCount;
         r.seated = goal.IsSeated(piece);
-        Vector3 rests = At(piece);
-        r.restsOff = (Flat(rests) - axis).magnitude;
-        r.restsAbove = rests.y - r.seat.y;
+        // Where it rests from its place as the stack stands NOW: over the piece under it (or the
+        // pocket). A stack leans and shifts as a piece goes on, so not the place it was given at the
+        // start, and not the goal's axis.
+        Vector3 rests = At(piece), place = r.seat;
+        goal.SeatedPieces(Counted);
+        int at = Counted.IndexOf(piece);
+        if (at == 0) place = goal.stackAnchor.position + goal.stackAnchor.up * GoalStack.PinInPocket;
+        else if (at > 0) place = Counted[at - 1].worldCenterOfMass + goal.stackAnchor.up * GoalStack.Nested;
+        r.restsOff = (Flat(rests) - Flat(place)).magnitude;
+        r.restsAbove = rests.y - place.y;
         for (int i = 0; i < tower.Length; i++)
             if (tower[i] != null) r.towerMoved = Mathf.Max(r.towerMoved, (tower[i].worldCenterOfMass - towerWas[i]).magnitude);
         r.carriedBy = Carrier(piece);
@@ -331,8 +490,13 @@ public static class AiScoreSessionValidation
         r.driverAfter = driver.State;
         Note($"{label}: {r.ended}/{r.why} in {r.seconds:F1} s through {r.steps}; asked {r.startedFrom:F2} units from the goal, stood back to {r.furthest:F2}, turned {r.turnedDown:F0} degrees with its lift down; " +
              $"lift first moved {r.raisedAt:F2} from the goal with the piece in {r.heldByAtRaise}, first came back {r.loweredAt:F2} from it; wheels came within {r.nearest:F2}, body within {r.bodyNearest:F2} of the stack axis; " +
-             $"with the lift up: yaw {r.yawUp:F0} degrees/s, tilt {r.tiltUp:F1} degrees, {r.speedUp:F2} units/s, lift peaked at {r.liftPeak:F2} and rose (on {r.risingSteps} steps) while rolling at up to {r.rollingAsLiftRose:F2} units/s; {(r.letGo ? "let go" : "did NOT let go")}: hung {r.hungOff:F2} off the axis, {r.hungAbove:F2} above its place, {r.plumb:F1} degrees off plumb, moving at {r.pieceSpeed:F2} units/s, lift at {r.liftAtDrop:F2}; " +
-             $"goal {r.before} -> {r.after} ({goal.DescribeStack()}), piece {(r.seated ? "in its place" : "NOT in its place")}, {r.restsOff:F2} off the axis and {r.restsAbove:F2} above its place, carried by {r.carriedBy}; tower moved {r.towerMoved:F3}; " +
+             $"with the lift up: yaw {r.yawUp:F0} degrees/s, tilt {r.tiltUp:F1} degrees, {r.speedUp:F2} units/s, lift peaked at {r.liftPeak:F2} and rose (on {r.risingSteps} steps) while rolling at up to {r.rollingAsLiftRose:F2} units/s; " +
+             $"its place {r.sideAtRaise:+0.000;-0.000} to its side as it raised, {r.sideBackingIn:+0.000;-0.000} as it began backing in, {r.sideBackedIn:+0.000;-0.000} backed in, the piece then {r.hangSide:+0.000;-0.000} to the side and {r.hangShort:+0.000;-0.000} short, its place {r.placeBeyond:+0.000;-0.000} beyond the pocket's middle; came {r.cameRound:F0} degrees round the goal; body {r.goalGap:F3} from the goal's colliders; " +
+             $"after letting go the goal counted it at {r.seatedAfter:F2} s, it began confirming at {r.confirmFrom:F2} s, last asked with the piece {r.lastSeen}; " +
+             $"let go {r.hangSideLow:+0.000;-0.000} to the side and {r.hangShortLow:+0.000;-0.000} short; settling (s: units/s / rad/s | under it):{r.settling}; " +
+             $"backing in ({r.backingSteps} steps) the driver asked on average turn {r.turnAsked / Mathf.Max(1, r.backingSteps):+0.000;-0.000} at throttle {r.throttleAsked / Mathf.Max(1, r.backingSteps):+0.000;-0.000} and it yawed {r.yawMade / Mathf.Max(1, r.backingSteps):+0.00;-0.00} degrees/s; " +
+             $"backed in with it {r.overAbove:F2} above its place, lift at {r.liftOver:F2}; {(r.letGo ? "let go" : "did NOT let go")}: hung {r.hungOff:F2} off the axis, {r.hungAbove:F2} above its place, {r.plumb:F1} degrees off plumb, moving across at {r.pieceSpeed:F2} units/s; " +
+             $"goal {r.before} -> {r.after} ({goal.DescribeStack()}), piece {(r.seated ? "in its place" : "NOT in its place")}, {r.restsOff:F2} across and {r.restsAbove:F2} above its place, carried by {r.carriedBy}; tower moved {r.towerMoved:F3}; " +
              $"ends {r.endsFrom:F2} from the goal, lift {r.liftAfter:F2}, wrist {r.wristAfter:F0}, motors {r.motorsAfter:F0}, driver {r.driverAfter}, {r.speedAfter:F2} units/s; floor intake motor ran {r.floorMotor:F0}, scoring intake took in: {r.tookIn}, ran backwards in: {(r.reversedIn.Length > 0 ? r.reversedIn : "no step")}");
     }
 
@@ -388,15 +552,16 @@ public static class AiScoreSessionValidation
         var playerWas = new Snapshot(player);
 
         // The goals: the one in the middle of the field, and another with something already on it.
+        // A cup goes over a pin, so each has a pin on top.
         Vector2 centre = Flat(FieldCentre());
-        GoalStackMagnet[] goals = Object.FindObjectsByType<GoalStackMagnet>(FindObjectsSortMode.None);
-        GoalStackMagnet central = goals.OrderBy(g => (Flat(g.stackAnchor.position) - centre).sqrMagnitude).First();
-        GoalStackMagnet other = goals.Where(g => g != central && g.SeatedCount > 0).OrderBy(g => (Flat(g.stackAnchor.position) - centre).sqrMagnitude).FirstOrDefault();
-        Claim(central.SeatedCount == 1 && other != null && other.SeatedCount == 1 &&
+        GoalStack[] goals = Object.FindObjectsByType<GoalStack>(FindObjectsSortMode.None);
+        GoalStack central = goals.OrderBy(g => (Flat(g.stackAnchor.position) - centre).sqrMagnitude).First();
+        GoalStack other = goals.Where(g => g != central && g.SeatedCount > 0).OrderBy(g => (Flat(g.stackAnchor.position) - centre).sqrMagnitude).FirstOrDefault();
+        Claim(central.SeatedCount == 1 && TopIsPin(central) && other != null && other.SeatedCount == 1 && TopIsPin(other) &&
               Mathf.Abs(other.stackAnchor.position.y - central.stackAnchor.position.y) > 0.5f,
-            $"the central goal and one other each have one piece on them, and stand at different heights " +
-            $"(central '{central.name}' holds {central.SeatedCount}, its stack starts {central.stackAnchor.position.y - floor:F2} up; " +
-            $"other '{(other != null ? other.name : "none")}' holds {(other != null ? other.SeatedCount : 0)}, {(other != null ? other.stackAnchor.position.y - floor : 0f):F2} up)");
+            $"the central goal and one other each have a pin on them and nothing else, and stand at different heights " +
+            $"(central '{central.name}': {central.DescribeStack()}, its stack starts {central.stackAnchor.position.y - floor:F2} up; " +
+            $"other '{(other != null ? other.name : "none")}': {(other != null ? other.DescribeStack() : "-")}, {(other != null ? other.stackAnchor.position.y - floor : 0f):F2} up)");
         if (other == null) yield break;
         float goalSide = SolidBounds(central.gameObject).extents.x;
 
@@ -407,8 +572,19 @@ public static class AiScoreSessionValidation
             .Select(p => new Stood { piece = p, height = p.worldCenterOfMass.y, standing = p.rotation }).ToList();
         Claim(cups.Count >= 4, $"there are at least four cups standing on the floor to score (found {cups.Count})");
         if (cups.Count < 4) yield break;
+
+        // The pin the test stands between two of the AI's cups: the loose one furthest from the
+        // central goal, where nothing the robot does goes near it.
+        Rigidbody sparePin = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None)
+            .Where(p => p.name.StartsWith("Pin", StringComparison.Ordinal) && MatchValidation.IsLoose(p))
+            .OrderByDescending(p => (Flat(p.worldCenterOfMass) - Flat(central.stackAnchor.position)).sqrMagnitude).FirstOrDefault();
+        Claim(sparePin != null, $"there is a loose pin to stand on the central goal between two cups ({(sparePin != null ? sparePin.name : "none")})");
+        if (sparePin == null) yield break;
+        var spare = new Stood { piece = sparePin, height = sparePin.worldCenterOfMass.y, standing = sparePin.rotation };
+        Vector2 spareFrom = Flat(sparePin.worldCenterOfMass);
         Note($"AI robot at ({Where().x:F2}, {Where().y:F2}); central goal '{central.name}' at ({central.stackAnchor.position.x:F2}, {central.stackAnchor.position.z:F2}), other goal '{other.name}' at ({other.stackAnchor.position.x:F2}, {other.stackAnchor.position.z:F2}); " +
-             $"a goal's side is {goalSide:F2} from its middle; cups {string.Join(", ", cups.Take(4).Select(c => c.piece.name))}; it raises its lift {scorer.raiseAt} from a goal and drops from {scorer.dropHeight} above");
+             $"a goal's side is {goalSide:F2} from its middle; cups {string.Join(", ", cups.Take(4).Select(c => c.piece.name))}, spare pin {sparePin.name} at ({spareFrom.x:F2}, {spareFrom.y:F2}); " +
+             $"it raises its lift {scorer.raiseAt} from a goal, backs in with the piece {scorer.overHeight} above its place and lowers it in");
 
         // --- With nothing to score ------------------------------------------------------------
         Vector2 stoodAt = Where();
@@ -430,26 +606,34 @@ public static class AiScoreSessionValidation
         Claim(first.ended == AiScore.ScoreState.Scored && first.after == first.before + 1 && first.seated && first.carriedBy == "nothing",
             $"...and the goal ends up with it ({Outcome(first)})");
         Claim(first.restsOff < OnAxis && Mathf.Abs(first.restsAbove) < InPlace,
-            $"...on its stack: {first.restsOff:F2} units from the stack's axis and {first.restsAbove:F2} above the place the goal gave it");
+            $"...on its stack: {first.restsOff:F2} units across and {first.restsAbove:F2} above the place the goal gave it");
         Claim(first.towerMoved < Undisturbed, $"...without disturbing what was already there (the piece under it moved {first.towerMoved:F3} units)");
         Claim(first.startedFrom < standBack && first.furthest > standBack - Near,
             $"it was asked {first.startedFrom:F2} units from the goal — nearer than the {standBack} it stands back to — and drove OUT to {first.furthest:F2} before coming in");
         Claim(first.heldByAtRaise == "its scoring intake" && first.floorMotor == 0f,
             $"the cup was handed to the scoring intake before the lift moved, and without the floor intake's motor being run (in {first.heldByAtRaise} then; floor intake's motor at most {first.floorMotor:F0})");
         Claim(Mathf.Abs(first.raisedAt - scorer.raiseAt) < 0.4f && first.loweredAt > scorer.raiseAt - 0.4f,
-            $"the lift went up standing back from the goal and came down only once clear of it again (wheels {first.raisedAt:F2} units away when it first moved, {first.loweredAt:F2} when it first came back; it is told {scorer.raiseAt})");
+            $"the lift went up standing back from the goal and was stowed only once clear of it again (wheels {first.raisedAt:F2} units away when it first moved, {first.loweredAt:F2} when it first came back down outside the goal; it is told {scorer.raiseAt})");
         Claim(first.rollingAsLiftRose < 0.75f,
             $"...and it went up with the robot standing, not on the way in (rolling at no more than {first.rollingAsLiftRose:F2} units/s at any moment the lift was rising)");
         Claim(first.yawUp < 45f && first.tiltUp < 3f && first.speedUp < scorer.rollSpeed * 1.25f,
-            $"with the lift up it never turned hard, leaned or hurried (at most {first.yawUp:F0} degrees/s, {first.tiltUp:F1} degrees off level and {first.speedUp:F2} units/s; it is told to roll at {scorer.rollSpeed})");
-        Claim(first.letGo && first.hungOff < scorer.dropWithin && Mathf.Abs(first.hungAbove - scorer.dropHeight) < 0.2f && first.plumb < 5f && first.pieceSpeed < driver.stoppedBelow,
-            $"it let go with the cup hanging {first.hungOff:F2} units from the stack's axis, {first.hungAbove:F2} above its place (told {scorer.dropHeight}), {first.plumb:F1} degrees off plumb and moving at {first.pieceSpeed:F2} units/s");
+            $"with the lift up it never turned hard, leaned or hurried — pressing the cup into the goal included (at most {first.yawUp:F0} degrees/s, {first.tiltUp:F1} degrees off level and {first.speedUp:F2} units/s; it is told to roll at {scorer.rollSpeed})");
+        Claim(first.letGo && first.steps.Contains("BackingIn > Lowering > Dropping") && Mathf.Abs(first.overAbove - scorer.overHeight) < 0.2f,
+            $"it backed in with the cup {first.overAbove:F2} above its place (told {scorer.overHeight}), then lowered it and let go ({first.steps})");
+        Claim(Mathf.Abs(first.hungAbove) < InPlace && first.hungOff < scorer.lineUpWithin && first.plumb < 5f && first.pieceSpeed < driver.stoppedBelow,
+            $"...letting go with the cup lowered INTO its place: {first.hungAbove:F2} above it, {first.hungOff:F2} units from the stack's axis (allowed {scorer.lineUpWithin}), {first.plumb:F1} degrees off plumb, moving across at {first.pieceSpeed:F2} units/s");
         Claim(first.reversedIn == "Dropping",
-            $"the scoring intake was run backwards while it was dropping and at no other time (in: {(first.reversedIn.Length > 0 ? first.reversedIn : "no step")})");
+            $"the scoring intake was run backwards while it was letting go and at no other time (in: {(first.reversedIn.Length > 0 ? first.reversedIn : "no step")})");
         Claim(first.bodyNearest > goalSide + Clear,
             $"its body never touched the goal: the nearest it came to the stack's axis was {first.bodyNearest:F2} units, and the goal's side is {goalSide:F2} from it");
         Claim(AtRest(first) && first.endsFrom > scorer.raiseAt - 0.4f,
             $"it ends stowed and still, clear of the goal ({Rest(first)}, {first.endsFrom:F2} units away)");
+
+        // --- A pin on that cup, by the test -----------------------------------------------------
+        bool stood = PutOn(central, sparePin);
+        foreach (object _ in Hold(1.5f)) yield return null;
+        Claim(stood && central.SeatedCount == 3 && central.IsSeated(sparePin) && TopIsPin(central),
+            $"the test stands pin '{sparePin.name}' in the cup, and the goal counts it ({central.DescribeStack()})");
 
         // --- A second cup, from across the field --------------------------------------------------
         Stand(cups[1], new Vector2(-8f, 12f));
@@ -461,11 +645,12 @@ public static class AiScoreSessionValidation
         var second = new Run();
         foreach (object _ in Score("a second cup onto the central goal", cup, central, second)) yield return null;
         Claim(second.ended == AiScore.ScoreState.Scored && second.after == second.before + 1 && second.seated && second.restsOff < OnAxis && Mathf.Abs(second.restsAbove) < InPlace,
-            $"a second cup goes on top of the first ({Outcome(second)}; {second.restsOff:F2} from the axis, {second.restsAbove:F2} above its place)");
+            $"a second cup goes over the pin on top of the first ({Outcome(second)}; {second.restsOff:F2} across from its place, {second.restsAbove:F2} above it)");
         Claim(second.startedFrom > standBack && second.turnedDown > 120f && second.yawUp < 45f,
             $"...from {second.startedFrom:F2} units away: it turned its tail to the goal with its lift DOWN ({second.turnedDown:F0} degrees in all), and not with it up (at most {second.yawUp:F0} degrees/s)");
-        Claim(second.hung.y - first.hung.y > 0.6f && second.hung.y - first.hung.y < 1.1f && Mathf.Abs(second.hungAbove - scorer.dropHeight) < 0.2f,
-            $"...and let go one cup higher than the first time ({second.hung.y - first.hung.y:F2} units higher, {second.hungAbove:F2} above its new place)");
+        float higher = second.hung.y - first.hung.y;
+        Claim(higher > 1.45f && higher < 1.85f && Mathf.Abs(second.overAbove - scorer.overHeight) < 0.2f && Mathf.Abs(second.hungAbove) < InPlace,
+            $"...lowering it two places higher than the first time ({higher:F2} units higher; backed in {second.overAbove:F2} above its new place, let go {second.hungAbove:F2} above it)");
         Claim(second.towerMoved < Undisturbed && second.bodyNearest > goalSide + Clear && AtRest(second),
             $"...touching neither the stack ({second.towerMoved:F3} units) nor the goal (body {second.bodyNearest:F2} from the axis), and ends stowed ({Rest(second)})");
 
@@ -486,16 +671,23 @@ public static class AiScoreSessionValidation
             $"called off as it backs in with its lift up, it keeps the cup ({Outcome(calledOff)}; {(wasUp ? "the lift was up" : "the lift was NOT up")}; scoring intake ran backwards in: {(calledOff.reversedIn.Length > 0 ? calledOff.reversedIn : "no step")})");
         Claim(calledOff.steps.EndsWith("BackingIn > Leaving > Stowing", StringComparison.Ordinal) && AtRest(calledOff) && calledOff.endsFrom > scorer.raiseAt - 0.4f && calledOff.loweredAt > scorer.raiseAt - 0.4f,
             $"...pulls clear of the goal before its lift comes down, and stows ({calledOff.steps}; {Rest(calledOff)}; {calledOff.endsFrom:F2} units away, lift first came back {calledOff.loweredAt:F2} away)");
-        var resumed = new Run();
+        // ...and once it has let go and starts asking the goal, the cup is kept spinning on its place
+        // for a second: the goal counts it, but it is not still, so the robot waits.
+        var resumed = new Run { spinWhileConfirming = 1f };
         foreach (object _ in Score("sent again with the cup already in its scoring intake", cup, other, resumed)) yield return null;
+        Claim(resumed.countedSpinning && resumed.confirmedIn >= resumed.spinWhileConfirming + AiScore.SteadyFor - 0.05f,
+            $"kept spinning at {SpunAt} rad/s on its place for {resumed.spinWhileConfirming:F1} s as the robot started asking, the cup was " +
+            $"{(resumed.countedSpinning ? "counted by the goal" : "NOT counted by the goal")} but the robot waited for it to be still: it confirmed {resumed.confirmedIn:F2} s after it started asking");
         Claim(resumed.ended == AiScore.ScoreState.Scored && resumed.after == resumed.before + 1 && resumed.seated && resumed.restsOff < OnAxis && Mathf.Abs(resumed.restsAbove) < InPlace,
-            $"sent again, with the cup already in its scoring intake, it scores it on that goal ({Outcome(resumed)}; {resumed.restsOff:F2} from the axis, {resumed.restsAbove:F2} above its place)");
-        Claim(Mathf.Abs(resumed.hungAbove - scorer.dropHeight) < 0.2f && Mathf.Abs(resumed.liftAtDrop - first.liftAtDrop) > 0.05f,
-            $"...from the same height above ITS place, which on this goal is a different height of lift ({resumed.hungAbove:F2} above; lift at {resumed.liftAtDrop:F2}, against {first.liftAtDrop:F2} on the central goal)");
+            $"sent again, with the cup already in its scoring intake, it scores it on that goal ({Outcome(resumed)}; {resumed.restsOff:F2} across from its place, {resumed.restsAbove:F2} above it)");
+        Claim(Mathf.Abs(resumed.overAbove - scorer.overHeight) < 0.2f && Mathf.Abs(resumed.hungAbove) < InPlace && Mathf.Abs(resumed.liftOver - first.liftOver) > 0.05f,
+            $"...backing in the same height above ITS place, which on this goal is a different height of lift, and lowering it in ({resumed.overAbove:F2} above; lift at {resumed.liftOver:F2}, against {first.liftOver:F2} on the central goal; let go {resumed.hungAbove:F2} above its place)");
         Claim(resumed.towerMoved < Undisturbed && resumed.bodyNearest > goalSide + Clear && AtRest(resumed),
             $"...touching neither the stack ({resumed.towerMoved:F3} units) nor the goal (body {resumed.bodyNearest:F2} from the axis), and ends stowed ({Rest(resumed)})");
 
         // --- Through the fixture ------------------------------------------------------------------
+        // The second cup taken back off the central goal, so a pin is on top again.
+        Stand(cups[1], new Vector2(-14f, -6f));
         Stand(cups[3], new Vector2(-8f, 8f));
         foreach (object _ in Hold(1.5f)) yield return null;
         cup = cups[3].piece;
@@ -504,11 +696,11 @@ public static class AiScoreSessionValidation
         var dropOff = new Vector2(-8f, 0f);
         target.position = new Vector3(dropOff.x, 0f, dropOff.y);
         var sent = new Run();
-        foreach (object _ in Score("the fixture's cup", cup, other, sent, () =>
+        foreach (object _ in Score("the fixture's cup", cup, central, sent, () =>
                  {
                      var so = new SerializedObject(spawner);
                      so.FindProperty("pickUp").objectReferenceValue = cup;
-                     so.FindProperty("scoreOn").objectReferenceValue = other;
+                     so.FindProperty("scoreOn").objectReferenceValue = central;
                      so.FindProperty("driveTarget").objectReferenceValue = target;
                      so.ApplyModifiedPropertiesWithoutUndo();
                  })) yield return null;
@@ -528,8 +720,9 @@ public static class AiScoreSessionValidation
 
         Claim(playerWas.DriveStayedPut(out string detail), $"and through all of it the player's robot does not move ({detail})");
 
-        // --- THE CONTROLS, one cup through all three ------------------------------------------------
-        // Taken back off the goal it was just put on, and stood on open floor.
+        // --- THE CONTROLS, one cup through all of them ----------------------------------------------
+        // Taken back off the goal it was just put on, and stood on open floor: the central goal is
+        // pin, cup, pin again.
         Stand(cups[3], new Vector2(-8f, 8f));
         foreach (object _ in Hold(1.5f)) yield return null;
         foreach (object _ in Fetch(cup, g => got = g)) yield return null;
@@ -537,20 +730,21 @@ public static class AiScoreSessionValidation
         if (!got) yield break;
 
         // Nobody could hang a cup this near the middle of a goal. And while it is on its way there,
-        // the top cup is taken off the goal: the place it is going for is one cup lower than it was
-        // when it was asked.
-        float within = scorer.dropWithin;
-        scorer.dropWithin = 0.001f;
+        // the pin and the cup under it are taken off the goal: the place it is going for is two
+        // places lower than it was when it was asked.
+        float within = scorer.lineUpWithin;
+        scorer.lineUpWithin = 0.001f;
         var offTarget = new Run();
         foreach (object _ in Score("control: a tolerance nobody could meet", cup, central, offTarget,
-                     null, () => scorer.State == AiScore.ScoreState.Approaching, () => Stand(cups[1], new Vector2(-14f, -6f)))) yield return null;
-        scorer.dropWithin = within;
+                     null, () => scorer.State == AiScore.ScoreState.Approaching,
+                     () => { Stand(spare, spareFrom); Stand(cups[0], new Vector2(-12f, 14f)); })) yield return null;
+        scorer.lineUpWithin = within;
         Claim(offTarget.ended == AiScore.ScoreState.Failed && offTarget.why == AiScore.Failure.OffTarget && !offTarget.letGo && offTarget.reversedIn == "" &&
-              offTarget.carriedBy == "its scoring intake" && offTarget.after == offTarget.before - 1,
-            $"CONTROL: allowed only 0.001 units off the middle of the goal, it backs in and does NOT let go ({Outcome(offTarget)}; scoring intake ran backwards in: {(offTarget.reversedIn.Length > 0 ? offTarget.reversedIn : "no step")})");
-        Claim(Mathf.Abs(offTarget.liftPeak - second.liftAtDrop) < 0.04f && offTarget.liftPeak < second.liftAtDrop + 0.07f,
-            $"...and with the top cup taken off the goal while it was on its way, it raised its lift for the stack as it FOUND it " +
-            $"(lift to {offTarget.liftPeak:F2} of its travel; {second.liftAtDrop:F2} was right for a stack that tall, and one cup taller needs about {second.liftAtDrop + 0.14f:F2})");
+              offTarget.carriedBy == "its scoring intake" && offTarget.after == offTarget.before - 2 && !offTarget.steps.Contains("Lowering"),
+            $"CONTROL: allowed only 0.001 units off the middle of the goal, it backs in and neither lowers nor lets go ({Outcome(offTarget)}; {offTarget.steps}; scoring intake ran backwards in: {(offTarget.reversedIn.Length > 0 ? offTarget.reversedIn : "no step")})");
+        Claim(Mathf.Abs(offTarget.liftOver - first.liftOver) < 0.04f && Mathf.Abs(offTarget.liftOver - second.liftOver) > 0.1f,
+            $"...and with the pin and cup taken off the goal while it was on its way, it raised its lift for the stack as it FOUND it " +
+            $"(lift at {offTarget.liftOver:F2} backing in; {first.liftOver:F2} was right for a goal with just a pin on, and {second.liftOver:F2} for the stack as it was asked)");
         Claim(offTarget.nearest < scorer.raiseAt - 2f && AtRest(offTarget) && offTarget.endsFrom > scorer.raiseAt - 0.4f,
             $"CONTROL: ...having got as close as it does when it scores ({offTarget.nearest:F2} units), and then pulled clear and stowed ({Rest(offTarget)}, {offTarget.endsFrom:F2} away)");
 
@@ -567,26 +761,27 @@ public static class AiScoreSessionValidation
         Claim(stuck.steps.Contains("Raising") && !stuck.steps.Contains("BackingIn") && stuck.nearest > scorer.raiseAt - 0.4f && AtRest(stuck),
             $"CONTROL: ...without ever backing in ({stuck.steps}; nearest {stuck.nearest:F2} units), and with its wrist put back ({Rest(stuck)})");
 
-        // A goal that will not catch. Everything already on it stays held; nothing new is taken.
-        float wide = central.captureRadius, narrow = central.seatedCaptureRadius;
-        central.captureRadius = 0f;
-        central.seatedCaptureRadius = 0f;
+        // Its place taken once its lift has gone up: another cup stood over the pin it is going for.
+        // It lowers onto that cup, which it does not go on, and lets go. What becomes of the other cup
+        // is noted, not claimed: the two meet rim to rim, and pressed at the lift's stall torque their
+        // 0.01 walls go through each other (0.105 to 0.155 deep, 12-06) and the other cup is squeezed
+        // off the pin, slow or fast.
         var missed = new Run();
-        // The cup is taken away as the robot pulls clear. Left lying, it can roll under the robot's
-        // tail, and the lift coming down on it ends the run as Stuck instead (seen 11-27).
-        foreach (object _ in Score("control: a goal that will not catch", cup, central, missed,
-                     null, () => scorer.State == AiScore.ScoreState.Leaving, () => Stand(cups[3], new Vector2(-12f, 14f)))) yield return null;
-        Claim(missed.ended == AiScore.ScoreState.Failed && missed.why == AiScore.Failure.Missed && missed.after == missed.before && !missed.seated,
-            $"CONTROL: with a goal that will not catch, the same score is reported as a MISS ({Outcome(missed)})");
-        Claim(missed.letGo && missed.hungOff < scorer.dropWithin && Mathf.Abs(missed.hungAbove - scorer.dropHeight) < 0.2f && missed.reversedIn == "Dropping" && missed.carriedBy == "nothing",
-            $"CONTROL: ...though the robot did everything it does when it works: it let go {missed.hungOff:F2} units from the axis and {missed.hungAbove:F2} above the place");
+        bool taken = false;
+        foreach (object _ in Score("control: a cup put in its place as it backs in", cup, central, missed,
+                     null, () => scorer.State == AiScore.ScoreState.BackingIn, () => { taken = PutOn(central, cups[1].piece); missed.watched = cups[1].piece; })) yield return null;
+        Note($"the cup put in its place: {(missed.watchedNote.Length > 0 ? missed.watchedNote : "stayed in its place")}; the two cups went {missed.deepest:F3} into each other at the deepest");
+        Claim(taken && missed.watchedCounted && missed.ended == AiScore.ScoreState.Failed && missed.why == AiScore.Failure.Missed && !missed.seated,
+            $"CONTROL: with another cup put in its place as it backs in, the same score is reported as a MISS ({(taken ? "the cup was put there" : "the cup was NOT put there")}, " +
+            $"{(missed.watchedCounted ? "and the goal counted it" : "but the goal NEVER counted it")}; {Outcome(missed)}; goal {central.DescribeStack()})");
+        Claim(missed.letGo && missed.steps.Contains("BackingIn > Lowering > Dropping") && missed.reversedIn == "Dropping" && missed.carriedBy == "nothing",
+            $"CONTROL: ...though the robot did everything it does when it works: its place fixed once its lift went up, it lowered the cup onto the other one and let go ({missed.steps}; {missed.hungAbove:F2} above its place and {missed.hungOff:F2} from the axis as it let go)");
         Claim(AtRest(missed) && missed.endsFrom > scorer.raiseAt - 0.4f,
             $"CONTROL: ...and a miss leaves it stowed and clear of the goal ({Rest(missed)}, {missed.endsFrom:F2} units away)");
-        // The cup out of the way before the goal can catch again.
+        // Both cups off the goal: it is back to its pin.
         Stand(cups[3], new Vector2(-12f, 14f));
+        Stand(cups[1], new Vector2(-14f, -6f));
         foreach (object _ in Hold(0.5f)) yield return null;
-        central.captureRadius = wide;
-        central.seatedCaptureRadius = narrow;
 
         // The piece gone from its intake part-way: one made here for the purpose, and put straight
         // into the scoring intake.

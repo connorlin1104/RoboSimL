@@ -30,19 +30,21 @@ using Stopwatch = System.Diagnostics.Stopwatch;
 // M off the goal, X clipped (overlapping something by more than two walls, or lower than the shapes
 // allow). A '*' means the pieces underneath were knocked.
 // Env: ROBOSIM_PROBE_VARIANT=V0,V3s runs only those.
+// Its rig (Setup with AsSaved, Lower, DropOne, LowerThenRelease) is also what PhysicalScoringValidation
+// checks the shipped colliders with.
 public static class PhysicalScoringProbe
 {
     public static void RunBatchProbe() => ValidationUtil.RunBatch("Physical Scoring", Run);
 
-    private const float Dt = ValidationUtil.StepSeconds;
+    internal const float Dt = ValidationUtil.StepSeconds;
     private const string ReportPath = "Logs/PhysicalScoringProbe.txt";
     private const float LowerSpeed = 1f;       // u/s: a careful hand
     private const float QuietMove = 0.0005f;   // per step = 0.05 u/s
     private const float QuietTurn = 0.05f;     // degrees per step = 5 deg/s
-    private const float ClipDepth = 0.02f;     // two 0.01 walls
+    internal const float ClipDepth = 0.02f;    // two 0.01 walls
     private static readonly Vector3 ParkAt = new Vector3(0f, -400f, 0f);
 
-    private struct Variant
+    internal struct Variant
     {
         public string name, label;
         public CollisionDetectionMode mode;
@@ -50,7 +52,10 @@ public static class PhysicalScoringProbe
         public bool solidPins;
         public bool loftPocket, loftCups;   // V5: inner surfaces lofted from the DRAWN mesh (see Loft)
         public bool funnel;                 // V6: pocket = the wider of today's collider and the mesh, rim chamfer included
+        public bool asSaved;                // the scene's own colliders and collision modes, untouched (PhysicalScoringValidation)
     }
+
+    internal static readonly Variant AsSaved = new Variant { name = "saved", label = "the scene as saved", asSaved = true };
 
     private static readonly Variant[] Variants =
     {
@@ -80,10 +85,11 @@ public static class PhysicalScoringProbe
 
     // A piece's own axis (from its Bottom half to its Top half, as the collider names say) and one
     // direction across it, in its local frame. "A" = Top half up, "B" = turned over.
-    private struct Frame { public Vector3 axis, radial; }
+    internal struct Frame { public Vector3 axis, radial; }
 
-    private sealed class World
+    internal sealed class World
     {
+        public GoalStack goal;
         public string goalName, fieldStart, loftReport = "";
         public Transform anchor;
         public Vector3 up, side, lean;
@@ -94,7 +100,7 @@ public static class PhysicalScoringProbe
         public readonly Dictionary<Rigidbody, int> parkSlots = new Dictionary<Rigidbody, int>();
     }
 
-    private struct Rest
+    internal struct Rest
     {
         public float height, axisDist, tilt, depth;
         public int steps;
@@ -106,7 +112,7 @@ public static class PhysicalScoringProbe
             (depth > ClipDepth ? $", INSIDE something by {depth:0.000}" : "") + ")";
     }
 
-    private struct Drop
+    internal struct Drop
     {
         public string code;
         public float err, ax, tilt, depth, bounce;
@@ -114,7 +120,7 @@ public static class PhysicalScoringProbe
         public bool still, knocked;
     }
 
-    private struct Snap { public Rigidbody rb; public Vector3 pos, com; public Quaternion rot; }
+    internal struct Snap { public Rigidbody rb; public Vector3 pos, com; public Quaternion rot; }
 
     private static string Run()
     {
@@ -274,13 +280,13 @@ public static class PhysicalScoringProbe
 
     // --- Setting up -------------------------------------------------------------------------------
 
-    private static World Setup(Variant v)
+    internal static World Setup(Variant v)
     {
-        GoalStackMagnet goal = Object.FindObjectsByType<GoalStackMagnet>(FindObjectsInactive.Exclude)
+        GoalStack goal = Object.FindObjectsByType<GoalStack>(FindObjectsInactive.Exclude)
             .Where(g => g.stackAnchor != null && g.name.Contains("Neutral")).OrderBy(g => g.name).FirstOrDefault();
         if (goal == null) throw new InvalidOperationException("SampleScene has no neutral goal with a stack anchor.");
 
-        var w = new World { goalName = goal.name, anchor = goal.stackAnchor };
+        var w = new World { goal = goal, goalName = goal.name, anchor = goal.stackAnchor };
         w.up = w.anchor.up;
         w.side = Vector3.ProjectOnPlane(Vector3.right, w.up).normalized;
         w.lean = Vector3.Cross(w.up, w.side).normalized;
@@ -307,7 +313,7 @@ public static class PhysicalScoringProbe
         if (w.pins.Length < 4 || w.cups.Length < 3) throw new InvalidOperationException("Not enough loose pins and cups on the field.");
         foreach (Rigidbody rb in Probe(w)) w.frames[rb] = FrameOf(rb);
 
-        foreach (Rigidbody rb in pieces) rb.collisionDetectionMode = v.mode;
+        if (!v.asSaved) foreach (Rigidbody rb in pieces) rb.collisionDetectionMode = v.mode;
         if (v.wall > 0f)
         {
             ThickenRing(w.pocket.OfType<BoxCollider>(), w.anchor.position, w.up, v.wall);
@@ -322,7 +328,7 @@ public static class PhysicalScoringProbe
         }
         if (v.solidPins) foreach (Rigidbody pin in w.pins) MakeSolid(pin);
         if (v.loftPocket || v.loftCups || v.funnel) w.loftReport = LoftFromMesh(w, goal, v);
-        w.loftReport += AxialFit(w);
+        if (!v.asSaved) w.loftReport += AxialFit(w);
         Physics.SyncTransforms();
         foreach (Rigidbody rb in Probe(w)) { rb.ResetCenterOfMass(); rb.ResetInertiaTensor(); }
         ParkAll(w);
@@ -373,7 +379,7 @@ public static class PhysicalScoringProbe
     private const float LoftBandDr = 0.04f;        // a band's radius may change this much at most
     private const float LoftFit = 0.004f;          // ...and stray this far from the samples it spans
 
-    private static string LoftFromMesh(World w, GoalStackMagnet goal, Variant v)
+    private static string LoftFromMesh(World w, GoalStack goal, Variant v)
     {
         var sb = new StringBuilder();
         var temps = new List<GameObject>();
@@ -646,7 +652,7 @@ public static class PhysicalScoringProbe
 
     // Upright over the axis, bottom 0.05 above `targetTop`, then down at 1 u/s (no spin) until
     // something stops it; then let go and wait for everything to be still.
-    private static Rest Lower(World w, Rigidbody rb, bool flipped, float roll, float targetTop)
+    internal static Rest Lower(World w, Rigidbody rb, bool flipped, float roll, float targetTop)
     {
         Unpark(w, rb);
         Pose(w, rb, flipped, roll, 0f, w.anchor.position + w.up * (targetTop - Vector3.Dot(w.anchor.position, w.up) + 3f));
@@ -716,7 +722,7 @@ public static class PhysicalScoringProbe
 
     // Let go from rest at `height` above the seat (a v3 let go 3.2 up is the same thing: its ghost
     // ends 1.1 down, in open air), `off` to one side, leaning `tilt` degrees.
-    private static Drop DropOne(World w, Rigidbody piece, Snap[] under, float seat, bool flipped, float height, float off, float tilt)
+    internal static Drop DropOne(World w, Rigidbody piece, Snap[] under, float seat, bool flipped, float height, float off, float tilt)
     {
         ParkAll(w);
         Restore(w, under);
@@ -849,7 +855,7 @@ public static class PhysicalScoringProbe
     // Upright over the target, `off` to one side, bottom 0.05 above `targetTop`; lowered at 1 u/s with its
     // rotation locked (held rigidly) until something stops it, then let go. `gives` lets contacts push it
     // sideways while it is held (the robot yields); otherwise it is pinned in X/Z (the robot does not).
-    private static Drop LowerThenRelease(World w, Rigidbody piece, Snap[] under, float seat, float targetTop, float off,
+    internal static Drop LowerThenRelease(World w, Rigidbody piece, Snap[] under, float seat, float targetTop, float off,
                                          bool gives, out float stoppedAt)
     {
         if (Vector3.Angle(w.up, Vector3.up) > 1f)
@@ -1025,7 +1031,7 @@ public static class PhysicalScoringProbe
     }
 
     // Out of the way: frozen far below the field. Freezing (not kinematic) keeps the CCD mode legal.
-    private static void Park(World w, Rigidbody rb)
+    internal static void Park(World w, Rigidbody rb)
     {
         if (!w.parkSlots.TryGetValue(rb, out int slot)) w.parkSlots[rb] = slot = w.parkSlots.Count;
         w.parked.Add(rb);
@@ -1043,16 +1049,16 @@ public static class PhysicalScoringProbe
         rb.WakeUp();
     }
 
-    private static void ParkAll(World w) { foreach (Rigidbody rb in Probe(w)) Park(w, rb); }
+    internal static void ParkAll(World w) { foreach (Rigidbody rb in Probe(w)) Park(w, rb); }
 
     private static IEnumerable<Rigidbody> Probe(World w) => w.pins.Concat(w.cups);
 
     private static List<Rigidbody> Active(World w) => Probe(w).Where(rb => !w.parked.Contains(rb)).ToList();
 
-    private static Snap[] Take(params Rigidbody[] bodies) => bodies.Select(rb => new Snap
+    internal static Snap[] Take(params Rigidbody[] bodies) => bodies.Select(rb => new Snap
         { rb = rb, pos = rb.transform.position, rot = rb.transform.rotation, com = rb.worldCenterOfMass }).ToArray();
 
-    private static void Restore(World w, Snap[] snaps)
+    internal static void Restore(World w, Snap[] snaps)
     {
         foreach (Snap s in snaps)
         {
@@ -1074,7 +1080,7 @@ public static class PhysicalScoringProbe
         return others;
     }
 
-    private static List<Collider> Solid(Rigidbody rb) =>
+    internal static List<Collider> Solid(Rigidbody rb) =>
         rb.GetComponentsInChildren<Collider>().Where(c => c.enabled && !c.isTrigger).ToList();
 
     private static List<BoxCollider> Boxes(Rigidbody rb, string prefix) =>
@@ -1099,7 +1105,7 @@ public static class PhysicalScoringProbe
         return Mathf.Min(Vector3.Angle(axis, w.up), Vector3.Angle(axis, -w.up));
     }
 
-    private static float MaxUp(IEnumerable<Collider> colliders, Vector3 up) => colliders.Max(c => Extreme(c.bounds, up, true));
+    internal static float MaxUp(IEnumerable<Collider> colliders, Vector3 up) => colliders.Max(c => Extreme(c.bounds, up, true));
 
     private static float MinUp(IEnumerable<Collider> colliders, Vector3 up) => colliders.Min(c => Extreme(c.bounds, up, false));
 

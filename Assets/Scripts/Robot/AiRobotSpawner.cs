@@ -47,7 +47,7 @@ public class AiRobotSpawner : MonoBehaviour
 
     [Tooltip("A goal the AI robot scores each piece it fetches on, before it goes on to its Drive " +
              "Target. None = it keeps what it fetched.")]
-    [SerializeField] private GoalStackMagnet scoreOn;
+    [SerializeField] private GoalStack scoreOn;
 
     [Tooltip("The alliance the AI robot plays for. The player's robot is red.")]
     [SerializeField] private Alliance alliance = Alliance.Blue;

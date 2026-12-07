@@ -4107,7 +4107,6 @@ GameObject:
   - component: {fileID: 134902923}
   - component: {fileID: 134902924}
   - component: {fileID: 134902925}
-  - component: {fileID: 134902926}
   m_Layer: 0
   m_Name: Cup17
   m_TagString: Untagged
@@ -4191,46 +4190,6 @@ MonoBehaviour:
   meshRest:
   - {x: 11.96117, y: -17.867249, z: -2.614638}
   - {x: 11.96117, y: -17.867245, z: -4.3146377}
---- !u!114 &134902926
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 134902922}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 11.96117, y: -17.864557, z: -3.402193}
-  localUpAxis: {x: 0, y: 0.0000001192093, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &135389828
 GameObject:
   m_ObjectHideFlags: 0
@@ -5748,7 +5707,6 @@ GameObject:
   - component: {fileID: 172069074}
   - component: {fileID: 172069075}
   - component: {fileID: 172069076}
-  - component: {fileID: 172069077}
   m_Layer: 0
   m_Name: Cup5
   m_TagString: Untagged
@@ -5832,46 +5790,6 @@ MonoBehaviour:
   meshRest:
   - {x: -5.9805856, y: -5.9006877, z: -2.614637}
   - {x: -5.980586, y: -5.9006877, z: -4.3146358}
---- !u!114 &172069077
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 172069073}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -5.980586, y: -5.9033885, z: -3.4021926}
-  localUpAxis: {x: 0, y: 0.000001192093, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &175423495
 GameObject:
   m_ObjectHideFlags: 0
@@ -6612,7 +6530,6 @@ GameObject:
   - component: {fileID: 201614147}
   - component: {fileID: 201614148}
   - component: {fileID: 201614149}
-  - component: {fileID: 201614150}
   m_Layer: 0
   m_Name: Cup27
   m_TagString: Untagged
@@ -6696,46 +6613,6 @@ MonoBehaviour:
   meshRest:
   - {x: 5.178584, y: -23.337067, z: -4.31467}
   - {x: 5.1785836, y: -23.33707, z: -2.6146731}
---- !u!114 &201614150
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 201614146}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 5.178584, y: -23.334377, z: -3.3271542}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &205554609
 GameObject:
   m_ObjectHideFlags: 0
@@ -10442,32 +10319,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoalStackMagnet
   stackAnchor: {fileID: 852032292}
-  captureRadius: 0.6
-  seatedCaptureRadius: 0.25
-  captureVerticalWindow: 0.9
-  captureHeight: 2.8
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  pullGain: 8
-  pullInPerStep: 4
-  pullInSpeed: 4
-  pullInFallSpeed: 24
-  pullInTimeout: 3
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 1.2
-  stackClearance: 0.15
-  rigidHoldPerStep: 25
-  maxStack: 10
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.43751878
-    stackAdvance: 0.87503755
 --- !u!1 &304116371
 GameObject:
   m_ObjectHideFlags: 0
@@ -10828,32 +10679,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoalStackMagnet
   stackAnchor: {fileID: 1490918376}
-  captureRadius: 0.6
-  seatedCaptureRadius: 0.25
-  captureVerticalWindow: 0.9
-  captureHeight: 2.8
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  pullGain: 8
-  pullInPerStep: 4
-  pullInSpeed: 4
-  pullInFallSpeed: 24
-  pullInTimeout: 3
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 1.2
-  stackClearance: 0.15
-  rigidHoldPerStep: 25
-  maxStack: 10
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.43751878
-    stackAdvance: 0.87503755
 --- !u!1 &309748020
 GameObject:
   m_ObjectHideFlags: 0
@@ -10865,7 +10690,6 @@ GameObject:
   - component: {fileID: 309748021}
   - component: {fileID: 309748022}
   - component: {fileID: 309748023}
-  - component: {fileID: 309748024}
   m_Layer: 0
   m_Name: Cup16
   m_TagString: Untagged
@@ -10949,46 +10773,6 @@ MonoBehaviour:
   meshRest:
   - {x: 5.980586, y: -23.337063, z: -4.3146725}
   - {x: 5.980586, y: -23.337065, z: -2.6146717}
---- !u!114 &309748024
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 309748020}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 5.980586, y: -23.334377, z: -3.3271542}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &310789028
 GameObject:
   m_ObjectHideFlags: 0
@@ -11194,32 +10978,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoalStackMagnet
   stackAnchor: {fileID: 767128125}
-  captureRadius: 0.6
-  seatedCaptureRadius: 0.25
-  captureVerticalWindow: 0.9
-  captureHeight: 2.8
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  pullGain: 8
-  pullInPerStep: 4
-  pullInSpeed: 4
-  pullInFallSpeed: 24
-  pullInTimeout: 3
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 1.2
-  stackClearance: 0.15
-  rigidHoldPerStep: 25
-  maxStack: 10
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.43751878
-    stackAdvance: 0.87503755
 --- !u!1 &312106594
 GameObject:
   m_ObjectHideFlags: 0
@@ -11994,32 +11752,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoalStackMagnet
   stackAnchor: {fileID: 406469950}
-  captureRadius: 0.6
-  seatedCaptureRadius: 0.25
-  captureVerticalWindow: 0.9
-  captureHeight: 2.8
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  pullGain: 8
-  pullInPerStep: 4
-  pullInSpeed: 4
-  pullInFallSpeed: 24
-  pullInTimeout: 3
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 1.2
-  stackClearance: 0.15
-  rigidHoldPerStep: 25
-  maxStack: 10
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.43751878
-    stackAdvance: 0.87503755
 --- !u!1 &340420778
 GameObject:
   m_ObjectHideFlags: 0
@@ -15531,7 +15263,6 @@ GameObject:
   - component: {fileID: 439625152}
   - component: {fileID: 439625153}
   - component: {fileID: 439625154}
-  - component: {fileID: 439625155}
   m_Layer: 0
   m_Name: Cup2
   m_TagString: Untagged
@@ -15615,46 +15346,6 @@ MonoBehaviour:
   meshRest:
   - {x: 17.433687, y: -11.883969, z: -4.3146224}
   - {x: 17.43369, y: -11.883969, z: -2.6146243}
---- !u!114 &439625155
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 439625151}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 17.43099, y: -11.883974, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &439757464
 GameObject:
   m_ObjectHideFlags: 0
@@ -17360,7 +17051,6 @@ GameObject:
   - component: {fileID: 477493553}
   - component: {fileID: 477493554}
   - component: {fileID: 477493555}
-  - component: {fileID: 477493556}
   m_Layer: 0
   m_Name: Cup1
   m_TagString: Untagged
@@ -17444,46 +17134,6 @@ MonoBehaviour:
   meshRest:
   - {x: 5.9805884, y: -5.906081, z: -2.614638}
   - {x: 5.980589, y: -5.9060802, z: -4.3146358}
---- !u!114 &477493556
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 477493552}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 5.98058, y: -5.903394, z: -3.4021907}
-  localUpAxis: {x: 0, y: 0.000001192093, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &478439500
 GameObject:
   m_ObjectHideFlags: 0
@@ -18324,7 +17974,6 @@ GameObject:
   - component: {fileID: 506497758}
   - component: {fileID: 506497759}
   - component: {fileID: 506497760}
-  - component: {fileID: 506497761}
   m_Layer: 0
   m_Name: Cup20
   m_TagString: Untagged
@@ -18408,46 +18057,6 @@ MonoBehaviour:
   meshRest:
   - {x: -5.9778886, y: 0.07719305, z: -2.6146364}
   - {x: -5.977888, y: 0.07719322, z: -4.3146358}
---- !u!114 &506497761
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 506497757}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -5.980586, y: 0.07719278, z: -3.402192}
-  localUpAxis: {x: 0, y: -0.0000010132791, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &506637848
 GameObject:
   m_ObjectHideFlags: 0
@@ -18565,7 +18174,6 @@ GameObject:
   - component: {fileID: 508910201}
   - component: {fileID: 508910202}
   - component: {fileID: 508910203}
-  - component: {fileID: 508910204}
   m_Layer: 0
   m_Name: Cup22
   m_TagString: Untagged
@@ -18649,46 +18257,6 @@ MonoBehaviour:
   meshRest:
   - {x: 17.433687, y: -11.081969, z: -4.3146715}
   - {x: 17.43369, y: -11.081969, z: -2.6146724}
---- !u!114 &508910204
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 508910200}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 17.43099, y: -11.081972, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &510527725
 GameObject:
   m_ObjectHideFlags: 0
@@ -19105,7 +18673,6 @@ GameObject:
   - component: {fileID: 522943928}
   - component: {fileID: 522943929}
   - component: {fileID: 522943930}
-  - component: {fileID: 522943931}
   m_Layer: 0
   m_Name: Cup32
   m_TagString: Untagged
@@ -19189,46 +18756,6 @@ MonoBehaviour:
   meshRest:
   - {x: -17.433691, y: -0.72480726, z: -4.31467}
   - {x: -17.43369, y: -0.7248065, z: -2.6146712}
---- !u!114 &522943931
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 522943927}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -17.430992, y: -0.7248075, z: -3.3271525}
-  localUpAxis: {x: 0, y: -0.0000007152558, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &523045051
 GameObject:
   m_ObjectHideFlags: 0
@@ -22013,7 +21540,6 @@ GameObject:
   - component: {fileID: 618963671}
   - component: {fileID: 618963672}
   - component: {fileID: 618963673}
-  - component: {fileID: 618963674}
   m_Layer: 0
   m_Name: Cup29
   m_TagString: Untagged
@@ -22097,46 +21623,6 @@ MonoBehaviour:
   meshRest:
   - {x: -17.43369, y: -12.685973, z: -4.3146715}
   - {x: -17.43369, y: -12.685971, z: -2.6146722}
---- !u!114 &618963674
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 618963670}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -17.430992, y: -12.685975, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.000002384186, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &620568028
 GameObject:
   m_ObjectHideFlags: 0
@@ -24488,7 +23974,6 @@ GameObject:
   - component: {fileID: 689479294}
   - component: {fileID: 689479295}
   - component: {fileID: 689479296}
-  - component: {fileID: 689479297}
   m_Layer: 0
   m_Name: Cup9
   m_TagString: Untagged
@@ -24572,46 +24057,6 @@ MonoBehaviour:
   meshRest:
   - {x: -5.9832835, y: -11.88397, z: -2.6146383}
   - {x: -5.9832835, y: -11.883968, z: -4.3146367}
---- !u!114 &689479297
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 689479293}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -5.980586, y: -11.883975, z: -3.402193}
-  localUpAxis: {x: 0, y: -0.0000020861628, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &689623665
 GameObject:
   m_ObjectHideFlags: 0
@@ -26028,7 +25473,6 @@ GameObject:
   - component: {fileID: 739031189}
   - component: {fileID: 739031190}
   - component: {fileID: 739031191}
-  - component: {fileID: 739031192}
   m_Layer: 0
   m_Name: Cup26
   m_TagString: Untagged
@@ -26112,46 +25556,6 @@ MonoBehaviour:
   meshRest:
   - {x: -17.43369, y: -11.081969, z: -4.3146696}
   - {x: -17.43369, y: -11.081966, z: -2.614673}
---- !u!114 &739031192
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 739031188}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -17.430992, y: -11.081972, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &740258334
 GameObject:
   m_ObjectHideFlags: 0
@@ -26581,7 +25985,6 @@ GameObject:
   - component: {fileID: 752784010}
   - component: {fileID: 752784011}
   - component: {fileID: 752784012}
-  - component: {fileID: 752784013}
   m_Layer: 0
   m_Name: Cup34
   m_TagString: Untagged
@@ -26665,46 +26068,6 @@ MonoBehaviour:
   meshRest:
   - {x: 6.7825856, y: 11.530288, z: -4.3146367}
   - {x: 6.7825856, y: 11.53029, z: -2.6146371}
---- !u!114 &752784013
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 752784009}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 6.782585, y: 11.527597, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.000002384186, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &754422517
 GameObject:
   m_ObjectHideFlags: 0
@@ -27041,7 +26404,6 @@ GameObject:
   - component: {fileID: 763321810}
   - component: {fileID: 763321811}
   - component: {fileID: 763321812}
-  - component: {fileID: 763321813}
   m_Layer: 0
   m_Name: Cup25
   m_TagString: Untagged
@@ -27125,46 +26487,6 @@ MonoBehaviour:
   meshRest:
   - {x: -5.178585, y: 11.53029, z: -4.314637}
   - {x: -5.1785855, y: 11.530291, z: -2.614637}
---- !u!114 &763321813
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 763321809}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -5.178585, y: 11.527597, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.000002384186, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &765603722
 GameObject:
   m_ObjectHideFlags: 0
@@ -31713,7 +31035,6 @@ GameObject:
   - component: {fileID: 912970481}
   - component: {fileID: 912970482}
   - component: {fileID: 912970483}
-  - component: {fileID: 912970484}
   m_Layer: 0
   m_Name: Cup14
   m_TagString: Untagged
@@ -31797,46 +31118,6 @@ MonoBehaviour:
   meshRest:
   - {x: -5.980586, y: 11.53029, z: -4.3146224}
   - {x: -5.9805865, y: 11.530293, z: -2.614622}
---- !u!114 &912970484
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 912970480}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -5.980586, y: 11.527597, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.000002384186, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &914451920
 GameObject:
   m_ObjectHideFlags: 0
@@ -31954,7 +31235,6 @@ GameObject:
   - component: {fileID: 917198003}
   - component: {fileID: 917198004}
   - component: {fileID: 917198005}
-  - component: {fileID: 917198006}
   m_Layer: 0
   m_Name: Cup31
   m_TagString: Untagged
@@ -32038,46 +31318,6 @@ MonoBehaviour:
   meshRest:
   - {x: 5.1785846, y: 11.530289, z: -4.3146377}
   - {x: 5.1785846, y: 11.530291, z: -2.6146367}
---- !u!114 &917198006
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 917198002}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 5.178584, y: 11.527597, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.000002384186, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &917873887
 GameObject:
   m_ObjectHideFlags: 0
@@ -35029,7 +34269,6 @@ GameObject:
   - component: {fileID: 1030921060}
   - component: {fileID: 1030921061}
   - component: {fileID: 1030921062}
-  - component: {fileID: 1030921063}
   m_Layer: 0
   m_Name: Cup35
   m_TagString: Untagged
@@ -35113,46 +34352,6 @@ MonoBehaviour:
   meshRest:
   - {x: -17.43369, y: 0.8791925, z: -4.314669}
   - {x: -17.43369, y: 0.8791933, z: -2.6146715}
---- !u!114 &1030921063
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1030921059}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -17.430992, y: 0.8791926, z: -3.3271525}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1031014624
 GameObject:
   m_ObjectHideFlags: 0
@@ -36419,7 +35618,6 @@ GameObject:
   - component: {fileID: 1055171829}
   - component: {fileID: 1055171830}
   - component: {fileID: 1055171831}
-  - component: {fileID: 1055171832}
   m_Layer: 0
   m_Name: Cup10
   m_TagString: Untagged
@@ -36503,46 +35701,6 @@ MonoBehaviour:
   meshRest:
   - {x: 17.433685, y: 0.0771936, z: -4.3146353}
   - {x: 17.433685, y: 0.07719337, z: -2.6146362}
---- !u!114 &1055171832
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1055171828}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 17.43099, y: 0.07719326, z: -3.3271525}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1056244519
 GameObject:
   m_ObjectHideFlags: 0
@@ -40713,7 +39871,6 @@ GameObject:
   - component: {fileID: 1168470569}
   - component: {fileID: 1168470570}
   - component: {fileID: 1168470571}
-  - component: {fileID: 1168470572}
   m_Layer: 0
   m_Name: Cup3
   m_TagString: Untagged
@@ -40797,46 +39954,6 @@ MonoBehaviour:
   meshRest:
   - {x: 0.0026973712, y: 0.077193104, z: -2.614612}
   - {x: 0.0026973714, y: 0.077193215, z: -4.3146114}
---- !u!114 &1168470572
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1168470568}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -0.000000105800595, y: 0.07719278, z: -3.402192}
-  localUpAxis: {x: -0.000000119209254, y: -0.0000010132791, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1172436863
 GameObject:
   m_ObjectHideFlags: 0
@@ -41341,7 +40458,6 @@ GameObject:
   - component: {fileID: 1180339723}
   - component: {fileID: 1180339724}
   - component: {fileID: 1180339725}
-  - component: {fileID: 1180339726}
   m_Layer: 0
   m_Name: Cup15
   m_TagString: Untagged
@@ -41425,46 +40541,6 @@ MonoBehaviour:
   meshRest:
   - {x: -17.433693, y: -11.88397, z: -4.3146358}
   - {x: -17.433691, y: -11.883971, z: -2.6146395}
---- !u!114 &1180339726
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1180339722}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -17.430992, y: -11.883974, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1182892751
 GameObject:
   m_ObjectHideFlags: 0
@@ -41476,7 +40552,6 @@ GameObject:
   - component: {fileID: 1182892752}
   - component: {fileID: 1182892753}
   - component: {fileID: 1182892754}
-  - component: {fileID: 1182892755}
   m_Layer: 0
   m_Name: Cup33
   m_TagString: Untagged
@@ -41560,46 +40635,6 @@ MonoBehaviour:
   meshRest:
   - {x: -5.1785855, y: -23.337069, z: -4.3146715}
   - {x: -5.1785855, y: -23.337069, z: -2.614671}
---- !u!114 &1182892755
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1182892751}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -5.178585, y: -23.334377, z: -3.3271542}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1187017310
 GameObject:
   m_ObjectHideFlags: 0
@@ -42088,7 +41123,6 @@ GameObject:
   - component: {fileID: 1198718551}
   - component: {fileID: 1198718552}
   - component: {fileID: 1198718553}
-  - component: {fileID: 1198718554}
   m_Layer: 0
   m_Name: Cup4
   m_TagString: Untagged
@@ -42172,46 +41206,6 @@ MonoBehaviour:
   meshRest:
   - {x: -0.002697325, y: -11.883969, z: -2.6146128}
   - {x: -0.002697325, y: -11.883967, z: -4.314612}
---- !u!114 &1198718554
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1198718550}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 0.00000010580062, y: -11.883975, z: -3.402193}
-  localUpAxis: {x: 0.000000119209105, y: -0.0000020861628, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1198807841
 GameObject:
   m_ObjectHideFlags: 0
@@ -43607,7 +42601,6 @@ GameObject:
   - component: {fileID: 1234374071}
   - component: {fileID: 1234374072}
   - component: {fileID: 1234374073}
-  - component: {fileID: 1234374074}
   m_Layer: 0
   m_Name: Cup21
   m_TagString: Untagged
@@ -43691,46 +42684,6 @@ MonoBehaviour:
   meshRest:
   - {x: 17.433685, y: -12.685974, z: -4.314669}
   - {x: 17.433685, y: -12.685972, z: -2.6146722}
---- !u!114 &1234374074
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1234374070}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 17.43099, y: -12.685975, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.000002384186, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1235418635
 GameObject:
   m_ObjectHideFlags: 0
@@ -44462,32 +43415,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoalStackMagnet
   stackAnchor: {fileID: 674354353}
-  captureRadius: 0.6
-  seatedCaptureRadius: 0.25
-  captureVerticalWindow: 0.9
-  captureHeight: 2.8
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  pullGain: 8
-  pullInPerStep: 4
-  pullInSpeed: 4
-  pullInFallSpeed: 24
-  pullInTimeout: 3
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 1.2
-  stackClearance: 0.15
-  rigidHoldPerStep: 25
-  maxStack: 10
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.43751878
-    stackAdvance: 0.87503755
 --- !u!1 &1248158156
 GameObject:
   m_ObjectHideFlags: 0
@@ -44605,7 +43532,6 @@ GameObject:
   - component: {fileID: 1255306301}
   - component: {fileID: 1255306302}
   - component: {fileID: 1255306303}
-  - component: {fileID: 1255306304}
   m_Layer: 0
   m_Name: Cup36
   m_TagString: Untagged
@@ -44689,46 +43615,6 @@ MonoBehaviour:
   meshRest:
   - {x: -6.782586, y: -23.337065, z: -4.3146715}
   - {x: -6.782586, y: -23.337065, z: -2.6146708}
---- !u!114 &1255306304
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1255306300}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -6.782585, y: -23.334377, z: -3.3271542}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1257049295
 GameObject:
   m_ObjectHideFlags: 0
@@ -45769,7 +44655,6 @@ GameObject:
   - component: {fileID: 1279393222}
   - component: {fileID: 1279393223}
   - component: {fileID: 1279393224}
-  - component: {fileID: 1279393225}
   m_Layer: 0
   m_Name: Cup12
   m_TagString: Untagged
@@ -45853,46 +44738,6 @@ MonoBehaviour:
   meshRest:
   - {x: -17.43369, y: 0.07719336, z: -4.314622}
   - {x: -17.43369, y: 0.0771935, z: -2.6146214}
---- !u!114 &1279393225
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1279393221}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -17.430992, y: 0.07719326, z: -3.3271525}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1281070857
 GameObject:
   m_ObjectHideFlags: 0
@@ -49466,32 +48311,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoalStackMagnet
   stackAnchor: {fileID: 1832719878}
-  captureRadius: 0.6
-  seatedCaptureRadius: 0.25
-  captureVerticalWindow: 0.9
-  captureHeight: 2.8
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  pullGain: 8
-  pullInPerStep: 4
-  pullInSpeed: 4
-  pullInFallSpeed: 24
-  pullInTimeout: 3
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 1.2
-  stackClearance: 0.15
-  rigidHoldPerStep: 25
-  maxStack: 10
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.43751878
-    stackAdvance: 0.87503755
 --- !u!1 &1394920511
 GameObject:
   m_ObjectHideFlags: 0
@@ -52375,7 +51194,6 @@ GameObject:
   - component: {fileID: 1473548303}
   - component: {fileID: 1473548304}
   - component: {fileID: 1473548305}
-  - component: {fileID: 1473548306}
   m_Layer: 0
   m_Name: Cup23
   m_TagString: Untagged
@@ -52459,46 +51277,6 @@ MonoBehaviour:
   meshRest:
   - {x: 17.433685, y: 0.8791921, z: -4.314669}
   - {x: 17.433687, y: 0.8791936, z: -2.6146705}
---- !u!114 &1473548306
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1473548302}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 17.43099, y: 0.8791926, z: -3.3271525}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1477816551
 GameObject:
   m_ObjectHideFlags: 0
@@ -53674,7 +52452,6 @@ GameObject:
   - component: {fileID: 1503997110}
   - component: {fileID: 1503997111}
   - component: {fileID: 1503997112}
-  - component: {fileID: 1503997113}
   m_Layer: 0
   m_Name: Cup18
   m_TagString: Untagged
@@ -53758,46 +52535,6 @@ MonoBehaviour:
   meshRest:
   - {x: 5.9805865, y: -11.886666, z: -2.6146033}
   - {x: 5.9805865, y: -11.886667, z: -4.3146024}
---- !u!114 &1503997113
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1503997109}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 5.980586, y: -11.883975, z: -3.402193}
-  localUpAxis: {x: 0, y: 0.0000001192093, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1504143342
 GameObject:
   m_ObjectHideFlags: 0
@@ -54666,32 +53403,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoalStackMagnet
   stackAnchor: {fileID: 1963990108}
-  captureRadius: 0.6
-  seatedCaptureRadius: 0.25
-  captureVerticalWindow: 0.9
-  captureHeight: 2.8
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  pullGain: 8
-  pullInPerStep: 4
-  pullInSpeed: 4
-  pullInFallSpeed: 24
-  pullInTimeout: 3
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 1.2
-  stackClearance: 0.15
-  rigidHoldPerStep: 25
-  maxStack: 10
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.43751878
-    stackAdvance: 0.87503755
 --- !u!1 &1521303459
 GameObject:
   m_ObjectHideFlags: 0
@@ -56207,32 +54918,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoalStackMagnet
   stackAnchor: {fileID: 1811249760}
-  captureRadius: 0.6
-  seatedCaptureRadius: 0.25
-  captureVerticalWindow: 0.9
-  captureHeight: 2.8
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  pullGain: 8
-  pullInPerStep: 4
-  pullInSpeed: 4
-  pullInFallSpeed: 24
-  pullInTimeout: 3
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 1.2
-  stackClearance: 0.15
-  rigidHoldPerStep: 25
-  maxStack: 10
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.43751878
-    stackAdvance: 0.87503755
 --- !u!1 &1570221311
 GameObject:
   m_ObjectHideFlags: 0
@@ -56879,7 +55564,6 @@ GameObject:
   - component: {fileID: 1584992410}
   - component: {fileID: 1584992411}
   - component: {fileID: 1584992412}
-  - component: {fileID: 1584992413}
   m_Layer: 0
   m_Name: Cup11
   m_TagString: Untagged
@@ -56963,46 +55647,6 @@ MonoBehaviour:
   meshRest:
   - {x: 5.9805865, y: 11.530291, z: -4.314623}
   - {x: 5.9805865, y: 11.530291, z: -2.614623}
---- !u!114 &1584992413
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1584992409}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 5.980586, y: 11.527597, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.000002384186, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1586290527
 GameObject:
   m_ObjectHideFlags: 0
@@ -58602,32 +57246,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoalStackMagnet
   stackAnchor: {fileID: 1722233279}
-  captureRadius: 0.6
-  seatedCaptureRadius: 0.25
-  captureVerticalWindow: 0.9
-  captureHeight: 2.8
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  pullGain: 8
-  pullInPerStep: 4
-  pullInSpeed: 4
-  pullInFallSpeed: 24
-  pullInTimeout: 3
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 1.2
-  stackClearance: 0.15
-  rigidHoldPerStep: 25
-  maxStack: 10
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.43751878
-    stackAdvance: 0.87503755
 --- !u!1 &1616560318
 GameObject:
   m_ObjectHideFlags: 0
@@ -58692,7 +57310,6 @@ GameObject:
   - component: {fileID: 1617343801}
   - component: {fileID: 1617343802}
   - component: {fileID: 1617343803}
-  - component: {fileID: 1617343804}
   m_Layer: 0
   m_Name: Cup28
   m_TagString: Untagged
@@ -58776,46 +57393,6 @@ MonoBehaviour:
   meshRest:
   - {x: -6.782585, y: 11.530289, z: -4.314636}
   - {x: -6.782585, y: 11.530291, z: -2.6146374}
---- !u!114 &1617343804
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1617343800}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -6.782585, y: 11.527597, z: -3.3271532}
-  localUpAxis: {x: 0, y: -0.000002384186, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1617954258
 GameObject:
   m_ObjectHideFlags: 0
@@ -62918,7 +61495,6 @@ GameObject:
   - component: {fileID: 1741099299}
   - component: {fileID: 1741099300}
   - component: {fileID: 1741099301}
-  - component: {fileID: 1741099302}
   m_Layer: 0
   m_Name: Cup6
   m_TagString: Untagged
@@ -63002,46 +61578,6 @@ MonoBehaviour:
   meshRest:
   - {x: 11.96117, y: 6.0550776, z: -2.6146739}
   - {x: 11.961169, y: 6.055078, z: -4.3146696}
---- !u!114 &1741099302
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1741099298}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 11.96117, y: 6.057778, z: -3.4021924}
-  localUpAxis: {x: 0, y: 0.000001192093, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1741702426
 GameObject:
   m_ObjectHideFlags: 0
@@ -64754,7 +63290,6 @@ GameObject:
   - component: {fileID: 1786048847}
   - component: {fileID: 1786048848}
   - component: {fileID: 1786048849}
-  - component: {fileID: 1786048850}
   m_Layer: 0
   m_Name: Cup8
   m_TagString: Untagged
@@ -64838,46 +63373,6 @@ MonoBehaviour:
   meshRest:
   - {x: -11.963868, y: -17.864548, z: -2.6146386}
   - {x: -11.963869, y: -17.864548, z: -4.3146377}
---- !u!114 &1786048850
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1786048846}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -11.96117, y: -17.864555, z: -3.402193}
-  localUpAxis: {x: 0, y: 0.0000001192093, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1786623108
 GameObject:
   m_ObjectHideFlags: 0
@@ -66519,7 +65014,6 @@ GameObject:
   - component: {fileID: 1830235638}
   - component: {fileID: 1830235639}
   - component: {fileID: 1830235640}
-  - component: {fileID: 1830235641}
   m_Layer: 0
   m_Name: Cup19
   m_TagString: Untagged
@@ -66603,46 +65097,6 @@ MonoBehaviour:
   meshRest:
   - {x: -11.958473, y: 6.057776, z: -2.6146228}
   - {x: -11.958473, y: 6.0577755, z: -4.3146224}
---- !u!114 &1830235641
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1830235637}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -11.96117, y: 6.0577765, z: -3.4021928}
-  localUpAxis: {x: 0, y: -0.0000020861628, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1830772371
 GameObject:
   m_ObjectHideFlags: 0
@@ -66654,7 +65108,6 @@ GameObject:
   - component: {fileID: 1830772372}
   - component: {fileID: 1830772373}
   - component: {fileID: 1830772374}
-  - component: {fileID: 1830772375}
   m_Layer: 0
   m_Name: Cup13
   m_TagString: Untagged
@@ -66738,46 +65191,6 @@ MonoBehaviour:
   meshRest:
   - {x: -5.9805865, y: -23.337065, z: -4.3146124}
   - {x: -5.980587, y: -23.337065, z: -2.6146092}
---- !u!114 &1830772375
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1830772371}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: -5.980586, y: -23.334377, z: -3.3271542}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1831403215
 GameObject:
   m_ObjectHideFlags: 0
@@ -67386,7 +65799,6 @@ GameObject:
   - component: {fileID: 1857667637}
   - component: {fileID: 1857667638}
   - component: {fileID: 1857667639}
-  - component: {fileID: 1857667640}
   m_Layer: 0
   m_Name: Cup30
   m_TagString: Untagged
@@ -67470,46 +65882,6 @@ MonoBehaviour:
   meshRest:
   - {x: 6.782585, y: -23.337063, z: -4.314671}
   - {x: 6.7825856, y: -23.337065, z: -2.6146703}
---- !u!114 &1857667640
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1857667636}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 6.782585, y: -23.334377, z: -3.3271542}
-  localUpAxis: {x: 0, y: -0.0000001192093, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &1859322114
 GameObject:
   m_ObjectHideFlags: 0
@@ -72598,7 +70970,6 @@ GameObject:
   - component: {fileID: 2019947060}
   - component: {fileID: 2019947061}
   - component: {fileID: 2019947062}
-  - component: {fileID: 2019947063}
   m_Layer: 0
   m_Name: Cup24
   m_TagString: Untagged
@@ -72682,46 +71053,6 @@ MonoBehaviour:
   meshRest:
   - {x: 17.43369, y: -0.7248072, z: -4.314669}
   - {x: 17.433687, y: -0.7248063, z: -2.614671}
---- !u!114 &2019947063
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2019947059}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 17.43099, y: -0.7248075, z: -3.3271525}
-  localUpAxis: {x: 0, y: -0.0000007152558, z: 1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &2024133030
 GameObject:
   m_ObjectHideFlags: 0
@@ -75039,7 +73370,6 @@ GameObject:
   - component: {fileID: 2090850626}
   - component: {fileID: 2090850627}
   - component: {fileID: 2090850628}
-  - component: {fileID: 2090850629}
   m_Layer: 0
   m_Name: Cup7
   m_TagString: Untagged
@@ -75123,46 +73453,6 @@ MonoBehaviour:
   meshRest:
   - {x: 5.980586, y: 0.07449588, z: -2.6146717}
   - {x: 5.980586, y: 0.07449561, z: -4.31467}
---- !u!114 &2090850629
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2090850625}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cc21103d725754082b9ca244139e29a9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PieceStackMagnet
-  localBaseOffset: {x: 5.980586, y: 0.07719326, z: -3.4021919}
-  localUpAxis: {x: 0, y: -0.00000041723254, z: -1}
-  restLinearSpeed: 0.6
-  restAngularSpeed: 1.2
-  maxCupTiltDeg: 35
-  captureRadius: 0.5
-  seatedCaptureRadius: 0.25
-  captureAbove: 0.7
-  captureBelow: 0.3
-  maxCaptureLinearSpeed: 3
-  maxCaptureFallSpeed: 20
-  maxCaptureAngularSpeed: 4
-  maxPullSpeed: 8
-  pullGain: 8
-  maxPullPerStep: 2
-  maxTiltSpeed: 6
-  tiltGain: 6
-  maxTiltCorrectionPerStep: 0.8
-  releaseRadius: 0.9
-  stackClearance: 0.15
-  maxStack: 3
-  pieceProfiles:
-  - namePrefix: Cup
-    restHeight: 0.43001965
-    stackAdvance: 0.8600393
-  - namePrefix: Pin
-    restHeight: 0.4375187
-    stackAdvance: 0.8750374
 --- !u!1 &2094891786
 GameObject:
   m_ObjectHideFlags: 0

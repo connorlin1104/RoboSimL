@@ -158,13 +158,8 @@ public static class MatchLoadValidation
                 extra = $"bottom {bottom - mouth:+0.00;-0.00} from the stack's";
             }
 
-            // Dropped where it is, with the cup's magnet stepped as the game steps it.
-            PieceStackMagnet[] magnets = load.GetComponentsInChildren<PieceStackMagnet>();
-            for (int step = 0; step < SettleSteps; step++)
-            {
-                foreach (PieceStackMagnet magnet in magnets) magnet.StepMagnet(0.01f);
-                Physics.Simulate(0.01f);
-            }
+            // Dropped where it is: the pieces' own colliders stack them, nothing holds them.
+            for (int step = 0; step < SettleSteps; step++) Physics.Simulate(0.01f);
             string settled = Reads(pin, cup);
             float pinTilt = pin != null ? Tilt(pin) : 0f, cupTilt = cup != null ? Tilt(cup) : 0f;
             bool upright = pinTilt <= Upright && cupTilt <= Upright;

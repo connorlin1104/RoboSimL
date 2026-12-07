@@ -108,6 +108,9 @@ public class AiDriver : MonoBehaviour
     // True while the robot is on a Reach rather than a route.
     public bool Reaching { get; private set; }
 
+    // True while the robot is turning on the spot for a Swing.
+    public bool Swinging { get; private set; }
+
     // True while it is backing away from something it stuck on. State is Driving throughout.
     public bool BackingOff { get; private set; }
 
@@ -115,7 +118,7 @@ public class AiDriver : MonoBehaviour
     public int BackedOff { get; private set; }
 
     // How long it has been since the robot last got anywhere, in seconds: see stuckSeconds.
-    public float StillFor => State == DriveState.Driving && !Reaching && !BackingOff ? Time.time - stillSince : 0f;
+    public float StillFor => State == DriveState.Driving && !Reaching && !Swinging && !BackingOff ? Time.time - stillSince : 0f;
 
     // The route being followed, as corners on the floor (x, z). Empty when there is none.
     public IReadOnlyList<Vector2> Route => route;
@@ -148,6 +151,8 @@ public class AiDriver : MonoBehaviour
     private Vector2 reachPoint;         // Reach: the point of the robot, (right, ahead) of the middle of its wheels
     private Vector2 reachTarget;        // ...the point of the floor to bring it over
     private float reachSpeed;           // ...and how fast, at most
+    private float swingWithin;          // Swing: how far to the side of the target the point may end up
+    private float swingRate;            // ...and how fast it may turn, degrees/s
 
     private Vector2 stillAt;                // where it was when it last got anywhere
     private float stillSince;
@@ -196,6 +201,7 @@ public class AiDriver : MonoBehaviour
         wanted = new Vector2(point.x, point.z);
         this.stopShort = Mathf.Max(stopShort, 0f);
         Reaching = false;
+        Swinging = false;
         BackingOff = false;
         BackedOff = 0;
         snags.Clear();
@@ -219,10 +225,31 @@ public class AiDriver : MonoBehaviour
         if (!Ready()) return false;
         route.Clear();
         Reaching = true;
+        Swinging = false;
         BackingOff = false;
         reachPoint = bodyPoint;
         reachTarget = new Vector2(target.x, target.z);
         reachSpeed = speed;
+        Destination = new Vector3(target.x, root.transform.TransformPoint(centreLocal).y, target.z);
+        State = DriveState.Driving;
+        return true;
+    }
+
+    // Turn on the spot until `bodyPoint` of the robot (as for Reach) is in line with `target`, seen
+    // from the middle of its wheels: no more than `within` units to either side. No faster than
+    // `maxRate` degrees/s. State is Driving until then, then Arrived. See AiPurePursuit.Swing: it is
+    // for the last hundredths sideways, which a slow Reach hardly steers out.
+    public bool Swing(Vector2 bodyPoint, Vector3 target, float within, float maxRate)
+    {
+        if (!Ready()) return false;
+        route.Clear();
+        Reaching = false;
+        Swinging = true;
+        BackingOff = false;
+        reachPoint = bodyPoint;
+        reachTarget = new Vector2(target.x, target.z);
+        swingWithin = within;
+        swingRate = maxRate;
         Destination = new Vector3(target.x, root.transform.TransformPoint(centreLocal).y, target.z);
         State = DriveState.Driving;
         return true;
@@ -241,6 +268,7 @@ public class AiDriver : MonoBehaviour
     {
         route.Clear();
         Reaching = false;
+        Swinging = false;
         BackingOff = false;
         if (State == DriveState.Driving && motor != null) motor.SetManualInput(0f, 0f);
         State = DriveState.Idle;
@@ -253,6 +281,7 @@ public class AiDriver : MonoBehaviour
         {
             Debug.LogWarning("AiDriver: this robot has no RobotMotorController on an ArticulationBody, so it cannot be driven.", this);
             Reaching = false;
+            Swinging = false;
             State = DriveState.NoRoute;
             return false;
         }
@@ -400,6 +429,7 @@ public class AiDriver : MonoBehaviour
             // The tyres' own: a traction pair holds a corner that six omnis slide through.
             lateralGrip = Mathf.Abs(Physics.gravity.y) *
                 (motor.tractionPair == RobotMotorController.TractionPair.None ? DrivetrainTuning.OmniLateralFriction : 1f),
+            spinCoast = motor.spinCoastSeconds,
         };
     }
 
@@ -438,6 +468,7 @@ public class AiDriver : MonoBehaviour
 
         AiPurePursuit.Command command;
         if (Reaching) command = AiPurePursuit.Reach(pose, reachPoint, reachTarget, reachSpeed, follow, drive);
+        else if (Swinging) command = AiPurePursuit.Swing(pose, reachPoint, reachTarget, swingWithin, swingRate, follow, drive);
         else if (BackingOff)
         {
             // Its tail, onto a point straight behind where it stuck. Then the route again, from here.

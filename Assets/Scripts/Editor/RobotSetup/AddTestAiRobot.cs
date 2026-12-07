@@ -56,7 +56,7 @@ public static class AddTestAiRobot
                 so.FindProperty("spawnPosition").vector3Value, euler, FindPlayerSpawner(spawner.gameObject.scene));
             string where = $"standing at X {stands.center.x:F2}, Z {stands.center.z:F2}, heading {euler.y:F0} degrees";
             var fetches = so.FindProperty("pickUp").objectReferenceValue as Rigidbody;
-            var goal = so.FindProperty("scoreOn").objectReferenceValue as GoalStackMagnet;
+            var goal = so.FindProperty("scoreOn").objectReferenceValue as GoalStack;
             string first = fetches == null ? "drives to"
                 : goal != null ? $"picks up '{fetches.name}', scores it on '{goal.name}', then drives to"
                 : $"picks up '{fetches.name}', then carries it to";
@@ -174,8 +174,8 @@ public static class AddTestAiRobot
             // By where the piece it fetches stands — or, with nothing to fetch, where the robot does.
             var fetches = placed.FindProperty("pickUp").objectReferenceValue as Rigidbody;
             Physics.SyncTransforms();
-            GoalStackMagnet goal = GoalToScoreOn(scene,
-                fetches != null ? fetches.worldCenterOfMass : placed.FindProperty("spawnPosition").vector3Value);
+            GoalStack goal = GoalToScoreOn(scene,
+                fetches != null ? fetches.worldCenterOfMass : placed.FindProperty("spawnPosition").vector3Value, fetches);
             if (goal != null)
             {
                 placed.FindProperty("scoreOn").objectReferenceValue = goal;
@@ -189,13 +189,14 @@ public static class AddTestAiRobot
         return spawner;
     }
 
-    // The goal for the test robot to score on: the one nearest `from` on the floor. Null if the
-    // scene has no goal.
-    public static GoalStackMagnet GoalToScoreOn(Scene scene, Vector3 from)
+    // The goal for the test robot to score on: the one nearest `from` on the floor that has a place
+    // for `piece` (a cup needs a pin on top to go over; an empty goal takes only a pin). Null if the
+    // scene has no such goal. No piece = any goal.
+    public static GoalStack GoalToScoreOn(Scene scene, Vector3 from, Rigidbody piece = null)
     {
         return scene.GetRootGameObjects()
-            .SelectMany(go => go.GetComponentsInChildren<GoalStackMagnet>())
-            .Where(goal => goal.stackAnchor != null)
+            .SelectMany(go => go.GetComponentsInChildren<GoalStack>())
+            .Where(goal => goal.stackAnchor != null && (piece == null || goal.TryGetSeat(piece, out _)))
             .OrderBy(goal => new Vector2(goal.stackAnchor.position.x - from.x, goal.stackAnchor.position.z - from.z).sqrMagnitude)
             .FirstOrDefault();
     }

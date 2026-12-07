@@ -9,7 +9,11 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - AI robots are 654V_v3 only for now (the one meta robot).
 - The autonomous period is deferred — handled later as its own scripted routine.
 
-## Where we are (2026-12-01)
+## Where we are (2026-12-06)
+- **Goals are physical now: the magnets are gone** (12-05 to 12-06, on `main`). See "Physical scoring" in BUILT.
+  - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
+  - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
+  - Slice 3 stays parked until Connor has driven it.
 - Work is on `main`. Slice 1 and the refactor merged in `8b26447` (11-30, pushed).
   - The LiteScene test AI robot was removed (`7555146`). To try the AI: Tools > RoboSim > AI > Add Test AI Robot. It comes with a cup, a goal and a drive target already set.
 - **Slice 2 — score counter, match clock, alliances: built and checked** (11-30 to 12-01, `0927666` to `b181067`). See BUILT.
@@ -46,7 +50,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   4. Assignment (Hungarian) with the Communication knob.
 - **v3 turning a cup upside down is REAL, not a bug** (Connor, 12-03: his real v3 does the same).
   - Slice 3's goal controller plans for it: which half of a cup ends up down decides which pin half it hides.
-  - Still open, and separate: an upside-down cup on a pin sits 0.16 units high, so the goal counts it 3 s late (see 1d).
+  - ✅ Closed by physical scoring (12-06): lowered onto a pin, an upside-down cup rests within 0.02 of where a right-way-up one does, and counts at once.
 - 🔨 Waiting on Connor:
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - **An AI robot does not go round another robot. It hits it** (see 1e): measured, the player's parked robot was shoved 14 units.
@@ -208,6 +212,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Every AI robot has one. `AiRobot.MakeAi` adds it.
     - v3 scores from its TAIL. With the wrist turned, the stack hangs 2.28 units BEHIND the middle of its wheels.
       - So scoring is backing up to a goal.
+    - 12-06: steps 4 to 8 below are how it scored with the goal magnets. Physical scoring (in BUILT) replaced them.
     - The steps, each ended by something read off the robot or the goal, never by a clock:
       1. HandingOver: the scoring intake runs until it has what the floor intake picked up.
          - Only the scoring intake runs. The floor intake's motor is never touched.
@@ -221,11 +226,11 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
          - It stops with the piece 0.25 short of the goal's middle. See "the tail meets the goal" below.
       6. Dropping: the scoring intake runs backwards until it is empty.
       7. Leaving, then Stowing: forward until its wheels are 5.3 from the goal again. THEN lift down, wrist back.
-      8. Confirming: it has scored when the GOAL says every piece is in its place (`GoalStackMagnet.IsSeated`).
+      8. Confirming: it has scored when the GOAL says every piece is in its place (`GoalStack.IsSeated`; `GoalStackMagnet` until 12-06).
          - Not when the intake is empty.
          - The robot does not wait under the goal for the answer. It leaves and stows first.
     - It works every mechanism through its motor only (`MotorActuator.SetInput`), the buttons a player holds.
-      - Handing over, letting go and catching are `IntakePull`'s and `GoalStackMagnet`'s, exactly as for a player.
+      - Handing over and letting go are `IntakePull`'s, exactly as for a player. (Catching was `GoalStackMagnet`'s until 12-06.)
     - Which mechanisms: found by where they are.
       - Scoring intake = the intake whose mouth is highest. Lift = the robot's `CascadeLift`.
       - Wrist = the nearest motor above where the scoring intake carries its stack (ArmRotate on v3).
@@ -243,8 +248,8 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - `AiPurePursuit.Reach` / `AiDriver.Reach` go BACKWARDS for a point of the robot behind its wheels.
       - Worked out for the robot facing the other way; the throttle is turned round, the turn is not.
     - `IntakePull.HeldPieces(list)`: what an intake holds, bottom first (the order it lets go in).
-    - `GoalStackMagnet.TryGetSeat(piece, out seat)`: where a piece would sit if scored now.
-    - `GoalStackMagnet.IsSeated(piece)`: on the stack AND in its place, not merely caught.
+    - `GoalStack.TryGetSeat(piece, out seat)`: where a piece would sit if scored now.
+    - `GoalStack.IsSeated(piece)`: on the stack AND in its place. (Both were `GoalStackMagnet`'s until 12-06.)
     - All three are read-only.
   - Measured on v3, 2026-11-26 and 11-27:
     - The mechanisms:
@@ -395,7 +400,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - ✅ **2b — a goal's stack read off the field** (`d1398b9`).
   - Measured first: 40 pins dropped on a goal > pin > cup column. The goal's magnet caught all 40; the cup's never took one. So no physics change.
   - `PieceHalves`: what each half of a piece is, from its material's name (red, blue, yellow; a cup's grey or clear half). Where it is, from renderer bounds: a phone cannot read field meshes.
-  - `GoalStackMagnet.SeatedPieces(list)`: read-only, what is in place, bottom first.
+  - `GoalStack.SeatedPieces(list)` (`GoalStackMagnet` until 12-06): read-only, what is in place, bottom first.
   - Checked against the manual's field list: cups 24 grey side up and 12 clear side up; pins 4 red/blue, 8 red/yellow, 8 blue/yellow, 17 yellow/yellow. All match.
   - A goal's starting pin counts only after about 3 s: it rests just off its spot, and the goal's pull-in timer seats it. Nobody owns yellow at the start, so the score does not change.
   - 6 of 7 mutants killed (one harmless survivor).
@@ -453,6 +458,46 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - `HomeSceneValidation` passes again: it failed on the baseline because Home was out of date, and 2f rebuilt it.
   - All 7 Play sessions pass: AiPlay 23, AiDrive 22, AiDriveStuck 15, AiPickup 36, AiScore 45, MatchPlay 29, MatchClock 33.
   - The first run was stopped for low memory after 40 checks; the other 17 ran in a second launch (`Tools/validate-all.sh` takes names to filter by).
+- ✅ **Physical scoring — goals are real colliders, no magnets** (12-05 to 12-06, on `main`).
+  - Connor 12-05: "remove the ghost objects stuff and actually just use the colliders we made for them to score."
+  - Step 1, measured (`PhysicalScoringProbe`, `3e446ad`): the old magnet heights were about half what the colliders give. Every piece counted only through its 3 s pull-in timer.
+  - Step 2 (`c43e5b1`, `296612f`): pieces are ContinuousDynamic. A dropped piece is solid to the world at once and passes only through its own robot until clear.
+  - Step 3, magnets out:
+    - `GoalStackMagnet` became `GoalStack`. Same `.meta`, so the scene goals keep it. `PieceStackMagnet` and its menu are deleted.
+    - `GoalStack` walks up from the pocket floor. A piece counts if all of these hold:
+      - it nests on the piece below: a pin in the pocket or in a cup, a cup over a pin;
+      - it is at the nested height (within 0.2);
+      - it is within 0.15 across of the piece below;
+      - it is tilted 12 degrees at most, either way up;
+      - it is slower than 1 unit/s and 2 rad/s;
+      - it is not kinematic.
+    - Measured heights between centres: a pin 0.90 above the pocket floor, then 0.835 per nested piece.
+    - Pieces that do not nest rest 0.7 higher: a cup on an empty goal, or a pin on a pin.
+  - **How `AiScore` scores now** (Connor 12-06: lower it into the goal, then outtake while the cascade lifts):
+    - Approaching: from a side the top of the stack does not lean away from (`leanAllowed` 0.02). If it does lean away, the robot goes round the goal, no further than it has to.
+      - Why: the tail meets the goal with the piece 0.03 to 0.08 short of the middle, so a place beyond that is out of reach.
+      - Measured: 73 to 88 degrees round, on a 3-piece stack whose top leaned 0.06 to 0.11.
+    - BackingIn: `Reach` with the piece hanging 3.2 above its place. Then the robot turns on the spot (`AiDriver.Swing`) until the piece is within 0.04 to the side.
+      - Why: backing in at a crawl, this robot yaws about 1 degree/s for a turn command of 0.14. On the spot, `pivotMinTurn` moves it.
+      - Measured: before 0.09 to 0.16 to the side, after 0.03 to 0.04.
+    - Lowering: lift down, slow (input 0.3) for the last 1.8 above the place, until the piece stops or reaches its place.
+      - Further off than `lineUpWithin` (0.12) and it keeps the piece: OffTarget.
+      - Its place is fixed once the lift goes up. The robot near the stack may jostle it.
+    - Dropping: outtake while the lift rises (0.5).
+    - Confirming: the goal must count every piece let go, each slower than 0.5 units/s and 1 rad/s, for 0.5 s in a row. It asks for up to 3 s after stowing.
+      - One look is not enough: a cup that knocked another off the goal sat in its place, rocking at 0.8 units/s, long enough to be counted.
+  - Checks:
+    - `PhysicalScoringValidation` (new, edit mode, 154 checks): lowered pieces seat, a flipped cup within 0.02 of right way up.
+      - Also: what does not nest is refused; a leaning, off-axis, hovering, moving, spinning or kinematic piece is not counted.
+      - Also: let go up to 0.12 off, a piece seats; 72 drops, none clip; a 5-stack moves 0.000 in 10 s.
+    - `AiScoreSessionValidation` 49 claims; `AiNavigationValidation` 471 (on-the-spot turn and which side to come in from, as arithmetic).
+    - `MatchValidation` 392, `MatchLoadValidation` 136, `ScoringDropValidation` 22, `FieldFeatureValidation`: all pass.
+    - Mutation-tested 12-06: 9 AI mutants, all killed (5 in `AiNavigation`, 4 in the Play session). Goal reader: 2 of 9 run, both killed; the run was stopped for low memory, so the other 7 are still to run.
+    - Not yet run on the final code: the other Play sessions (AiPlay, AiDrive, AiDriveStuck, AiPickup, MatchPlay, MatchClock).
+  - Found on the way, NOT fixed:
+    - Stacks lean. A cup on a pin rests up to 0.08 off the axis, so the top of a 3-piece stack can be 0.1 off.
+    - Pieces seated off-centre can chatter on each other (0.1 units/s, 0.5 rad/s) for up to 5 s before they sleep.
+    - A held cup pressed rim to rim onto a cup goes 0.10 to 0.15 into it, and squeezes it off its pin. Slow or fast: the lift presses at its motor's stall torque, and the walls are 0.01 thick.
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
@@ -477,7 +522,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - `intakemech` = GroundIntake, `scoringmech` = ScoringIntake, `cascademotor` = CascadeLift, `outtake-1` = ArmRotate.
   - `MotorActuator.SetInput(-1..1)`, `PneumaticActuator.Extend/Retract/Toggle`.
   - `IntakePull.ScoreDrop()` / `IsCarrying` / `HeldCount` / `MouthCentre` / `TryCapture`, `CascadeLift.Progress` (0..1).
-- Goals: `GoalStackMagnet` — `SeatedCount`, `SeatedPieces(list)`, `captureRadius = 0.6u`.
+- Goals: `GoalStack` — `SeatedCount`, `SeatedPieces(list)`, `IsSeated`, `TryGetSeat`, `DescribeStack`. Read-only: it moves nothing.
 - The score and the clock (slice 2): one `MatchScoreboard` per field, on the "Match" object, with `MatchClock` and `MatchHud`.
   - `MatchScoreboard.Red` / `Blue`, `Goals` (each goal's points), `TallyFor(alliance)`.
   - `MatchClock.State` (Off / Running / Buzzed / Final), `Remaining`, `StartMatch(seconds)`.
@@ -603,11 +648,10 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
      - All turning is done before the lift goes up.
   5. ✅ Outtake = the ScoringIntake run backwards. NOT `ScoreDrop`.
      - `ScoreDrop` is the score button's, and no v3 intake has one wired.
-     - Confirm with `GoalStackMagnet.IsSeated`, not `SeatedCount`: the count includes pieces caught and not yet in place.
+     - Confirm with `GoalStack.IsSeated` for every piece let go, held for 0.5 s with each piece still. One look is not enough (see Physical scoring).
   6. ✅ Leave, then cascade down, wrist back.
      - NOT "raise a little more to clear the tower" first, which is where it differs from how Connor does it.
-       - It lets go from 3.2 units above, so the intake is already over the tower when it pulls away.
-       - Measured: nothing on the goal moved (0.000 units) as it left, in every run.
+       - Since 12-06 it lowers the piece into the goal, outtakes while the lift rises, and pulls away from 3.2 above, over the tower.
 - How Connor scores with v3 by hand (told 11-26). Slice 1d copies this:
   1. The stack is in the GroundIntake. Make sure it gets to the second intake (ScoringIntake).
   2. Press Up arrow. ONE key, bound to two mechanisms:

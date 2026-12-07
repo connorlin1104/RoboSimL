@@ -15,8 +15,7 @@ using Scene = UnityEngine.SceneManagement.Scene;
 // the Field & Pieces tools), so "one cup" can only mean "the cup that is already there, minus the
 // other 35". Re-running regenerates from the CURRENT SampleScene, so the lite scene never drifts.
 //
-// What it's for: SampleScene is ~4,000 GameObjects and ~1,400 renderers, with 45 stack magnets each
-// running a Physics.OverlapSphere every fixed step at 100 Hz. The lite field keeps enough to exercise
+// What it's for: SampleScene is ~4,000 GameObjects and ~1,400 renderers. The lite field keeps enough to exercise
 // every mechanism — drive, match load, roller, intake, scoring against all three sizes of goal — at a
 // fraction of the cost, so Play is quick and a physics change is easy to isolate.
 //
@@ -121,7 +120,7 @@ public class BuildLiteFieldScene
         RegisterInBuildSettings();
 
         // Re-open from disk and prove the pruned scene is still playable. A silent mis-prune (a match
-        // loader without its tape, a goal without its magnet, a structure cut in half) would otherwise
+        // loader without its tape, a goal without its stack anchor, a structure cut in half) would otherwise
         // only show up as "the feature quietly does nothing" during a Play test.
         string problems = VerifySavedScene(kept);
         if (!string.IsNullOrEmpty(problems))
@@ -183,7 +182,7 @@ public class BuildLiteFieldScene
         // Goals: one from each height band, so the lite field has all three sizes to score on. The
         // tall central stake goes wherever it already is (the middle of the field); the other two take
         // a quadrant each.
-        List<Transform> goals = InstancesOf<GoalStackMagnet>(goalsGroup);
+        List<Transform> goals = InstancesOf<GoalStack>(goalsGroup);
         List<List<Transform>> bands = GoalHeightBands(goals);
         Transform centralGoal = NearestTo(Band(bands, 0), surface.center);
         Transform neutralGoal = NearestTo(Band(bands, 1), Quadrant(surface, 1f, -1f));
@@ -192,8 +191,8 @@ public class BuildLiteFieldScene
         KeepOnly(goals, keptGoals, goalsGroup, "goals", report);
 
         // Pieces: one of each of the three ways the field arranges cups and pins.
-        List<Piece> cups = Measure(InstancesOf<PieceStackMagnet>(cupsGroup));
-        List<Piece> pins = Measure(PinInstances(pinsGroup));
+        List<Piece> cups = Measure(PieceInstances(cupsGroup));
+        List<Piece> pins = Measure(PieceInstances(pinsGroup));
 
         Structure row = NearestStructure(WallRows(cups, pins), Quadrant(surface, -1f, -1f));
         Structure ring = NearestStructure(PinRings(cups, pins), Quadrant(surface, -1f, 1f));
@@ -304,10 +303,10 @@ public class BuildLiteFieldScene
         return roots;
     }
 
-    // Pins carry no marker component of their own — they're plain Rigidbodies named Pin*. Their
-    // collider shells are also named PinCollider_*, but those have no Rigidbody, so requiring one is
-    // enough to pick out the 37 actual pieces.
-    private static List<Transform> PinInstances(Transform group)
+    // The pieces in a group: plain Rigidbodies named Cup*/Pin*. Their collider shells (CupWall_*,
+    // PinCollider_*) have no Rigidbody, so requiring one is enough to pick out the actual pieces.
+    // Cups sit one level under their group and pins two, but each piece IS its Rigidbody's object.
+    private static List<Transform> PieceInstances(Transform group)
     {
         var roots = new List<Transform>();
         if (group == null) return roots;
@@ -860,7 +859,7 @@ public class BuildLiteFieldScene
         Scene scene = EditorSceneManager.OpenScene(LiteScenePath, OpenSceneMode.Single);
         var loaders = new List<MatchLoaderController>();
         var triggers = new List<MatchLoadTrigger>();
-        var magnets = new List<GoalStackMagnet>();
+        var goalReaders = new List<GoalStack>();
         var detents = new List<RollerSnap>();
         var spawners = new List<RobotSpawner>();
         Transform fieldRoot = null;
@@ -869,7 +868,7 @@ public class BuildLiteFieldScene
         {
             loaders.AddRange(root.GetComponentsInChildren<MatchLoaderController>(true));
             triggers.AddRange(root.GetComponentsInChildren<MatchLoadTrigger>(true));
-            magnets.AddRange(root.GetComponentsInChildren<GoalStackMagnet>(true));
+            goalReaders.AddRange(root.GetComponentsInChildren<GoalStack>(true));
             detents.AddRange(root.GetComponentsInChildren<RollerSnap>(true));
             spawners.AddRange(root.GetComponentsInChildren<RobotSpawner>(true));
             if (root.name == FieldRootName) fieldRoot = root.transform;
@@ -921,26 +920,26 @@ public class BuildLiteFieldScene
                 "other robot instead");
         }
 
-        // Goals: one of each size, each with the anchor its magnet stacks against.
-        Expect(problems, magnets.Count == expected.Goals,
-            $"expected {expected.Goals} goals, found {magnets.Count}");
+        // Goals: one of each size, each with the anchor its stack is read from.
+        Expect(problems, goalReaders.Count == expected.Goals,
+            $"expected {expected.Goals} goals, found {goalReaders.Count}");
         var goalNodes = new List<Transform>();
-        foreach (GoalStackMagnet magnet in magnets)
+        foreach (GoalStack reader in goalReaders)
         {
-            goalNodes.Add(magnet.transform);
-            Expect(problems, magnet.stackAnchor != null, $"'{magnet.name}' lost its stackAnchor");
+            goalNodes.Add(reader.transform);
+            Expect(problems, reader.stackAnchor != null, $"'{reader.name}' lost its stackAnchor");
         }
         List<List<Transform>> bands = GoalHeightBands(goalNodes);
-        Expect(problems, bands.Count == magnets.Count,
-            $"the {magnets.Count} kept goals fall into {bands.Count} height band(s), not {magnets.Count} " +
+        Expect(problems, bands.Count == goalReaders.Count,
+            $"the {goalReaders.Count} kept goals fall into {bands.Count} height band(s), not {goalReaders.Count} " +
             "— two of them are the same size, so the lite field is missing a size of goal to score on");
 
         if (fieldRoot == null) return problems.ToString();
 
         // Pieces: one of each arrangement, and nothing left over from any other.
         Bounds surface = PlayingSurface(fieldRoot.Find("FloorTiles"), fieldRoot);
-        List<Piece> cups = Measure(InstancesOf<PieceStackMagnet>(fieldRoot.Find("Cups")));
-        List<Piece> pins = Measure(PinInstances(fieldRoot.Find("Pins")));
+        List<Piece> cups = Measure(PieceInstances(fieldRoot.Find("Cups")));
+        List<Piece> pins = Measure(PieceInstances(fieldRoot.Find("Pins")));
         List<Structure> rows = WallRows(cups, pins);
         List<Structure> rings = PinRings(cups, pins);
         List<Structure> stacks = StackedSingles(cups, pins);

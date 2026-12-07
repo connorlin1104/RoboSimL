@@ -348,7 +348,7 @@ public static class AiPickupSessionValidation
         Quaternion standing = cup.rotation;
         Rigidbody rider = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None)
             .FirstOrDefault(r => r != cup && GamePiece.IsPiece(r.gameObject) && (Flat(r.worldCenterOfMass) - home).magnitude < 0.5f);
-        GoalStackMagnet central = Object.FindObjectsByType<GoalStackMagnet>(FindObjectsSortMode.None)
+        GoalStack central = Object.FindObjectsByType<GoalStack>(FindObjectsSortMode.None)
             .OrderBy(g => (Flat(SolidBounds(g.gameObject).center) - centre).sqrMagnitude).First();
         Vector2 post = Flat(SolidBounds(central.gameObject).center);
         Vector2 mouthAt = FromRobot(Mouth());

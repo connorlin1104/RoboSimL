@@ -25,7 +25,7 @@ public sealed class MatchScoreboard : MonoBehaviour
     // One goal and what it is worth now, for a breakdown.
     public struct GoalEntry
     {
-        public GoalStackMagnet Goal;
+        public GoalStack Goal;
         public int Quadrant;                 // index into Layout.Quadrants; -1 for the Midfield goal
         public MatchRules.GoalScore Score;
     }
@@ -76,7 +76,7 @@ public sealed class MatchScoreboard : MonoBehaviour
         Layout = layout;
         var list = new List<GoalEntry>();
         for (int q = 0; q < layout.Quadrants.Count; q++)
-            foreach (GoalStackMagnet goal in layout.Quadrants[q].Goals) list.Add(new GoalEntry { Goal = goal, Quadrant = q });
+            foreach (GoalStack goal in layout.Quadrants[q].Goals) list.Add(new GoalEntry { Goal = goal, Quadrant = q });
         if (layout.MidfieldGoal != null) list.Add(new GoalEntry { Goal = layout.MidfieldGoal, Quadrant = -1 });
         goals = list.ToArray();
         owners = new Alliance[layout.Quadrants.Count];

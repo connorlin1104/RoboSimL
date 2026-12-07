@@ -163,7 +163,7 @@ Not affiliated with, endorsed by, or sponsored by VEX Robotics, Innovation First
   unwrapped for exactly this reason; the promotional-text block says the same thing
 - **Terminology is the current game's, and the code disagrees with it** (Connor, 2026-09-17):
   - **Toggles**, not rollers — the code calls them rollers (`RollerSnap`, `RigRollersWindow`)
-  - **goals**, not stakes — "stakes" is two games ago. `GoalStackMagnet.cs`'s tooltips were fixed
+  - **goals**, not stakes — "stakes" is two games ago. `GoalStackMagnet.cs` (now `GoalStack.cs`) had its tooltips fixed
     2026-11-03 (stakes → goals, rings → pieces). Code comments and class names still say the old
     words, but they are Editor-only so no player sees them. Checked 2026-11-03: no text a player
     can see in the app says roller or stake

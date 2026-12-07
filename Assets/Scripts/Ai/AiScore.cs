@@ -11,29 +11,34 @@ using UnityEngine;
 // never on a clock:
 //
 //   1. HAND OVER. The scoring intake runs until it has taken what the floor intake picked up.
-//   2. APPROACH. AiDriver.DriveTo, to a spot standing well back from the goal.
+//   2. APPROACH. AiDriver.DriveTo, to a spot standing well back from the goal: on a side the top of
+//      the stack does not lean away from, since the robot's tail stops it short of the middle.
 //   3. LINE UP. AiDriver.Reach, backwards: it turns its tail to the goal and backs up to where it
 //      will raise the lift. All the turning is done here, with the lift still DOWN.
 //   4. RAISE. Standing still: the wrist to its stop, and the lift up until the piece hangs a set
-//      height above the place it will take on the goal.
-//   5. BACK IN. Reach again, slowly, steering the hanging piece itself over the goal.
-//   6. DROP. The scoring intake runs backwards until it is empty.
-//   7. LEAVE, then STOW. Forward until the lift can come down clear of the goal; then the lift
+//      height above the place it will take on the goal, clear of everything already on it.
+//   5. BACK IN. Reach again, slowly, steering the hanging piece itself over the goal's axis; then
+//      the last hundredths sideways as a turn on the spot (AiDriver.Swing), as a driver nudges it.
+//   6. LOWER. The lift down, slowly, until the piece is in its place or the goal stops it. This is
+//      how a real v3 scores (Connor, 12-06): it lowers the held stack all the way INTO the goal,
+//      so the lift pressing down locks it in, and the cup and pin shapes guide it the last bit. A
+//      held piece is solid to the field (HeldPieceProxies), so the goal really does stop it.
+//   7. LET GO. The scoring intake runs backwards while the lift goes up, until it is empty and
+//      back at the height it came in at, clear of the stack.
+//   8. LEAVE, then STOW. Forward until the lift can come down clear of the goal; then the lift
 //      down and the wrist back.
-//   8. CONFIRM. It has scored when the GOAL says every piece it let go of is in its place — not
-//      when the intake is empty. The goal can take its time over that (it gives a piece it has
-//      caught 3 s to get there, and this robot delivers a cup upside down, which sits a little
-//      high on a pin and is only counted when that time is up), so the robot does not stand under
-//      it waiting: it leaves, stows, and asks then.
+//   9. CONFIRM. It has scored when the GOAL says every piece it let go of is in its place — not
+//      when the intake is empty. The pieces take a moment to settle, so the robot does not stand
+//      under them waiting: it leaves, stows, and asks then, for up to settleSeconds.
 //
 // Whatever goes wrong after the lift has moved — it cannot get lined up, it is called off — it
-// still does step 7 before it says how it ended. A robot left with its lift up tips over in the
-// first turn it makes.
+// still does step 8 before it says how it ended (lifting clear of the goal first, if it was down
+// in it). A robot left with its lift up tips over in the first turn it makes.
 //
 // It moves the robot only through AiDriver, and works the mechanisms only through their motors
 // (MotorActuator.SetInput): the buttons a player would hold. It lets go of nothing itself. The
-// handing over, the letting go and the catching on the goal are IntakePull's and
-// GoalStackMagnet's, exactly as they are for a player.
+// handing over and the letting go are IntakePull's, and the stacking is the pieces' and the goal's
+// colliders, exactly as for a player; GoalStack only reads where the pieces ended up.
 //
 // Every AI robot has one (AiRobot.MakeAi adds it). It runs before AiDriver each physics step.
 //
@@ -51,7 +56,8 @@ public class AiScore : MonoBehaviour
         LiningUp,       // turning its tail to the goal and backing up to where it raises the lift
         Raising,        // wrist to its stop, lift up to the height it drops from
         BackingIn,      // bringing the hanging piece over the goal
-        Dropping,       // letting go, and waiting for the goal to have it
+        Lowering,       // lift down until the piece is in its place or the goal stops it
+        Dropping,       // letting go while the lift goes back up
         Leaving,        // pulling forward, clear of the goal
         Stowing,        // lift down, wrist back
         Confirming,     // waiting for the goal to say the pieces are in their places
@@ -64,12 +70,12 @@ public class AiScore : MonoBehaviour
         None,
         NoMechanism,    // this robot has not got the two intakes, the lift and the wrist this is written for
         NothingHeld,    // neither intake is carrying anything
-        NoGoal,         // no goal was given, or it has no place for this piece
+        NoGoal,         // no goal was given, or this piece does not go on it (a cup on an empty goal, a pin on a pin)
         NoRoute,        // there is no way to the goal
         Lost,           // what it was taking there is no longer in its scoring intake
         Stuck,          // one of the steps went on too long, or it stuck on the way to the goal
         OffTarget,      // it backed in, and the piece was not over the goal
-        Missed,         // it let go, and the goal does not have the piece in its place
+        Missed,         // it let go, and the piece did not end up in its place on the goal
     }
 
     [Header("The robot's mechanisms (empty = found when first needed)")]
@@ -96,35 +102,57 @@ public class AiScore : MonoBehaviour
     [Tooltip("How fast it rolls up to the goal and away from it, in units/s. Slow: the lift is up for some of it.")]
     public float rollSpeed = 2f;
 
-    [Header("The drop")]
-    [Tooltip("How far above the place it will take on the goal a piece is let go, in units, measured " +
-             "between centres. A piece falls 1.1 units before it turns solid again; the goal catches " +
-             "it over a wider circle the higher up it is caught; and from this height the scoring " +
-             "intake is already above everything on the goal when the robot pulls away.")]
-    public float dropHeight = 3.2f;
-    [Tooltip("How near that height counts as there, in units.")]
+    [Header("Over the goal")]
+    [Tooltip("How far above the place it will take on the goal the piece hangs while the robot backs " +
+             "in and pulls away, in units, measured between centres. From this height the scoring " +
+             "intake and what it holds are above everything on the goal.")]
+    public float overHeight = 3.2f;
+    [Tooltip("How near a height counts as there, in units.")]
     public float heightWithin = 0.1f;
-    [Tooltip("How far short of the middle of the goal the piece is brought to a stop, in units. " +
-             "654V_v3's tail meets the goal when the piece is 0.05 short of the middle, and the robot " +
-             "is to stop before that, not against it.")]
-    public float stopShort = 0.25f;
-    [Tooltip("How far from the middle of the goal's stack the piece may hang, in units, and still be " +
-             "let go. Further off than this after backing in, it keeps the piece and fails as OffTarget.")]
-    public float dropWithin = 0.4f;
+    [Tooltip("How far short of the middle of the goal the robot aims to stop the piece, in units. It " +
+             "rolls on about 0.06 after it brakes, and 654V_v3's tail meets the goal when the piece is " +
+             "0.05 short of the middle: it is to stop before that, not against it.")]
+    public float stopShort = 0.12f;
+    [Tooltip("Backed in, how far to the side of the goal's middle the piece may hang before the robot " +
+             "turns on the spot to bring it over, in units. Backing in at a crawl this robot hardly " +
+             "steers out the last tenth (12-06), so it is done standing.")]
+    public float aimWithin = 0.04f;
+    [Tooltip("The fastest it turns on the spot for that, in degrees/s: gently, the lift is up.")]
+    public float aimRate = 10f;
+    [Tooltip("How far beyond the middle of the goal's pocket, seen from where the robot comes in, the " +
+             "piece's place may be before it comes in from another side, in units. A stack can lean: its " +
+             "top a tenth off the middle. The robot's tail meets the goal with the piece 0.03 to 0.08 " +
+             "short of the middle (12-06), so a place further away than this is out of its reach.")]
+    public float leanAllowed = 0.02f;
+    [Tooltip("How far from the goal's stack axis the piece may hang, in units, and still be lowered in. " +
+             "Lowered, a piece goes in from up to 0.10 off and lands on the rim from 0.15 " +
+             "(PhysicalScoringProbe). Further off than this after backing in, it keeps the piece and " +
+             "fails as OffTarget.")]
+    public float lineUpWithin = 0.12f;
+    [Tooltip("Lift motor input (0-1) for the last stretch of lowering, from 1.8 units above the piece's " +
+             "place, where it can meet what is on the goal: slow, as a careful driver does it, and still " +
+             "pressing once the goal stops it.")]
+    [Range(0.05f, 1f)] public float lowerInput = 0.3f;
+    [Tooltip("How long the piece may sit without going down any further, in seconds, before the goal " +
+             "counts as having stopped it.")]
+    public float stoppedFor = 0.15f;
+    [Tooltip("Lift motor input (0-1) while letting go: it outtakes as the lift goes up.")]
+    [Range(0f, 1f)] public float liftWhileLettingGo = 0.5f;
 
     [Header("Giving up")]
     [Tooltip("The longest any one step may take, in seconds, before it gives up as Stuck. The drive " +
              "across the field to the goal is not held to this.")]
     public float stepSeconds = 8f;
-    [Tooltip("How much longer than the goal's own limit for a caught piece to reach its place the " +
-             "robot waits for the goal's answer, in seconds.")]
-    public float seatGrace = 0.5f;
+    [Tooltip("How long it asks the goal, once it has stowed, before the pieces it let go of count as " +
+             "a miss, in seconds. They have had the time it took to leave and stow already. A piece let " +
+             "go in its place is still within 0.6 s; one that has to slide in, 2.2 s (PhysicalScoringProbe).")]
+    public float settleSeconds = 3f;
 
     public ScoreState State { get; private set; } = ScoreState.Idle;
     public Failure Why { get; private set; } = Failure.None;
 
     // The goal it is scoring on, or last scored on.
-    public GoalStackMagnet Goal { get; private set; }
+    public GoalStack Goal { get; private set; }
 
     // True from being asked until it says how it ended.
     public bool Busy => State != ScoreState.Idle && State != ScoreState.Scored && State != ScoreState.Failed;
@@ -135,15 +163,34 @@ public class AiScore : MonoBehaviour
     private const float LiftGain = 2f;      // lift motor input per unit the piece is short of its height
     private const float LiftDown = 0.02f;   // lift progress that counts as down
     private const float WristWithin = 1f;   // degrees from a stop that count as at it
+    private const float StillWithin = 0.005f;  // lowering: less than this further down counts as stopped
+    // Lowering: above this the piece is not yet into anything. Not just what it nests into: a piece in
+    // its way that it does NOT nest on stops it 1.6 above its place (cup on cup, pin on pin), and met
+    // at full lift speed the cascade drove the cup in its way down through the pin under it (12-06).
+    private const float SlowFrom = 1.8f;
+    // Confirming: seconds the goal has to keep saying so, with each piece slower than StillSpeed
+    // units/s and StillSpin rad/s. A seated piece can chatter on the one under it at up to 0.22 / 0.74
+    // for 5 s before it sleeps; the cup that knocked another off and was gone a second later read
+    // 0.83 / 1.49 (12-06).
+    public const float SteadyFor = 0.5f;
+    private const float StillSpeed = 0.5f;
+    private const float StillSpin = 1f;
+    private const float SideMargin = 20f;      // degrees: the other side is chosen this far inside what would just do
 
     private AiDriver driver;
     private MotorActuator liftMotor;
     private readonly List<Rigidbody> pieces = new List<Rigidbody>();   // what the scoring intake holds, bottom first
     private Rigidbody lead;         // the bottom one: the first to go, and the one that is lined up
     private Vector3 seat;           // where it will sit on the goal
+    private bool seatFixed;         // from the lift going up, the seat is not read again
+    private bool aiming;            // BackingIn: backed in, now turning on the spot to bring the piece over
+    private float steadySince;      // Confirming: since when the goal has said every piece is in its place, still
+    private float mouthToLead;      // the lead's height above the intake's mouth while it is held
+    private float lowest;           // Lowering: the lowest the lead has been, and when it got there
+    private float lowestAt;
+    private bool inGoal;            // from lowering until the lift is back up clear of the stack
     private Vector3 clearOf;        // Leaving: where the robot's nose has to get to
     private float since;            // when the step it is on began
-    private float emptiedAt;        // when the last piece was let go
     private ScoreState endAs;       // how it will say it ended, once it has left and stowed
     private Failure endWhy;
 
@@ -161,11 +208,14 @@ public class AiScore : MonoBehaviour
 
     // Take what the robot is carrying to `goal` and put it on. False, and State Failed, if there is
     // no point setting off (see Why) — and false, with nothing changed, if it is already scoring.
-    public bool ScoreOn(GoalStackMagnet goal)
+    public bool ScoreOn(GoalStack goal)
     {
         if (Busy) return false;
         Goal = goal;
         Why = Failure.None;
+        seatFixed = false;
+        inGoal = false;
+        mouthToLead = 0f;
 
         if (!FindMechanisms()) return Refuse(Failure.NoMechanism);
         if (goal == null) return Refuse(Failure.NoGoal);
@@ -241,7 +291,8 @@ public class AiScore : MonoBehaviour
             case ScoreState.LiningUp: LineUp(); break;
             case ScoreState.Raising: Raise(); break;
             case ScoreState.BackingIn: BackIn(); break;
-            case ScoreState.Dropping: Drop(); break;
+            case ScoreState.Lowering: Lower(); break;
+            case ScoreState.Dropping: LetGo(); break;
             case ScoreState.Leaving: Leave(); break;
             case ScoreState.Stowing: Stow(); break;
             case ScoreState.Confirming: Confirm(); break;
@@ -264,13 +315,39 @@ public class AiScore : MonoBehaviour
 
         // To where it stands back from the goal. From further off than that, the route is cut short
         // there and it arrives facing the goal. From nearer, it drives OUT to that distance, and
-        // arrives with its tail to the goal already.
+        // arrives with its tail to the goal already. From a side the stack does not lean away from:
+        // see ComeInFrom.
         Vector2 from = driver.Position, goal = new Vector2(seat.x, seat.z);
         float standBack = raiseAt + lineUpRoom, away = (from - goal).magnitude;
-        Vector2 spot = goal + (from - goal).normalized * standBack;
-        bool going = away > standBack ? driver.DriveTo(seat, standBack) : driver.DriveTo(new Vector3(spot.x, seat.y, spot.y));
+        Vector2 straight = (from - goal).normalized, side = ComeInFrom(straight);
+        Vector2 spot = goal + side * standBack;
+        bool round = Vector2.Angle(straight, side) > 1f;
+        bool going = away > standBack && !round ? driver.DriveTo(seat, standBack) : driver.DriveTo(new Vector3(spot.x, seat.y, spot.y));
         if (!going) { End(ScoreState.Failed, Failure.NoRoute); return; }
         Enter(ScoreState.Approaching);
+    }
+
+    // Which way from the goal to stand to score, as a direction on the floor: `straight` (from the
+    // goal towards the robot) unless the piece's place leans more than leanAllowed AWAY from that
+    // side. Its tail stops it short of the goal's middle, so it goes round to a side the top of the
+    // stack leans towards, or across, turning round the goal no further than it has to.
+    private Vector2 ComeInFrom(Vector2 straight)
+    {
+        if (Goal == null || Goal.stackAnchor == null) return straight;
+        Vector3 middle = Goal.stackAnchor.position;
+        return ComeInFrom(straight, new Vector2(seat.x - middle.x, seat.z - middle.z), leanAllowed);
+    }
+
+    // The arithmetic of it: `lean` is the place less the middle of the pocket, on the floor.
+    public static Vector2 ComeInFrom(Vector2 straight, Vector2 lean, float leanAllowed)
+    {
+        if (-Vector2.Dot(lean, straight) <= leanAllowed) return straight;
+        // The widest angle from the lean that keeps the place no more than leanAllowed beyond.
+        float widest = Mathf.Acos(Mathf.Clamp(-leanAllowed / lean.magnitude, -1f, 1f)) * Mathf.Rad2Deg;
+        Vector2 towards = lean.normalized;
+        float now = Vector2.SignedAngle(towards, straight);
+        float angle = (Mathf.Sign(now) * Mathf.Max(widest - SideMargin, 0f)) * Mathf.Deg2Rad;
+        return new Vector2(towards.x * Mathf.Cos(angle) - towards.y * Mathf.Sin(angle), towards.x * Mathf.Sin(angle) + towards.y * Mathf.Cos(angle));
     }
 
     private void Approach()
@@ -298,45 +375,92 @@ public class AiScore : MonoBehaviour
     private void Raise()
     {
         if (!StillOn()) return;
+        seatFixed = true;   // the lift is going up: from here on the pieces near the goal may be touched
         bool turned = WristAngle() >= wrist.body.xDrive.upperLimit - WristWithin;
         wrist.SetInput(turned ? 0f : 1f);
-        if (HoldHeight() && turned) Enter(ScoreState.BackingIn);
+        if (!HoldHeight(overHeight) || !turned) return;
+        aiming = false;
+        Enter(ScoreState.BackingIn);
     }
 
     private void BackIn()
     {
         if (!StillOn()) return;
-        HoldHeight();
+        HoldHeight(overHeight);
         Vector3 hangs = scoringIntake.CarriedCenter(lead);
-        if (driver.Reaching && driver.State == AiDriver.DriveState.Arrived)
+        Vector2 hang = driver.BodyPoint(hangs);
+        if (!aiming)
         {
+            if (!(driver.Reaching && driver.State == AiDriver.DriveState.Arrived))
+            {
+                // Where the piece hangs NOW, wrist turned, is the point of the robot that goes over
+                // the goal — or would, if the robot's tail did not meet the goal first. So it is a
+                // point a little further back still that is brought level with the middle of the goal.
+                driver.Reach(new Vector2(hang.x, hang.y - stopShort), seat, rollSpeed);
+                return;
+            }
             driver.Stop();
-            if (new Vector2(hangs.x - seat.x, hangs.z - seat.z).magnitude > dropWithin) { End(ScoreState.Failed, Failure.OffTarget); return; }
-            scoringIntake.HeldPieces(pieces);
+            aiming = true;
+            // Off to one side by more than it should be: turn on the spot to bring it over.
+            if (Mathf.Abs(driver.BodyPoint(seat).x - hang.x) > aimWithin) { driver.Swing(hang, seat, aimWithin, aimRate); return; }
+        }
+        else if (driver.Swinging)
+        {
+            if (driver.State != AiDriver.DriveState.Arrived) return;
+            driver.Stop();
+        }
+
+        if (new Vector2(hangs.x - seat.x, hangs.z - seat.z).magnitude > lineUpWithin) { End(ScoreState.Failed, Failure.OffTarget); return; }
+        liftMotor.SetInput(0f);
+        lowest = hangs.y;
+        lowestAt = Time.time;
+        inGoal = true;
+        Enter(ScoreState.Lowering);
+    }
+
+    // Lift down, slowly for the last unit, until the piece is in its place or has stopped going down:
+    // the goal, or the piece under it, is holding it.
+    private void Lower()
+    {
+        if (!StillOn()) return;
+        float y = scoringIntake.CarriedCenter(lead).y, above = y - seat.y;
+        if (y < lowest - StillWithin) { lowest = y; lowestAt = Time.time; }
+        if (above <= 0f || Time.time - lowestAt > stoppedFor)
+        {
             liftMotor.SetInput(0f);
+            scoringIntake.HeldPieces(pieces);
             Enter(ScoreState.Dropping);
             return;
         }
-        // Where the piece hangs NOW, wrist turned, is the point of the robot that goes over the goal
-        // — or would, if the robot's tail did not meet the goal first. So it is a point a little
-        // further back still that is brought level with the middle of the goal.
-        Vector2 hang = driver.BodyPoint(hangs);
-        driver.Reach(new Vector2(hang.x, hang.y - stopShort), seat, rollSpeed);
+        liftMotor.SetInput(above > SlowFrom ? -1f : -lowerInput);
     }
 
-    private void Drop()
+    // Outtake while the lift goes up, as a real one does: the pieces stay where the goal holds them
+    // and the intake comes up off them. Done once it is empty and back up at the height it backed in
+    // at, so it can pull away over the stack.
+    private void LetGo()
     {
         if (scoringIntake.HeldCount > 0)
         {
             Run(scoringIntake, -1f);
+            liftMotor.SetInput(liftWhileLettingGo);
             return;
         }
-        emptiedAt = Time.time;
+        Run(scoringIntake, 0f);
+        if (!HoldHeight(overHeight)) return;
+        inGoal = false;
         End(ScoreState.Scored, Failure.None);
     }
 
     private void Leave()
     {
+        // Down in the goal (called off or stuck while lowering or letting go): up out of it first.
+        if (inGoal)
+        {
+            if (driver.Reaching) driver.Stop();
+            if (!HoldHeight(overHeight)) return;
+            inGoal = false;
+        }
         if (driver.Reaching && driver.State == AiDriver.DriveState.Arrived)
         {
             driver.Stop();
@@ -354,34 +478,55 @@ public class AiScore : MonoBehaviour
         liftMotor.SetInput(down ? 0f : -1f);
         wrist.SetInput(back ? 0f : -1f);
         if (!down || !back) return;
-        if (endAs == ScoreState.Scored) Enter(ScoreState.Confirming);
+        if (endAs == ScoreState.Scored) { steadySince = float.NaN; Enter(ScoreState.Confirming); }
         else Finish(endAs, endWhy);
     }
 
-    // The goal's word on every piece that was let go. It gives a piece it has caught pullInTimeout
-    // to reach its place, and then either counts it or lets go of it: there is no later answer.
+    // The goal's word on every piece that was let go: is it in its place? Asked for settleSeconds
+    // from stowing. (Not from letting go: leaving and stowing can take longer than that, and then the
+    // goal was asked exactly once, the moment it stowed — a cup still sliding in counted as a miss
+    // that the goal had a second later, 12-06.)
+    //
+    // The goal has to say so for SteadyFor in a row, with every piece still. Its word at one moment
+    // is not enough: a cup that knocked the one in its way off the goal sat in its place, rocking at
+    // 0.8 units/s, long enough to be counted, and was gone a second later (12-06).
     private void Confirm()
     {
         bool all = true;
-        foreach (Rigidbody piece in pieces) all &= piece != null && Goal.IsSeated(piece);
-        if (all) Finish(ScoreState.Scored, Failure.None);
-        else if (Time.time - emptiedAt > Goal.pullInTimeout + seatGrace) Finish(ScoreState.Failed, Failure.Missed);
+        foreach (Rigidbody piece in pieces)
+            all &= piece != null && Goal.IsSeated(piece)
+                && piece.linearVelocity.sqrMagnitude <= StillSpeed * StillSpeed && piece.angularVelocity.sqrMagnitude <= StillSpin * StillSpin;
+        if (!all) steadySince = float.NaN;
+        else if (float.IsNaN(steadySince)) steadySince = Time.time;
+        if (all && Time.time - steadySince >= SteadyFor) Finish(ScoreState.Scored, Failure.None);
+        else if (Time.time - since > settleSeconds) Finish(ScoreState.Failed, Failure.Missed);
     }
 
     // --- What the steps share -------------------------------------------------------------------
 
-    // Is what it set off with still in the scoring intake, and is there still a place for it?
+    // Is what it set off with still in the scoring intake, and is there still a place for it? The
+    // place is read off the goal until the lift goes up; after that the robot is at the goal and may
+    // be touching what is on it, so the place it set off for stands.
     private bool StillOn()
     {
         if (lead == null || !scoringIntake.IsCarrying(lead)) { End(ScoreState.Failed, Failure.Lost); return false; }
-        if (!Goal.TryGetSeat(lead, out seat)) { End(ScoreState.Failed, Failure.NoGoal); return false; }
+        if (!seatFixed && !Goal.TryGetSeat(lead, out seat)) { End(ScoreState.Failed, Failure.NoGoal); return false; }
         return true;
     }
 
-    // Works the lift towards the height the piece is dropped from. True once it is there.
-    private bool HoldHeight()
+    // How high the lead hangs, or would if it were still held: the intake's mouth plus the gap
+    // between the two, taken while it was held.
+    private float HangHeight()
     {
-        float shortBy = seat.y + dropHeight - scoringIntake.CarriedCenter(lead).y;
+        float mouth = scoringIntake.MouthCentre.y;
+        if (lead != null && scoringIntake.IsCarrying(lead)) mouthToLead = scoringIntake.CarriedCenter(lead).y - mouth;
+        return mouth + mouthToLead;
+    }
+
+    // Works the lift towards the lead hanging `above` its place on the goal. True once it is there.
+    private bool HoldHeight(float above)
+    {
+        float shortBy = seat.y + above - HangHeight();
         bool there = Mathf.Abs(shortBy) <= heightWithin;
         liftMotor.SetInput(there ? 0f : Mathf.Clamp(shortBy * LiftGain, -1f, 1f));
         return there;
@@ -451,7 +596,7 @@ public class AiScore : MonoBehaviour
         if (Goal == null || State == ScoreState.Idle) return;
         Gizmos.color = State == ScoreState.Scored ? Color.green : State == ScoreState.Failed ? Color.red : Color.yellow;
         Gizmos.DrawWireSphere(seat, 0.4f);
-        Gizmos.DrawLine(seat, seat + Vector3.up * dropHeight);
+        Gizmos.DrawLine(seat, seat + Vector3.up * overHeight);
         if (Busy && lead != null && scoringIntake != null && scoringIntake.IsCarrying(lead))
             Gizmos.DrawSphere(scoringIntake.CarriedCenter(lead), 0.15f);
     }

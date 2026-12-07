@@ -486,8 +486,8 @@ public static class TunePiecePhysics
     // updated together.
     //
     // NOTHING ELSE HAS TO BE RETUNED, and that is worth knowing before touching them: every piece
-    // manipulation in the project is ForceMode.VelocityChange or ForceMode.Acceleration — the goal
-    // and cup magnets, the intake's eject, the roller detent — all of which are mass-independent by
+    // manipulation in the project is ForceMode.VelocityChange or ForceMode.Acceleration — the
+    // intake's eject, the roller detent — all of which are mass-independent by
     // construction. Mass changes how the ROBOT and gravity move a piece, and nothing else.
     private const float CupMassKg = 0.068f;
     private const float PinMassKg = 0.071f;

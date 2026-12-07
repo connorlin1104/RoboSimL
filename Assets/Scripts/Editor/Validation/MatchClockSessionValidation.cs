@@ -167,11 +167,11 @@ public static class MatchClockSessionValidation
         // ---- Something to score ----
         Doing = "scoring a pin on GoalRedSouth";
         FieldLayout layout = board.Layout;
-        GoalStackMagnet redSouth = layout.Quadrants.SelectMany(q => q.Goals).FirstOrDefault(g => g.name == "GoalRedSouth");
+        GoalStack redSouth = layout.Quadrants.SelectMany(q => q.Goals).FirstOrDefault(g => g.name == "GoalRedSouth");
         FieldLayout.Quadrant north = layout.Quadrants.FirstOrDefault(q => q.Name == "North");
         RollerSnap toggle = north?.Toggle;
         Rigidbody pin = Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude).OrderBy(rb => rb.name).FirstOrDefault(rb =>
-            rb.name.StartsWith("PinRedBlue") && !rb.isKinematic && !GoalStackMagnet.IsClaimed(rb) && !PieceStackMagnet.IsClaimed(rb));
+            rb.name.StartsWith("PinRedBlue") && MatchValidation.IsLoose(rb));
         Claim(redSouth != null && toggle != null && pin != null, "Fixture: GoalRedSouth, the North Toggle and a loose red/blue pin");
         if (redSouth == null || toggle == null || pin == null) yield break;
         MatchValidation.Drop(redSouth, pin, Look.Blue, 0.5f);
@@ -484,8 +484,7 @@ public static class MatchClockSessionValidation
     private static IEnumerable<object> TurnAPiece(MatchClock clock, float radPerSec, TurnedMatch seen)
     {
         Rigidbody piece = seen.Piece = Object.FindObjectsByType<Rigidbody>().OrderBy(rb => rb.name).FirstOrDefault(rb =>
-            GamePiece.IsPiece(rb.gameObject) && !rb.isKinematic && !GoalStackMagnet.IsClaimed(rb) && !PieceStackMagnet.IsClaimed(rb) &&
-            IntakePull.CarrierOf(rb) == null);
+            MatchValidation.IsLoose(rb));
         if (piece == null) yield break;
         clock.StartMatch(SecondMatchSeconds);
         float started = Time.time;

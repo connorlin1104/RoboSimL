@@ -78,7 +78,7 @@ public static class PieceHalves
 
     // A goal's stack, bottom first: the pieces in their places on it, ending at the first one it
     // cannot read (nothing above an unknown piece can be judged).
-    public static void ReadGoal(GoalStackMagnet goal, List<MatchRules.StackPiece> into)
+    public static void ReadGoal(GoalStack goal, List<MatchRules.StackPiece> into)
     {
         into.Clear();
         if (goal == null || goal.stackAnchor == null) return;

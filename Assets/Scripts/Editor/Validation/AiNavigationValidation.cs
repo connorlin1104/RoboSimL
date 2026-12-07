@@ -86,6 +86,8 @@ public static class AiNavigationValidation
         TheLastFewUnits();
         AMadeUpRobotReaches();
         AMadeUpRobotBacksUp();
+        AMadeUpRobotSwings();
+        WhichSideItScoresFrom();
         int scenes = OnTheFields(out int routes, out int corridors);
         DriverIsHeldToItsRules(out int files);
         PickupIsHeldToItsRules();
@@ -774,6 +776,94 @@ public static class AiNavigationValidation
 
     // --- The real fields ------------------------------------------------------------------------
 
+    // AiPurePursuit.Swing: standing, its tail turned onto a point 0.15 to one side, as AiScore does
+    // with the piece hanging 2.3 behind the wheels.
+    private static (bool arrived, float side, float moved, float turned, float seconds) SwingMadeUp(float startSide, AiPurePursuit.Settings settings, float within, in AiPurePursuit.Drive drive)
+    {
+        var robot = new MadeUpRobot { position = new Vector2(1.7f, 3.2f), heading = -35f };
+        Vector2 along = Heading(-35f), right = new Vector2(along.y, -along.x), start = robot.position;
+        Vector2 target = robot.position + along * Tail.y + right * (Tail.x + startSide);
+        const float dt = ValidationUtil.StepSeconds;
+        float seconds = float.NaN;
+        for (int step = 0; step < 1000; step++)
+        {
+            var pose = new AiPurePursuit.Pose { position = robot.position, forward = Heading(robot.heading), speed = robot.speed, yawRate = robot.yawRate };
+            AiPurePursuit.Command command = AiPurePursuit.Swing(pose, Tail, target, within, 10f, settings, drive);
+            if (command.arrived) { seconds = step * dt; break; }
+            robot.Step(command, drive, dt);
+        }
+        Vector2 f = Heading(robot.heading), r = new Vector2(f.y, -f.x);
+        Vector2 to = target - robot.position, point = f * Tail.y + r * Tail.x;
+        float side = Mathf.Abs(Vector2.SignedAngle(point, to)) * Mathf.Deg2Rad * point.magnitude;
+        return (!float.IsNaN(seconds), side, (robot.position - start).magnitude, Mathf.DeltaAngle(-35f, robot.heading), seconds);
+    }
+
+    private static void AMadeUpRobotSwings()
+    {
+        var settings = new AiPurePursuit.Settings();
+        AiPurePursuit.Drive drive = V3;
+        const float within = 0.04f;
+        foreach (float side in new[] { 0.15f, -0.15f, 0.06f })
+        {
+            var s = SwingMadeUp(side, settings, within, drive);
+            string how = $"turning on the spot to bring its tail onto a point {side:+0.00;-0.00} to its side, the made-up robot";
+            Hold(s.arrived, $"{how} never arrived (ended {s.side:F3} to the side after {s.turned:F1} degrees)");
+            Hold(s.side <= within, $"{how} ended {s.side:F3} to the side, told within {within}");
+            Hold(s.moved < 0.05f, $"{how} moved {s.moved:F3} units: it is to turn where it stands");
+            // A point to the RIGHT of its tail is brought over by turning the tail right: the nose left.
+            Hold(Mathf.Sign(s.turned) == -Mathf.Sign(side) && Mathf.Abs(s.turned) < 8f, $"{how} turned {s.turned:F1} degrees");
+        }
+
+        // Turning, and turning fast enough that it will coast into line: let go. In line but still
+        // turning: not there yet.
+        var coasting = drive; coasting.spinCoast = 0.4f;
+        Vector2 aim = new Vector2(0f, -2.3f), ahead = new Vector2(0f, 1f);
+        float lean = 0.05f / 2.3f;   // radians: the tail 0.05 to the left of the point
+        var turning = new AiPurePursuit.Pose { position = Vector2.zero, forward = ahead, yawRate = -lean / 0.4f };
+        Vector2 target = new Vector2(Mathf.Sin(lean), -Mathf.Cos(lean)) * 2.3f;
+        AiPurePursuit.Command lettingGo = AiPurePursuit.Swing(turning, aim, target, 0.01f, 10f, settings, coasting);
+        Hold(!lettingGo.arrived && lettingGo.turn == 0f,
+            $"turning towards the point at {turning.yawRate * Mathf.Rad2Deg:F1} degrees/s, about to coast onto it, Swing should let go (turn {lettingGo.turn:F2}, arrived {lettingGo.arrived})");
+        var spinning = new AiPurePursuit.Pose { position = Vector2.zero, forward = ahead, yawRate = 0.2f };
+        AiPurePursuit.Command inLine = AiPurePursuit.Swing(spinning, aim, aim, 0.01f, 10f, settings, coasting);
+        Hold(!inLine.arrived, "in line with the point but still turning at 11 degrees/s, Swing should not count it as there");
+
+        // THE CONTROL: with no turn at all for a small error, it never gets there. If it did, the
+        // made-up robot would arrive without Swing doing anything.
+        var none = new AiPurePursuit.Settings { pivotGain = 0f, pivotMinTurn = 0f };
+        var c = SwingMadeUp(0.15f, none, within, drive);
+        Hold(!c.arrived && c.side > 0.1f, $"CONTROL: with no turn, the made-up robot should stay 0.15 off the point; it ended {c.side:F3} off (arrived {c.arrived})");
+    }
+
+    // AiScore.ComeInFrom: which side of a goal it scores from, given which way the top of the stack
+    // leans. Its tail stops it short of the middle, so it must not come in with the place beyond it.
+    private static void WhichSideItScoresFrom()
+    {
+        const float allowed = 0.02f;
+        Vector2 straight = new Vector2(0.6f, 0.8f), across = new Vector2(straight.y, -straight.x);
+        Hold(AiScore.ComeInFrom(straight, straight * 0.1f, allowed) == straight, "a stack leaning TOWARDS the robot should not send it round the goal");
+        Hold(AiScore.ComeInFrom(straight, across * 0.1f, allowed) == straight, "a stack leaning across the robot's way in should not send it round the goal");
+        Hold(AiScore.ComeInFrom(straight, -straight * 0.015f, allowed) == straight, "a place 0.015 beyond the middle, within 0.02, should not send it round the goal");
+        foreach ((Vector2 lean, string what) in new[]
+                 {
+                     (-straight * 0.1f, "0.1 straight away from it"), (-straight * 0.06f + across * 0.03f, "0.06 away and 0.03 across"),
+                     (-straight * 0.03f - across * 0.1f, "0.03 away and 0.1 across the other way"),
+                 })
+        {
+            Vector2 side = AiScore.ComeInFrom(straight, lean, allowed);
+            float beyond = -Vector2.Dot(lean, side), turned = Vector2.Angle(straight, side);
+            float tightest = Vector2.Angle(straight, lean) - Mathf.Acos(Mathf.Clamp(-allowed / lean.magnitude, -1f, 1f)) * Mathf.Rad2Deg;
+            Hold(Mathf.Abs(side.magnitude - 1f) < 1e-4f && beyond <= allowed,
+                $"with the stack leaning {what}, it should come in from a side the place is no more than {allowed} beyond; it would be {beyond:F3} beyond");
+            Hold(turned < tightest + 25f, $"with the stack leaning {what}, it went {turned:F0} degrees round the goal where {tightest:F0} would have done");
+            // Round the near way: on the side of the lean that `straight` is already on.
+            Hold(Mathf.Sign(Vector2.SignedAngle(lean, side)) == Mathf.Sign(Vector2.SignedAngle(lean, straight)),
+                $"with the stack leaning {what}, it went round the far way");
+        }
+        // THE CONTROL: allowing any lean, it never goes round, however far the stack leans.
+        Hold(AiScore.ComeInFrom(straight, -straight * 0.1f, 1f) == straight, "CONTROL: allowed a whole unit of lean, it should come in straight");
+    }
+
     private static int OnTheFields(out int routes, out int corridors)
     {
         int scenes = 0;
@@ -887,14 +977,14 @@ public static class AiNavigationValidation
 
         RobotSpawner.TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ);
         Vector2 centre = new Vector2((minX + maxX) * 0.5f, (minZ + maxZ) * 0.5f);
-        GoalStackMagnet[] goals = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<GoalStackMagnet>()).ToArray();
+        GoalStack[] goals = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<GoalStack>()).ToArray();
         Hold(goals.Length > 0, $"{name}: the field has no goals to plan round");
 
         // Round every goal, out along the four ways its flat faces point. `radius` is how close the
         // middle of the robot may come to something fixed: its half-width and its clearance.
         float radius = halfWidth + clearance;
         float needs = radius * 2f + cellSize;
-        foreach (GoalStackMagnet goal in goals)
+        foreach (GoalStack goal in goals)
         {
             Bounds g = SolidBounds(goal.gameObject);
             Vector2 at = Flat(g.center);
@@ -954,7 +1044,7 @@ public static class AiNavigationValidation
         Hold(onTheWay == null, $"{name}: a robot driving to its drive target would touch {onTheWay}");
         routes++;
 
-        foreach (GoalStackMagnet goal in goals)
+        foreach (GoalStack goal in goals)
         {
             Bounds g = SolidBounds(goal.gameObject);
             Vector2 at = Flat(g.center);
@@ -1025,19 +1115,27 @@ public static class AiNavigationValidation
         Hold(new SerializedObject(spawner).FindProperty("pickUp").objectReferenceValue == other,
             $"{name}: a test AI robot that already has a piece to fetch ('{other.name}') should keep it when the tool is run again");
 
-        // The goal the menu item gives it to score that cup on is the one nearest the cup — found
-        // here by where the goals' own colliders are, not by the anchors the tool reads — and a goal
-        // somebody has chosen since is kept.
+        // The goal the menu item gives it to score that cup on is the nearest one a cup goes on — a
+        // goal with a pin on top, as a cup goes over a pin — found here by where the goals' own
+        // colliders are and what is standing in them, not by the anchors and the seat the tool reads.
+        // A goal somebody has chosen since is kept.
         fetch.FindProperty("pickUp").objectReferenceValue = cup;
         fetch.ApplyModifiedPropertiesWithoutUndo();
-        GoalStackMagnet nearest = goals.OrderBy(g => (Flat(SolidBounds(g.gameObject).center) - cupAt).sqrMagnitude).FirstOrDefault();
-        Hold(goals.Length >= 3 && nearest != null, $"{name}: expected at least three goals on the field, found {goals.Length}");
+        var standing = new List<Rigidbody>();
+        GoalStack[] takeACup = goals.Where(g =>
+        {
+            g.SeatedPieces(standing);
+            return standing.Count > 0 && standing[standing.Count - 1].name.StartsWith("Pin", StringComparison.Ordinal);
+        }).ToArray();
+        GoalStack nearest = takeACup.OrderBy(g => (Flat(SolidBounds(g.gameObject).center) - cupAt).sqrMagnitude).FirstOrDefault();
+        Hold(goals.Length >= 3 && nearest != null,
+            $"{name}: expected at least three goals on the field and one with a pin on top for a cup to go over; found {goals.Length} goals, {takeACup.Length} with a pin on top");
         AddTestAiRobot.Add(scene, out _, out _, false, false, true);
         var scores = new SerializedObject(spawner);
         Hold(scores.FindProperty("scoreOn").objectReferenceValue == nearest,
-            $"{name}: the test AI robot should be given goal '{nearest.name}' to score on, the one nearest cup '{cup.name}'; " +
+            $"{name}: the test AI robot should be given goal '{nearest.name}' to score on, the one with a pin on top nearest cup '{cup.name}'; " +
             $"it was given '{(scores.FindProperty("scoreOn").objectReferenceValue != null ? scores.FindProperty("scoreOn").objectReferenceValue.name : "nothing")}'");
-        GoalStackMagnet another = goals.First(g => g != nearest);
+        GoalStack another = goals.First(g => g != nearest);
         scores.FindProperty("scoreOn").objectReferenceValue = another;
         scores.ApplyModifiedPropertiesWithoutUndo();
         AddTestAiRobot.Add(scene, out _, out _, false, false, true);
@@ -1195,7 +1293,7 @@ public static class AiNavigationValidation
 
     // Taking hold of a piece, or letting go of one, other than by running the intake's motor.
     private static readonly Regex GrabsDirectly = new Regex(
-        @"\b(TryCapture|TakeHandoffs|EjectOneNow|ScoreDrop|ReleaseIfSeated)\s*\(|\.isKinematic\s*=[^=]|\.enabled\s*=[^=]");
+        @"\b(TryCapture|TakeHandoffs|EjectOneNow|ScoreDrop)\s*\(|\.isKinematic\s*=[^=]|\.enabled\s*=[^=]");
 
     private static Rigidbody MadeUpPiece(string name, Vector3 at, List<GameObject> made)
     {
@@ -1295,63 +1393,66 @@ public static class AiNavigationValidation
 
     // --- Scoring's rules ------------------------------------------------------------------------
 
-    private static GoalStackMagnet MadeUpGoal(string name, Vector3 at, List<GameObject> made)
+    // A goal with nothing but its stack anchor, at `at`: what the reader reads is where pieces are,
+    // so no colliders are needed to ask it questions.
+    private static GoalStack MadeUpGoal(string name, Vector3 at, List<GameObject> made)
     {
         var goal = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave };
         goal.transform.position = at;
         var anchor = new GameObject("GoalStackAnchor") { hideFlags = HideFlags.HideAndDontSave };
         anchor.transform.SetParent(goal.transform, false);
         made.Add(goal);
-        GoalStackMagnet magnet = goal.AddComponent<GoalStackMagnet>();
-        magnet.stackAnchor = anchor.transform;
-        magnet.pieceProfiles = new List<GoalStackMagnet.PieceProfile>
-        {
-            new GoalStackMagnet.PieceProfile { namePrefix = "Cup", restHeight = 0.43f, stackAdvance = 0.86f },
-            new GoalStackMagnet.PieceProfile { namePrefix = "Pin", restHeight = 0.44f, stackAdvance = 0.88f },
-        };
-        return magnet;
+        GoalStack stack = goal.AddComponent<GoalStack>();
+        stack.stackAnchor = anchor.transform;
+        return stack;
     }
 
     // The two things AiScore has to be told that a player just sees: where a piece would sit on a
     // goal (and whether it is sitting there yet), and what an intake is holding, in the order it
-    // would let go of it.
+    // would let go of it. Which pieces nest, how high and how straight is PhysicalScoringValidation's;
+    // this is the arithmetic AiScore aims with.
     private static void WhatScoringAsksOfTheGame()
     {
         var made = new List<GameObject>();
         try
         {
             var foot = new Vector3(40f, 1f, 40f);
-            GoalStackMagnet goal = MadeUpGoal("Goal made up", foot, made);
-            float lift = goal.stackClearance;
-            Rigidbody first = MadeUpPiece("CupFirst", foot + Vector3.up * (0.43f + lift), made);
+            GoalStack goal = MadeUpGoal("Goal made up", foot, made);
+            Rigidbody pin = MadeUpPiece("PinFirst", new Vector3(50f, 0f, 44f), made);
+            Rigidbody cup = MadeUpPiece("CupFirst", new Vector3(50f, 0f, 46f), made);
+            Rigidbody pinOnPin = MadeUpPiece("PinSecond", new Vector3(50f, 0f, 48f), made);
             Rigidbody crate = MadeUpPiece("Crate", new Vector3(50f, 0f, 50f), made);
             Physics.SyncTransforms();
 
-            Hold(goal.TryGetSeat(first, out Vector3 seat) && (seat - (foot + Vector3.up * (0.43f + lift))).magnitude < 1e-3f,
-                $"an empty goal should seat a cup its rest height (0.43) and the stack's clearance ({lift}) above the foot of its stack; it says {seat.y - foot.y:F3} above");
+            // An empty goal: a pin goes into its pocket, and nothing else goes on it.
+            Vector3 pinSeat = foot + Vector3.up * GoalStack.PinInPocket;
+            Hold(goal.TryGetSeat(pin, out Vector3 seat) && (seat - pinSeat).magnitude < 1e-3f,
+                $"an empty goal should seat a pin {GoalStack.PinInPocket} above its pocket floor, on its axis; it says {seat - foot} from the floor");
+            Hold(!goal.TryGetSeat(cup, out _), "an empty goal should have no place for a cup: a cup cannot get into the pocket, the pin goes first");
             Hold(!goal.TryGetSeat(crate, out _), "a goal should have no place for something that is not a piece it stacks");
             Hold(!goal.TryGetSeat(null, out _), "a goal should have no place for nothing");
-            Hold(!goal.IsSeated(first), "a cup the goal has not caught should not be in its place on it");
+            Hold(goal.SeatedCount == 0 && !goal.IsSeated(pin), $"a goal with nothing in it should count nothing; it counts {goal.SeatedCount}");
 
-            // Stood exactly on its place, the goal catches it on one step and counts it there on the next.
-            goal.StepMagnet(0.01f);
-            goal.StepMagnet(0.01f);
-            Hold(goal.SeatedCount == 1 && goal.IsSeated(first), $"a cup standing exactly on its place should be caught and counted in place (the goal holds {goal.SeatedCount})");
-            Rigidbody second = MadeUpPiece("PinSecond", foot + Vector3.up * (0.86f + 0.44f + lift + 2f), made);
+            // Stood on its place, a pin is counted at once: nothing has to catch it first.
+            pin.transform.position = pinSeat;
             Physics.SyncTransforms();
-            Hold(goal.TryGetSeat(second, out seat) && Mathf.Abs(seat.y - (foot.y + 0.86f + 0.44f + lift)) < 1e-3f && Mathf.Abs(seat.x - foot.x) < 1e-3f,
-                $"with a cup on it, a goal should seat a pin above the cup's advance (0.86) by the pin's rest height (0.44); it says {seat.y - foot.y:F3} above the foot");
+            Hold(goal.SeatedCount == 1 && goal.IsSeated(pin), $"a pin standing on its place should be counted in place at once; the goal counts {goal.DescribeStack()}");
 
-            // Caught is not in place: a pin two units above its place, on the axis, is the goal's —
-            // and is still on its way down.
-            goal.StepMagnet(0.01f);
-            Hold(goal.SeatedCount == 2 && !goal.IsSeated(second),
-                $"a pin caught two units above its place should be on the goal's stack and NOT yet in its place (the goal holds {goal.SeatedCount}, in place: {goal.IsSeated(second)})");
-            goal.maxStack = 2;
-            Hold(!goal.TryGetSeat(first, out _), "a goal that is full should have no place for another piece");
+            // With the pin in, a cup goes over it and another pin does not.
+            Vector3 cupSeat = pin.worldCenterOfMass + Vector3.up * GoalStack.Nested;
+            Hold(goal.TryGetSeat(cup, out seat) && (seat - cupSeat).magnitude < 1e-3f,
+                $"with a pin in it, a goal should seat a cup {GoalStack.Nested} above the pin's middle; it says {seat - pin.worldCenterOfMass} from it");
+            Hold(!goal.TryGetSeat(pinOnPin, out _), "a goal with a pin on top should have no place for another pin: a pin does not nest on a pin");
 
-            GoalStackMagnet.ReleaseIfSeated(first);
-            GoalStackMagnet.ReleaseIfSeated(second);
+            // On its way down is not in place: a cup two units above its place, on the axis, is not
+            // counted; let down onto it, it is.
+            cup.transform.position = cupSeat + Vector3.up * 2f;
+            Physics.SyncTransforms();
+            Hold(goal.SeatedCount == 1 && !goal.IsSeated(cup),
+                $"a cup two units above its place should NOT be counted yet; the goal counts {goal.DescribeStack()}");
+            cup.transform.position = cupSeat;
+            Physics.SyncTransforms();
+            Hold(goal.SeatedCount == 2 && goal.IsSeated(cup), $"a cup on its place over the pin should be counted; the goal counts {goal.DescribeStack()}");
         }
         finally
         {
@@ -1408,7 +1509,8 @@ public static class AiNavigationValidation
                 $"the floor intake rides no wrist; AiScore found '{(AiScore.WristOf(floor) != null ? AiScore.WristOf(floor).name : "none")}' above it");
 
             // What it will not set off for, and why.
-            GoalStackMagnet goal = MadeUpGoal("Goal made up", new Vector3(30f, 0f, 50f), made);
+            var foot = new Vector3(30f, 0f, 50f);
+            GoalStack goal = MadeUpGoal("Goal made up", foot, made);
             Hold(!scorer.ScoreOn(null) && scorer.State == AiScore.ScoreState.Failed && scorer.Why == AiScore.Failure.NoGoal,
                 $"asked to score on no goal, AiScore should refuse as NoGoal; it said {scorer.State}/{scorer.Why}");
             Hold(!scorer.ScoreOn(goal) && scorer.State == AiScore.ScoreState.Failed && scorer.Why == AiScore.Failure.NothingHeld,
@@ -1425,10 +1527,11 @@ public static class AiNavigationValidation
 
             Rigidbody ours = MadeUpPiece("CupOurs", new Vector3(30f, 0f, 34f), made);
             Hold(floor.TryCapture(ours), "the validator could not put a cup in the robot's floor intake");
-            goal.maxStack = 0;
             Hold(!scorer.ScoreOn(goal) && scorer.Why == AiScore.Failure.NoGoal,
-                $"asked to score a cup on a goal that is full, AiScore should refuse as NoGoal; it said {scorer.State}/{scorer.Why}");
-            goal.maxStack = 10;
+                $"asked to score a cup on an empty goal, which a cup does not go on (the pin goes first), AiScore should refuse as NoGoal; it said {scorer.State}/{scorer.Why}");
+            // A pin in the goal, for the cup to go over.
+            MadeUpPiece("PinInGoal", foot + Vector3.up * GoalStack.PinInPocket, made);
+            Physics.SyncTransforms();
 
             // What an intake holds, bottom first: the order it lets go in.
             Rigidbody under = MadeUpPiece("CupUnder", new Vector3(30f, 0f, 36f), made);
@@ -1451,12 +1554,12 @@ public static class AiNavigationValidation
             Hold(!none.ScoreOn(goal) && none.State == AiScore.ScoreState.Failed && none.Why == AiScore.Failure.NoMechanism,
                 $"a robot with no intakes, lift or wrist, asked to score, should refuse as NoMechanism; it said {none.State}/{none.Why}");
 
-            // With a cup aboard and a goal that has a place for it, it sets off — and will not be
+            // With a cup aboard and a goal with a pin in it for the cup to go over, it sets off — and will not be
             // sent to a second goal until it is done with the first. (LAST: nothing steps it here,
             // so it stays busy.)
             Hold(scorer.ScoreOn(goal) && scorer.Busy && scorer.State == AiScore.ScoreState.HandingOver && scorer.Why == AiScore.Failure.None,
-                $"asked to score the cup in its floor intake on a goal with room, AiScore should set off by handing it over; it said {scorer.State}/{scorer.Why}");
-            GoalStackMagnet elsewhere = MadeUpGoal("Goal elsewhere", new Vector3(10f, 0f, 50f), made);
+                $"asked to score the cup in its floor intake on a goal with a pin in it, AiScore should set off by handing it over; it said {scorer.State}/{scorer.Why}");
+            GoalStack elsewhere = MadeUpGoal("Goal elsewhere", new Vector3(10f, 0f, 50f), made);
             Hold(!scorer.ScoreOn(elsewhere) && scorer.Goal == goal && scorer.State == AiScore.ScoreState.HandingOver,
                 $"asked to score on a second goal while it is busy with the first, AiScore should refuse and carry on (goal '{scorer.Goal.name}', {scorer.State})");
         }

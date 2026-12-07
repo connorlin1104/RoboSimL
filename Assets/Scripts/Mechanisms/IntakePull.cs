@@ -560,10 +560,6 @@ public class IntakePull : MonoBehaviour
         // with that robot now, while its colliders are still on.
         if (passingThrough.TryGetValue(rb, out IntakePull dropper) && dropper != null) dropper.EndPassThrough(rb);
 
-        // Descoring: a piece seated on a goal by GoalStackMagnet must leave the goal's stack the
-        // moment the intake takes it, or the magnet would keep counting (and re-slotting) it.
-        GoalStackMagnet.ReleaseIfSeated(rb);
-
         // Read the center of mass BEFORE ghosting — disabling colliders makes PhysX recompute the COM to
         // the pivot, which for these off-pivot field pieces would throw the offset away. A piece taken off
         // another intake is ALREADY ghosted, so re-reading it here would give exactly that thrown-away

@@ -14,7 +14,7 @@ using UnityEngine;
 // stack still passes through the intake. The visible piece is unchanged — still kinematic and ghosted.
 //
 // Copies never carry a Rigidbody, so every trigger and overlap scan that looks for pieces by
-// attachedRigidbody (intake mouths, goal magnets, cup-on-cup magnets) cannot mistake one for a piece,
+// attachedRigidbody (intake mouths, the goals' GoalStack reader) cannot mistake one for a piece,
 // and their names do not start with Cup/Pin for GamePiece.IsPiece.
 //
 // Held pieces stay WEIGHTLESS (Connor kept that on 11-03: "the stack weighs almost nothing irl"):

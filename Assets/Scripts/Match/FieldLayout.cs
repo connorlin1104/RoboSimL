@@ -33,7 +33,7 @@ public sealed class FieldLayout
         public string Name;        // as the field scene names its parts: North is -Z, East -X
         public Vector2 Direction;  // world XZ, from the field centre out through this triangle
         public RollerSnap Toggle;  // null when there is none (LiteScene's south has no Toggle)
-        public readonly List<GoalStackMagnet> Goals = new List<GoalStackMagnet>();
+        public readonly List<GoalStack> Goals = new List<GoalStack>();
 
         // SC5a: the yellow in this quadrant's goals belongs to the colour its Toggle is set to.
         // Yellow (nobody) when the Toggle is not set, or there is none. The Toggle stands on the
@@ -42,7 +42,7 @@ public sealed class FieldLayout
     }
 
     public Vector2 Centre { get; }                 // world XZ
-    public GoalStackMagnet MidfieldGoal { get; private set; }
+    public GoalStack MidfieldGoal { get; private set; }
     public IReadOnlyList<Quadrant> Quadrants => quadrants;
 
     private readonly Quadrant[] quadrants =
@@ -64,7 +64,7 @@ public sealed class FieldLayout
 
         foreach (RollerSnap toggle in Object.FindObjectsByType<RollerSnap>(FindObjectsInactive.Exclude))
             layout.QuadrantAt(AxleOf(toggle)).Toggle = toggle;
-        foreach (GoalStackMagnet goal in Object.FindObjectsByType<GoalStackMagnet>(FindObjectsInactive.Exclude))
+        foreach (GoalStack goal in Object.FindObjectsByType<GoalStack>(FindObjectsInactive.Exclude))
         {
             Vector3 at = PositionOf(goal);
             if (layout.InMidfield(at)) layout.MidfieldGoal = goal;
@@ -106,7 +106,7 @@ public sealed class FieldLayout
         return best;
     }
 
-    public static Vector3 PositionOf(GoalStackMagnet goal)
+    public static Vector3 PositionOf(GoalStack goal)
         => goal.stackAnchor != null ? goal.stackAnchor.position : goal.transform.position;
 
     public static Vector3 AxleOf(RollerSnap toggle)

@@ -19,11 +19,11 @@ using Look = PieceHalves.Look;
 //         = one opaque, one clear). The full field's starting pieces must match the manual's list:
 //         24 cups grey side up and 12 clear side up; pins 4 red/blue, 8 red/yellow, 8 blue/yellow,
 //         17 yellow/yellow.
-// Goals:  on the full field, with the magnets stepped by hand, each goal reads as the manual's
-//         starting field (one yellow/yellow pin on each neutral goal, alliance goals empty). Then two
-//         real columns are built, a cup and a red/blue pin each, stood up which way round this file
-//         chooses — so which half reads as lower is checked against how the pieces were really put
-//         down — and a piece still sliding into place must not be counted yet.
+// Goals:  on the full field, each goal reads as the manual's starting field (one yellow/yellow pin
+//         on each neutral goal, alliance goals empty) straight away, with no wait for anything to
+//         settle. Then two real columns are built, a cup and a red/blue pin each, stood up which way
+//         round this file chooses — so which half reads as lower is checked against how the pieces
+//         were really put down — and a piece falling through its place must not be counted.
 // Layout: (MatchValidation.Layout.cs) which goals and Toggle each quadrant holds, on both fields,
 //         and the Midfield's size measured again off the white tape.
 // Toggles: (MatchValidation.Toggles.cs) each Toggle's colour on each of its stops, when it counts
@@ -221,28 +221,28 @@ public static partial class MatchValidation
 
     // ---- Goals ---------------------------------------------------------------------------------
 
-    private static GoalStackMagnet[] goals;
-    private static PieceStackMagnet[] cupMagnets;
+    private static GoalStack[] goals;
 
     private static void Goals(ValidationUtil.Checks checks, StringBuilder table)
     {
-        table.Append("\nGoals (full field, magnets stepped by hand):");
+        table.Append("\nGoals (full field, real colliders, read off where the pieces are):");
         EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
-        goals = Object.FindObjectsByType<GoalStackMagnet>(FindObjectsInactive.Exclude);
-        cupMagnets = Object.FindObjectsByType<PieceStackMagnet>(FindObjectsInactive.Exclude);
+        goals = Object.FindObjectsByType<GoalStack>(FindObjectsInactive.Exclude);
         Physics.simulationMode = SimulationMode.Script;
 
-        // 4 s: a piece resting a hair off its slot is only counted in place when the goal's 3 s
-        // pull-in runs out (measured 11-30: the starting yellow pins all take that long).
-        Step(400);
+        // Half a second for the freshly loaded field to settle: on its first steps the starting pins
+        // are still being nudged apart (up to 1.4 rad/s, by how the scenes were loaded before), and
+        // the goal counts nothing moving. By 50 steps they are still. (The old goal magnets took 3 s
+        // to count them, measured 11-30.)
+        Step(50);
         var stack = new List<StackPiece>();
-        foreach (GoalStackMagnet goal in goals.OrderBy(g => g.name))
+        foreach (GoalStack goal in goals.OrderBy(g => g.name))
         {
             PieceHalves.ReadGoal(goal, stack);
             string expected = goal.name.Contains("Neutral") ? "goal > pin Y/Y" : "goal";
             table.Append($"\n  {goal.name} at the start: {Describe(stack)}");
             checks.That(Describe(stack) == expected,
-                $"{goal.name} starts as '{Describe(stack)}'; the manual's field has '{expected}' (magnet stack: {goal.DescribeStack()}).");
+                $"{goal.name} starts as '{Describe(stack)}'; the manual's field has '{expected}' (in place: {goal.DescribeStack()}).");
         }
 
         // goal > yellow pin > cup opaque half down > red/blue pin blue half down:
@@ -251,7 +251,7 @@ public static partial class MatchValidation
             "goal > pin Y/Y > cup opaque-down > pin B/R", red: 5, blue: 5);
         // goal > yellow pin > cup opaque half up > red/blue pin red half down:
         //   the yellow's upper half shows through the clear half; the red half is in the opaque one.
-        GoalStackMagnet south = Column(checks, table, "GoalNeutralSouth", cupDown: Look.Clear, pinDown: Look.Red,
+        GoalStack south = Column(checks, table, "GoalNeutralSouth", cupDown: Look.Clear, pinDown: Look.Red,
             "goal > pin Y/Y > cup opaque-up > pin R/B", red: 0, blue: 5);
 
         // A piece the reader cannot make out ends the stack there: nothing above it can be judged. Its
@@ -272,46 +272,57 @@ public static partial class MatchValidation
             $"With its cup unreadable, GoalNeutralSouth should read only up to that cup ('goal > pin Y/Y'), got '{Describe(stack)}'.");
     }
 
-    private static GoalStackMagnet Column(ValidationUtil.Checks checks, StringBuilder table, string goalName,
+    private static GoalStack Column(ValidationUtil.Checks checks, StringBuilder table, string goalName,
         Look cupDown, Look pinDown, string expected, int red, int blue)
     {
-        GoalStackMagnet goal = goals.FirstOrDefault(g => g.name == goalName);
+        GoalStack goal = goals.FirstOrDefault(g => g.name == goalName);
         checks.That(goal != null, $"No goal named {goalName} on the full field.");
         if (goal == null) return null;
 
         Rigidbody cup = Loose("Cup");
+        bool goesOn = goal.TryGetSeat(cup, out _);
+        checks.That(goesOn, $"Fixture: {cup.name} has no place on {goalName} ({goal.DescribeStack()}): a cup goes over its starting pin.");
+        if (!goesOn) return null;
         Drop(goal, cup, cupDown, 0.5f);
         Step(400);
         checks.That(goal.IsSeated(cup), $"Fixture: {cup.name} did not settle on {goalName} ({goal.DescribeStack()}).");
 
-        // A piece the goal has caught but that is still sliding into place is not counted yet.
+        // A piece falling through its place, at the height it will rest at but still moving fast, is
+        // not counted yet: it may bounce out.
         Rigidbody pin = Loose("PinRedBlue");
+        goal.TryGetSeat(pin, out Vector3 pinSeat);
         Drop(goal, pin, pinDown, 1.0f);
-        int waited = 0;
-        while (!GoalStackMagnet.IsClaimed(pin) && waited++ < 200) Step(1);
+        // (What it lands in may be jostled for that step and not counted either: the goal counts
+        // nothing moving. The claim is about the falling pin.)
         var stack = new List<StackPiece>();
-        PieceHalves.ReadGoal(goal, stack);
-        bool onItsWay = GoalStackMagnet.IsClaimed(pin) && !goal.IsSeated(pin);
-        checks.That(onItsWay, $"Fixture: {pin.name} was never seen caught and still on its way onto {goalName}, " +
-                              "so the not-yet-in-place cut cannot be checked.");
-        checks.That(!onItsWay || stack.Count == 2,
-            $"{goalName}: {pin.name} is still sliding into place, but the stack already reads {Describe(stack)}.");
+        bool passing = false, countedFalling = false;
+        for (int waited = 0; waited < 200 && !passing; waited++)
+        {
+            Step(1);
+            passing = Mathf.Abs(pin.worldCenterOfMass.y - pinSeat.y) <= GoalStack.HeightWithin &&
+                      pin.linearVelocity.magnitude > GoalStack.MaxSpeed;
+            if (passing) { PieceHalves.ReadGoal(goal, stack); countedFalling = goal.IsSeated(pin); }
+        }
+        checks.That(passing, $"Fixture: {pin.name} was never seen at its height on {goalName} and still falling, " +
+                             "so the not-yet-in-place cut cannot be checked.");
+        checks.That(!passing || (!countedFalling && stack.Count <= 2),
+            $"{goalName}: {pin.name} is still falling at {pin.linearVelocity.magnitude:0.0} u/s, but the goal already counts it ({Describe(stack)}).");
 
         Step(400);
         PieceHalves.ReadGoal(goal, stack);
         GoalScore s = ScoreGoal(stack, Alliance.None);
         table.Append($"\n  {goalName}, built: {Describe(stack)}  ->  red {s.Red}, blue {s.Blue}");
         checks.That(Describe(stack) == expected,
-            $"{goalName}: built as '{expected}' but reads '{Describe(stack)}' (magnet stack: {goal.DescribeStack()}).");
+            $"{goalName}: built as '{expected}' but reads '{Describe(stack)}' (in place: {goal.DescribeStack()}).");
         checks.That(s.Red == red && s.Blue == blue,
             $"{goalName}: '{Describe(stack)}' should score red {red} / blue {blue}, got red {s.Red} / blue {s.Blue}.");
         return goal;
     }
 
     // Stand `piece` up with its half of look `down` at the bottom, at rest `above` units over the
-    // goal's next slot. Which way up is worked out HERE, from the half meshes' own offsets — never by
+    // goal's next place. Which way up is worked out HERE, from the half meshes' own offsets — never by
     // asking PieceHalves which half is lower, since that is what is being checked.
-    internal static void Drop(GoalStackMagnet goal, Rigidbody piece, Look down, float above)
+    internal static void Drop(GoalStack goal, Rigidbody piece, Look down, float above)
     {
         Vector3 axis = piece.rotation * PieceGeometry.MeasureUpAxis(piece);
         Quaternion upright = Quaternion.FromToRotation(axis, Vector3.up) * piece.rotation;
@@ -324,23 +335,30 @@ public static partial class MatchValidation
             if (look == down) downHeight = (upright * local).y; else otherHeight = (upright * local).y;
         }
         Quaternion rotation = downHeight <= otherHeight ? upright : Quaternion.AngleAxis(180f, Vector3.right) * upright;
-        goal.TryGetSeat(piece, out Vector3 seat);
+        if (!goal.TryGetSeat(piece, out Vector3 seat))
+            throw new System.InvalidOperationException($"Fixture: {piece.name} does not go on {goal.name} ({goal.DescribeStack()}).");
         PlayRobot.PutAtRest(piece, new Vector2(seat.x, seat.z), seat.y + above, rotation);
     }
 
     private static Rigidbody Loose(string prefix)
         => Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude).OrderBy(rb => rb.name).First(rb =>
-            rb.name.StartsWith(prefix) && !rb.isKinematic && !GoalStackMagnet.IsClaimed(rb) && !PieceStackMagnet.IsClaimed(rb));
+            rb.name.StartsWith(prefix) && IsLoose(rb));
 
-    // The magnets by hand, then the world: edit-mode simulation runs no MonoBehaviours.
+    // A piece that can be picked up without disturbing anything: not carried, not on a goal, and
+    // nothing standing on it. A pin standing in a cup on the floor IS loose (lifting it out leaves the
+    // cup as it was); the cup under it is not. The field starts with its red/blue pins in cups.
+    internal static bool IsLoose(Rigidbody piece)
+    {
+        if (piece == null || piece.isKinematic || !GamePiece.IsPiece(piece.gameObject) || IntakePull.CarrierOf(piece) != null) return false;
+        foreach (Rigidbody other in Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude))
+            if (other != piece && GamePiece.IsPiece(other.gameObject) && GoalStack.InPlaceOn(other, piece)) return false;
+        return !GoalStack.IsOnAnyGoal(piece);
+    }
+
+    // Edit-mode simulation runs no MonoBehaviours; the goals hold nothing, so the world is all there is.
     private static void Step(int steps)
     {
-        for (int i = 0; i < steps; i++)
-        {
-            foreach (GoalStackMagnet g in goals) g.StepMagnet(ValidationUtil.StepSeconds);
-            foreach (PieceStackMagnet c in cupMagnets) c.StepMagnet(ValidationUtil.StepSeconds);
-            Physics.Simulate(ValidationUtil.StepSeconds);
-        }
+        for (int i = 0; i < steps; i++) Physics.Simulate(ValidationUtil.StepSeconds);
     }
 
     // ---- Shared --------------------------------------------------------------------------------

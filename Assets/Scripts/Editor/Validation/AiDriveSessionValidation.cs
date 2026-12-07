@@ -204,7 +204,7 @@ public static class AiDriveSessionValidation
 
     // What both sessions start from: the two robots, the AI one's body measured off its colliders
     // while it stands square to the field, the central goal, and the cup standing beside it.
-    private static bool FindTheField(out RobotMotorController player, out GoalStackMagnet central, out Rigidbody cup)
+    private static bool FindTheField(out RobotMotorController player, out GoalStack central, out Rigidbody cup)
     {
         central = null;
         cup = null;
@@ -224,7 +224,7 @@ public static class AiDriveSessionValidation
         bodyHalfWidth = Mathf.Abs(r0.x) * stands.extents.x + Mathf.Abs(r0.y) * stands.extents.z;
         floor = stands.min.y;
 
-        central = Object.FindObjectsByType<GoalStackMagnet>(FindObjectsSortMode.None)
+        central = Object.FindObjectsByType<GoalStack>(FindObjectsSortMode.None)
             .OrderBy(g => (SolidBounds(g.gameObject).center - FieldCentre()).sqrMagnitude).First();
         Bounds goal = SolidBounds(central.gameObject);
         cup = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None)
@@ -241,7 +241,7 @@ public static class AiDriveSessionValidation
         foreach (object _ in Hold(Rest)) yield return null;
 
         Doing = "the field";
-        if (!FindTheField(out RobotMotorController player, out GoalStackMagnet central, out Rigidbody cup)) yield break;
+        if (!FindTheField(out RobotMotorController player, out GoalStack central, out Rigidbody cup)) yield break;
         Claim(driver.State == AiDriver.DriveState.Idle, "the AI robot's driver is idle until it is told to go somewhere");
 
         var playerWas = new Snapshot(player);
@@ -372,7 +372,7 @@ public static class AiDriveSessionValidation
         foreach (object _ in Hold(Rest)) yield return null;
 
         Doing = "the field";
-        if (!FindTheField(out _, out GoalStackMagnet central, out Rigidbody cup)) yield break;
+        if (!FindTheField(out _, out GoalStack central, out Rigidbody cup)) yield break;
         AiPickup picker = driver.GetComponent<AiPickup>();
         AiScore scorer = driver.GetComponent<AiScore>();
         int tries = driver.unstickTries;
