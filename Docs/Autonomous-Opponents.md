@@ -492,8 +492,10 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       - Also: let go up to 0.12 off, a piece seats; 72 drops, none clip; a 5-stack moves 0.000 in 10 s.
     - `AiScoreSessionValidation` 49 claims; `AiNavigationValidation` 471 (on-the-spot turn and which side to come in from, as arithmetic).
     - `MatchValidation` 392, `MatchLoadValidation` 136, `ScoringDropValidation` 22, `FieldFeatureValidation`: all pass.
-    - Mutation-tested 12-06: 9 AI mutants, all killed (5 in `AiNavigation`, 4 in the Play session). Goal reader: 2 of 9 run, both killed; the run was stopped for low memory, so the other 7 are still to run.
-    - Not yet run on the final code: the other Play sessions (AiPlay, AiDrive, AiDriveStuck, AiPickup, MatchPlay, MatchClock).
+    - Mutation-tested 12-06: 18 mutants, all killed.
+      - AI: 9 (5 in `AiNavigation`, 4 in the Play session).
+      - The goal reader: 9 in `PhysicalScoringValidation`. Each part of the test removed, everything nesting, the pocket height wrong, `lineUpWithin` 0.2.
+    - All 7 Play sessions pass on the final code: AiPlay 23, AiDrive 22, AiDriveStuck 15, AiPickup 36, AiScore 49, MatchPlay 50, MatchClock 34.
   - Found on the way, NOT fixed:
     - Stacks lean. A cup on a pin rests up to 0.08 off the axis, so the top of a 3-piece stack can be 0.1 off.
     - Pieces seated off-centre can chatter on each other (0.1 units/s, 0.5 rad/s) for up to 5 s before they sleep.
