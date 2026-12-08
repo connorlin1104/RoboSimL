@@ -54,6 +54,8 @@ internal static class HeadlessPlaySession
     private const string TimerKey = Prefix + "MatchTimer";
     private const string HadLoadKey = Prefix + "HadMatchLoadKind";
     private const string LoadKey = Prefix + "MatchLoadKind";
+    private const string HadFlipKey = Prefix + "HadMatchLoadPinBottom";
+    private const string FlipKey = Prefix + "MatchLoadPinBottom";
     private const string HadAutomaticKey = Prefix + "HadAutomaticMatchloading";
     private const string AutomaticKey = Prefix + "AutomaticMatchloading";
 
@@ -155,6 +157,9 @@ internal static class HeadlessPlaySession
         SessionState.SetBool(HadLoadKey, PlayerPrefs.HasKey(MatchLoadSettings.KindPrefKey));
         SessionState.SetInt(LoadKey, PlayerPrefs.GetInt(MatchLoadSettings.KindPrefKey, 0));
         MatchLoadSettings.KindIndex = 0;
+        SessionState.SetBool(HadFlipKey, PlayerPrefs.HasKey(MatchLoadSettings.PinBottomPrefKey));
+        SessionState.SetBool(FlipKey, MatchLoadSettings.PinBottom);
+        MatchLoadSettings.PinBottom = false;
         SessionState.SetBool(HadAutomaticKey, PlayerPrefs.HasKey(MatchLoadSettings.AutomaticPrefKey));
         SessionState.SetBool(AutomaticKey, MatchLoadSettings.Automatic);
         MatchLoadSettings.Automatic = MatchLoadSettings.DefaultAutomatic;
@@ -228,6 +233,8 @@ internal static class HeadlessPlaySession
         else PlayerPrefs.DeleteKey(MatchTimerSettings.PrefKey);
         if (SessionState.GetBool(HadLoadKey, false)) PlayerPrefs.SetInt(MatchLoadSettings.KindPrefKey, SessionState.GetInt(LoadKey, 0));
         else PlayerPrefs.DeleteKey(MatchLoadSettings.KindPrefKey);
+        if (SessionState.GetBool(HadFlipKey, false)) MatchLoadSettings.PinBottom = SessionState.GetBool(FlipKey, false);
+        else PlayerPrefs.DeleteKey(MatchLoadSettings.PinBottomPrefKey);
         if (SessionState.GetBool(HadAutomaticKey, false)) MatchLoadSettings.Automatic = SessionState.GetBool(AutomaticKey, false);
         else PlayerPrefs.DeleteKey(MatchLoadSettings.AutomaticPrefKey);
         PlayerPrefs.Save();

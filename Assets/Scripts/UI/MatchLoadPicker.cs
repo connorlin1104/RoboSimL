@@ -8,6 +8,13 @@ using UnityEngine.UI;
 // again closes it too. The choice is saved (MatchLoadSettings), so it holds through Reset and the next
 // session, and every loader drops it, the automatic ones included.
 //
+// The panel's switch beside its title, Cup on bottom | Pin on bottom, flips the four stacks over
+// (Connor, 2026-12-07: "all the same options but have the pin on bottom and cup on top"). It redraws
+// the stacks and leaves the panel open; it is saved like the choice (MatchLoadSettings.PinBottom).
+//
+// The panel opens hanging under Match Load's line, centred on Match Load (on this button when Match
+// Load is hidden, with Automatic Matchloading on, and this button sits in its place).
+//
 // The pins are drawn in the colour of the loader the robot is at, red until it is at one: a red
 // loader's pins are red/yellow and a blue one's blue/yellow.
 //
@@ -41,15 +48,21 @@ public sealed class MatchLoadPicker : MonoBehaviour
     private const float HalfLength = 0.9f, PinWidth = 0.9f, CupWidth = 1.15f, StackLength = 2.7f;
 
     public static readonly Vector2 TileSize = new Vector2(128f, 140f);
-    public const float TileGap = 10f, Padding = 16f, TitleHeight = 30f, CaptionHeight = 40f, Gap = 12f;
+    public const float TileGap = 10f, Padding = 16f, TitleHeight = 44f, CaptionHeight = 40f, Gap = 12f;
+    // The flip switch: two halves side by side at the right of the title line, a finger's height.
+    public static readonly Vector2 SwitchHalfSize = new Vector2(150f, 44f);
+    public const float SwitchGap = 4f;
+    public static readonly string[] SwitchWords = { "Cup on bottom", "Pin on bottom" };
     public const float ChipArtHeight = 48f, TileArtHeight = 88f;
 
     public Button Chip => chip;                            // the button
     public RectTransform Choices { get; private set; }   // the panel
     public Button[] Tiles { get; private set; } = new Button[0];
+    public Button[] Switch { get; private set; } = new Button[0];   // [0] cup on bottom, [1] pin on bottom
     public bool IsOpen => Choices != null && Choices.gameObject.activeSelf;
     public int ShownKind { get; private set; } = -1;       // the load the button's drawing shows
     public Alliance ShownAlliance { get; private set; } = Alliance.Red;
+    public bool ShownPinBottom { get; private set; }       // which way up the stacks are drawn
 
     private RectTransform chipArt;
     private RectTransform[] tileArt = new RectTransform[0];
@@ -91,9 +104,12 @@ public sealed class MatchLoadPicker : MonoBehaviour
 
     public void Open()
     {
-        // Centred on the screen under the button's row, wherever MatchHud has put the button.
+        // A gap under the button's line, centred on Match Load, wherever MatchHud has put the two.
         var self = (RectTransform)transform;
-        Choices.anchoredPosition = new Vector2(-self.anchoredPosition.x, -Gap);
+        Transform matchLoad = self.parent != null ? self.parent.Find(MatchHud.MatchLoadButtonName) : null;
+        float x = matchLoad != null && matchLoad.gameObject.activeInHierarchy
+            ? ((RectTransform)matchLoad).anchoredPosition.x - self.anchoredPosition.x : 0f;
+        Choices.anchoredPosition = new Vector2(x, -Gap);
         Choices.gameObject.SetActive(true);
         Redraw();
     }
@@ -110,22 +126,32 @@ public sealed class MatchLoadPicker : MonoBehaviour
         Redraw();
     }
 
+    // The flip switch: every stack the pin-at-the-bottom way, or back. The panel stays open on it.
+    public void Flip(bool pinBottom)
+    {
+        MatchLoadSettings.PinBottom = pinBottom;
+        Redraw();
+    }
+
     // ---- Drawing ----
 
     private void Redraw()
     {
         ShownKind = MatchLoadSettings.KindIndex;
+        ShownPinBottom = MatchLoadSettings.PinBottom;
         Color colour = ShownAlliance == Alliance.Blue ? PinBlue : PinRed;
         string colourWord = ShownAlliance == Alliance.Blue ? "blue" : "red";
-        Draw(chipArt, MatchLoadKind.All[ShownKind], colour);
+        Draw(chipArt, MatchLoadSettings.Kind, colour);
         for (int i = 0; i < Tiles.Length; i++)
         {
-            MatchLoadKind kind = MatchLoadKind.All[i];
+            MatchLoadKind kind = MatchLoadKind.All[i].WithPinBottom(ShownPinBottom);
             Draw(tileArt[i], kind, colour);
-            captions[i].text = kind.Pieces == MatchLoadPieces.Stack ? $"{kind.PinWords(colourWord)}\n{kind.CupWords}"
+            captions[i].text = kind.Pieces == MatchLoadPieces.Stack ? kind.StackWords(colourWord)
                              : kind.Pieces == MatchLoadPieces.Pin ? kind.PinWords(colourWord) : kind.CupWords;
             Tiles[i].GetComponent<Image>().color = i == ShownKind ? chosenColour : tileColour;
         }
+        for (int i = 0; i < Switch.Length; i++)
+            Switch[i].GetComponent<Image>().color = (i == 1) == ShownPinBottom ? chosenColour : tileColour;
     }
 
     // The load as pieces of colour in `art`, bottom-centred, at one scale for every load so a pin alone
@@ -139,7 +165,9 @@ public sealed class MatchLoadPicker : MonoBehaviour
             else DestroyImmediate(old);
         }
         float unit = art.sizeDelta.y / StackLength;
-        float pinBottom = kind.Pieces == MatchLoadPieces.Stack ? HalfLength : 0f;
+        bool stack = kind.Pieces == MatchLoadPieces.Stack;
+        float pinBottom = stack && !kind.PinBottom ? HalfLength : 0f;   // in the cup's upper half
+        float cupBottom = stack && kind.PinBottom ? HalfLength : 0f;    // on the pin's upper half
         if (kind.HasPin)
         {
             Color lower = kind.ColourUp ? PinYellow : colour, upper = kind.ColourUp ? colour : PinYellow;
@@ -149,8 +177,8 @@ public sealed class MatchLoadPicker : MonoBehaviour
         if (kind.HasCup)
         {
             // Over the pin, so a grey half hides the pin end inside it and a clear one shows it.
-            CupHalf(art, "CupLower", !kind.GreyUp, unit, 0f);
-            CupHalf(art, "CupUpper", kind.GreyUp, unit, HalfLength);
+            CupHalf(art, "CupLower", !kind.GreyUp, unit, cupBottom);
+            CupHalf(art, "CupUpper", kind.GreyUp, unit, cupBottom + HalfLength);
         }
     }
 
@@ -203,6 +231,31 @@ public sealed class MatchLoadPicker : MonoBehaviour
         title.rectTransform.offsetMin = new Vector2(Padding + 4f, -Padding - TitleHeight);
         title.rectTransform.offsetMax = new Vector2(-Padding, -Padding);
         title.color = new Color(textColour.r, textColour.g, textColour.b, 0.62f);
+        title.verticalAlignment = VerticalAlignmentOptions.Middle;
+
+        // The flip switch, right of the title.
+        Switch = new Button[SwitchWords.Length];
+        for (int i = 0; i < SwitchWords.Length; i++)
+        {
+            RectTransform half = NewRect(i == 0 ? "CupOnBottom" : "PinOnBottom", Choices);
+            half.anchorMin = half.anchorMax = half.pivot = new Vector2(1f, 1f);
+            half.sizeDelta = SwitchHalfSize;
+            half.anchoredPosition = new Vector2(-Padding - (SwitchWords.Length - 1 - i) * (SwitchHalfSize.x + SwitchGap), -Padding);
+            Image halfBack = half.gameObject.AddComponent<Image>();
+            halfBack.sprite = fill;
+            halfBack.type = Image.Type.Sliced;
+            halfBack.color = tileColour;
+            Button button = half.gameObject.AddComponent<Button>();
+            button.targetGraphic = halfBack;
+            bool pinBottom = i == 1;
+            button.onClick.AddListener(() => Flip(pinBottom));
+            Switch[i] = button;
+
+            TMP_Text words = NewText("Label", half, SwitchWords[i], 17f, TextAlignmentOptions.Center);
+            words.rectTransform.anchorMin = Vector2.zero;
+            words.rectTransform.anchorMax = Vector2.one;
+            words.rectTransform.offsetMin = words.rectTransform.offsetMax = Vector2.zero;
+        }
 
         Tiles = new Button[count];
         tileArt = new RectTransform[count];

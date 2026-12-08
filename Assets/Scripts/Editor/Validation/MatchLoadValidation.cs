@@ -6,10 +6,13 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using Look = PieceHalves.Look;
 
-// The match loads the loaders drop: each of MatchLoadKind's eight from each of the full field's four
-// loaders, made by the loader's own Spawn (the prefab, then MatchLoadShaper).
+// The match loads the loaders drop: each of MatchLoadKind's eight, and the four stacks flipped (pin at
+// the bottom), from each of the full field's four loaders, made by the loader's own Spawn (the prefab,
+// then MatchLoadShaper).
 //
-//   - The kinds: four stacks, two pins, two cups, every way up once; the choice survives a save.
+//   - The kinds: four stacks, two pins, two cups, every way up once; the choice survives a save. The
+//     flip switch turns the stacks over and only the stacks, and survives a save too.
+//   - A flipped stack has the pin under the cup, its bottom at the loader's mouth where the stack's was.
 //   - Each spawn holds the pieces asked for, each the way up asked for (read off the halves' materials,
 //     PieceHalves), the pin in the loader's colour.
 //   - A pin or a cup alone starts at the loader's mouth, where the stack's bottom was.
@@ -83,27 +86,53 @@ public static class MatchLoadValidation
         };
         checks.That(all.Length == 8 && keys.Distinct().Count() == 8 && wanted.All(keys.Contains),
             $"The kinds are the four stacks, two pins and two cups, each once ({string.Join(", ", keys)})");
-        checks.That(all[0].Pieces == MatchLoadPieces.Stack && all[0].ColourUp && !all[0].GreyUp,
-            $"The first kind, the default, is the prefab's own stack: pin colour up, cup clear up (it is {Key(all[0])})");
+        checks.That(all[0].Pieces == MatchLoadPieces.Stack && all[0].ColourUp && !all[0].GreyUp && !all[0].PinBottom,
+            $"The first kind, the default, is the prefab's own stack: pin colour up, cup clear up, cup at the bottom (it is {Key(all[0])})");
+        string flipped = string.Join(" ", all.Select(k => k.WithPinBottom(true)).Select(k => k.PinBottom ? "flip" : "same"));
+        bool flipsRight = all.All(k => !k.PinBottom && k.WithPinBottom(true).PinBottom == (k.Pieces == MatchLoadPieces.Stack) &&
+                                       Key(k.WithPinBottom(true)) == Key(k) && !k.WithPinBottom(true).WithPinBottom(false).PinBottom);
+        checks.That(flipsRight,
+            $"The flip turns the four stacks over and nothing else, keeping which way up each piece is, and turns them back ({flipped})");
 
         // The choice is kept: write each, read it back. The player's own choice is put back after.
         bool had = PlayerPrefs.HasKey(MatchLoadSettings.KindPrefKey);
         int was = PlayerPrefs.GetInt(MatchLoadSettings.KindPrefKey, 0);
+        bool hadFlip = PlayerPrefs.HasKey(MatchLoadSettings.PinBottomPrefKey);
+        int wasFlip = PlayerPrefs.GetInt(MatchLoadSettings.PinBottomPrefKey, 0);
         try
         {
+            MatchLoadSettings.PinBottom = false;
             var read = new List<int>();
             for (int i = 0; i < all.Length; i++)
             {
                 MatchLoadSettings.KindIndex = i;
-                read.Add(PlayerPrefs.GetInt(MatchLoadSettings.KindPrefKey, -1) == i && Key(MatchLoadSettings.Kind) == keys[i] ? i : -1);
+                read.Add(PlayerPrefs.GetInt(MatchLoadSettings.KindPrefKey, -1) == i && Key(MatchLoadSettings.Kind) == keys[i] &&
+                         !MatchLoadSettings.Kind.PinBottom ? i : -1);
             }
             checks.That(read.SequenceEqual(Enumerable.Range(0, all.Length)),
                 $"Each kind chosen is saved and read back as itself ({string.Join(" ", read)})");
+
+            var flips = new List<string>();
+            foreach (bool on in new[] { true, false, true })
+            {
+                MatchLoadSettings.PinBottom = on;
+                MatchLoadSettings.KindIndex = 0;
+                bool stack = MatchLoadSettings.Kind.PinBottom;
+                MatchLoadSettings.KindIndex = System.Array.FindIndex(all, k => k.Pieces == MatchLoadPieces.Pin);
+                bool pin = MatchLoadSettings.Kind.PinBottom;
+                flips.Add(PlayerPrefs.GetInt(MatchLoadSettings.PinBottomPrefKey, -1) == (on ? 1 : 0) && MatchLoadSettings.PinBottom == on &&
+                          stack == on && !pin ? "ok" : $"wrong (saved {PlayerPrefs.GetInt(MatchLoadSettings.PinBottomPrefKey, -1)}, stack {stack}, pin {pin})");
+            }
+            checks.That(flips.All(f => f == "ok"),
+                $"The flip switch is saved and read back, on, off and on again, and the load it gives is a flipped stack but never a " +
+                $"flipped pin ({string.Join(", ", flips)})");
         }
         finally
         {
             if (had) PlayerPrefs.SetInt(MatchLoadSettings.KindPrefKey, was);
             else PlayerPrefs.DeleteKey(MatchLoadSettings.KindPrefKey);
+            if (hadFlip) PlayerPrefs.SetInt(MatchLoadSettings.PinBottomPrefKey, wasFlip);
+            else PlayerPrefs.DeleteKey(MatchLoadSettings.PinBottomPrefKey);
             PlayerPrefs.Save();
         }
     }
@@ -125,7 +154,9 @@ public static class MatchLoadValidation
         float mouth = Mathf.Min(MatchLoadShaper.Lowest(prefabPin), MatchLoadShaper.Lowest(prefabCup));
         Object.DestroyImmediate(prefab);
 
-        foreach (MatchLoadKind kind in MatchLoadKind.All)
+        IEnumerable<MatchLoadKind> kinds = MatchLoadKind.All.Concat(MatchLoadKind.All
+            .Where(k => k.Pieces == MatchLoadPieces.Stack).Select(k => k.WithPinBottom(true)));
+        foreach (MatchLoadKind kind in kinds)
         {
             string name = $"{loader.name} '{kind.ToString().Replace("colour", colour.ToString().ToLower())}'";
             GameObject load = loader.Spawn(kind, 0f);
@@ -148,6 +179,15 @@ public static class MatchLoadValidation
                     $"{name}: the pin and cup overlap {overlap:F3}, no more than the prefab's own stack ({prefabOverlap:F3}) " +
                     $"+ {OverlapAllowance}");
                 extra = $"overlap {overlap:F3} (prefab {prefabOverlap:F3})";
+                if (kind.PinBottom)
+                {
+                    float bottom = Mathf.Min(MatchLoadShaper.Lowest(pin), MatchLoadShaper.Lowest(cup));
+                    float pinBelow = Middle(cup).y - Middle(pin).y;
+                    checks.That(pinBelow > 0.5f && Mathf.Abs(MatchLoadShaper.Lowest(pin) - bottom) < 1e-4f && Mathf.Abs(bottom - mouth) <= AtMouth,
+                        $"{name}: the pin is at the bottom, its middle {pinBelow:F2} under the cup's, its lower end the stack's bottom, " +
+                        $"at the loader's mouth ({bottom:F2}, the prefab stack's {mouth:F2})");
+                    extra += $", pin {pinBelow:F2} under the cup";
+                }
             }
             else
             {
@@ -167,16 +207,17 @@ public static class MatchLoadValidation
             bool nested = true;
             if (kind.Pieces == MatchLoadPieces.Stack && pin != null && cup != null)
             {
+                // The pin's lower end inside the cup's top or, flipped, its upper end inside the cup's bottom.
                 Vector3 axis = Axis(cup), between = Middle(pin) - Middle(cup);
                 float off = (between - axis * Vector3.Dot(between, axis)).magnitude;
-                float into = MatchLoadShaper.Lowest(pin) - Top(cup);
-                nested = off <= OnAxis && into <= -InsideCup;
-                nest = $", the pin {off:F2} off the cup's axis and its lower end {-into:F2} inside";
+                float into = kind.PinBottom ? MatchLoadShaper.Lowest(cup) - Top(pin) : MatchLoadShaper.Lowest(pin) - Top(cup);
+                nested = off <= OnAxis && into <= -InsideCup && (Middle(pin).y < Middle(cup).y) == kind.PinBottom;
+                nest = $", the pin {off:F2} off the cup's axis, {(kind.PinBottom ? "under" : "over")} it and {-into:F2} inside";
             }
             checks.That(settled == asked && upright && nested,
                 $"{name}: 3 s after it spawned it still reads {asked} (reads {settled}), has not tipped over (pin {pinTilt:F0}, cup " +
                 $"{cupTilt:F0} degrees from upright, at most {Upright})" +
-                (kind.Pieces == MatchLoadPieces.Stack ? $" and is still nested (at most {OnAxis} off, at least {InsideCup} inside{nest})" : ""));
+                (kind.Pieces == MatchLoadPieces.Stack ? $" and is still nested the way it was made (at most {OnAxis} off, at least {InsideCup} inside{nest})" : ""));
             table.AppendLine($"  {name,-58} {reads,-34} {extra}; after 3 s {(settled == asked && upright && nested ? "as asked" : "NOT as asked")}" +
                              $", tilts {pinTilt:F0}/{cupTilt:F0}{nest}");
             Object.DestroyImmediate(load);

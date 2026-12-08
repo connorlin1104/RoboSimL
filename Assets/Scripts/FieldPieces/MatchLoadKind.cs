@@ -4,6 +4,11 @@ using UnityEngine;
 // them go in "separately or nested together", SG11), with each piece either way up. The pin is the
 // loader's alliance colour at one end and yellow at the other; the cup is grey at one end and clear at
 // the other. So eight loads: four stacks, two pins, two cups.
+//
+// A stack is the cup at the bottom with the pin in its upper end, as the match-load prefabs hold it, or
+// FLIPPED (PinBottom, Connor 2026-12-07): the pin at the bottom with the cup on its upper end, the same
+// four ways up. The picker's flip switch turns all four stacks over at once (MatchLoadSettings.PinBottom);
+// a pin or a cup alone has nothing to flip.
 public enum MatchLoadPieces { Stack, Pin, Cup }
 
 public readonly struct MatchLoadKind
@@ -11,16 +16,22 @@ public readonly struct MatchLoadKind
     public readonly MatchLoadPieces Pieces;
     public readonly bool ColourUp;   // the pin's alliance-coloured end up, else its yellow end
     public readonly bool GreyUp;     // the cup's grey end up, else its clear end
+    public readonly bool PinBottom;  // a stack with the pin at the bottom and the cup on it, else the cup at the bottom
 
-    private MatchLoadKind(MatchLoadPieces pieces, bool colourUp, bool greyUp)
+    private MatchLoadKind(MatchLoadPieces pieces, bool colourUp, bool greyUp, bool pinBottom = false)
     {
         Pieces = pieces;
         ColourUp = colourUp;
         GreyUp = greyUp;
+        PinBottom = pieces == MatchLoadPieces.Stack && pinBottom;
     }
 
     public bool HasPin => Pieces != MatchLoadPieces.Cup;
     public bool HasCup => Pieces != MatchLoadPieces.Pin;
+
+    // This load with its stack the cup-bottom way (false) or flipped, pin at the bottom (true). A pin or
+    // a cup alone comes back as it is.
+    public MatchLoadKind WithPinBottom(bool pinBottom) => new MatchLoadKind(Pieces, ColourUp, GreyUp, pinBottom);
 
     // In the order the picker shows them. The first is what the loaders always dropped: the
     // match-load prefabs hold the cup grey end down with the pin's yellow end in its clear end.
@@ -40,7 +51,11 @@ public readonly struct MatchLoadKind
     public string PinWords(string colour) => $"Pin: {(ColourUp ? colour : "yellow")} up";
     public string CupWords => $"Cup: {(GreyUp ? "grey" : "clear")} up";
 
-    public override string ToString() => Pieces == MatchLoadPieces.Stack ? $"{PinWords("colour")}, {CupWords}"
+    // A stack's two lines, the top piece first: the pin over the cup, or the cup over the pin.
+    public string StackWords(string colour) => PinBottom ? $"{CupWords}\n{PinWords(colour)}" : $"{PinWords(colour)}\n{CupWords}";
+
+    public override string ToString() => Pieces == MatchLoadPieces.Stack
+                                           ? $"{PinWords("colour")}, {CupWords}{(PinBottom ? ", pin at the bottom" : "")}"
                                        : Pieces == MatchLoadPieces.Pin ? PinWords("colour") : CupWords;
 }
 
@@ -69,12 +84,30 @@ public static class MatchLoadShaper
 
         if (!kind.HasPin) Remove(ref pin);
         if (!kind.HasCup) Remove(ref cup);
+
+        // A flipped stack is the prefab's stack turned over as one: each piece is first turned to the
+        // OTHER way up from the one asked for, and turning the pair over then puts both right.
+        bool flip = kind.PinBottom && pin != null && cup != null;
+        bool colourUp = kind.ColourUp != flip, greyUp = kind.GreyUp != flip;
         if (pin != null && PieceHalves.TryRead(pin, Vector3.up, out _, out PieceHalves.Look pinTop) &&
-            (pinTop != PieceHalves.Look.Yellow) != kind.ColourUp)
+            (pinTop != PieceHalves.Look.Yellow) != colourUp)
             Turn(pin);
         if (cup != null && PieceHalves.TryRead(cup, Vector3.up, out _, out PieceHalves.Look cupTop) &&
-            (cupTop == PieceHalves.Look.Opaque) != kind.GreyUp)
+            (cupTop == PieceHalves.Look.Opaque) != greyUp)
             Turn(cup);
+
+        // Over as one: half a turn of both pieces about the CUP's own line (so the cup's walls land where
+        // its walls were), which carries the pin round with it, nested exactly as it was. Then down (or up)
+        // to put the stack's new bottom, the pin's lower end, where its old bottom was.
+        if (flip)
+        {
+            Vector3 line = Line(cup, out Vector3 middle);
+            cup.transform.RotateAround(middle, line, 180f);
+            pin.transform.RotateAround(middle, line, 180f);
+            Vector3 drop = Vector3.up * (bottom - Mathf.Min(Lowest(pin), Lowest(cup)));
+            cup.transform.position += drop;
+            pin.transform.position += drop;
+        }
 
         // A piece alone goes down to where the stack's bottom was, the mouth of the loader, rather than
         // hanging where it sat in the stack.
@@ -89,10 +122,18 @@ public static class MatchLoadShaper
     // piece of the same name turned the same way, which every load from one loader is.
     public static void Turn(Rigidbody piece)
     {
+        if (piece.GetComponentsInChildren<BoxCollider>().Length == 0) return;
+        Vector3 line = Line(piece, out Vector3 middle);
+        piece.transform.RotateAround(middle, line, 180f);
+    }
+
+    // The level line Turn turns `piece` about, and the middle it goes through.
+    private static Vector3 Line(Rigidbody piece, out Vector3 middle)
+    {
         BoxCollider[] boxes = piece.GetComponentsInChildren<BoxCollider>();
-        if (boxes.Length == 0) return;
+        middle = Vector3.zero;
+        if (boxes.Length == 0) return Vector3.right;
         var corners = new Vector3[boxes.Length * 8];
-        Vector3 middle = Vector3.zero;
         for (int b = 0; b < boxes.Length; b++)
             for (int c = 0; c < 8; c++)
             {
@@ -133,7 +174,7 @@ public static class MatchLoadShaper
             }
             Lines[key] = bestLine;
         }
-        piece.transform.RotateAround(middle, bestLine, 180f);
+        return bestLine;
     }
 
     private static readonly System.Collections.Generic.Dictionary<(string, Quaternion), Vector3> Lines =

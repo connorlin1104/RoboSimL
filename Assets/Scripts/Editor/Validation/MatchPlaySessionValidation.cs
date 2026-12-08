@@ -239,6 +239,37 @@ public static class MatchPlaySessionValidation
         Claim(!picker.IsOpen && Marked(yellowPin),
             $"...and the button opens and closes the panel, which marks the new choice (marked '{MarkedTiles()}', wanted {yellowPin})");
 
+        // The flip switch (Connor, 12-07): "Pin on bottom" turns the four stacks over, is saved, and leaves
+        // the panel open; a pin alone is untouched. A switch half is marked in the chosen tile's colour.
+        picker.Chip.onClick.Invoke();
+        yield return null;
+        int stackTile = Array.FindIndex(MatchLoadKind.All, k => k.Pieces == MatchLoadPieces.Stack);
+        Color chosen = Fill(yellowPin), plain = Fill(stackTile);
+        Color Half(int i) => picker.Switch[i].GetComponent<Image>().color;
+        string Caption(int tile) => picker.Tiles[tile].GetComponentInChildren<TMP_Text>(true).text;
+        float Y(int tile, string part) => picker.Tiles[tile].transform.Find("Load")?.Find(part) is RectTransform r ? r.anchoredPosition.y : float.NaN;
+        string Drawn(int tile) => $"pin halves at {Y(tile, "PinLower"):0}/{Y(tile, "PinUpper"):0}, cup halves at {Y(tile, "CupLower"):0}/{Y(tile, "CupUpper"):0}";
+        Claim(picker.Switch.Length == 2 && !picker.ShownPinBottom && Half(0) == chosen && Half(1) == plain &&
+              Caption(stackTile).StartsWith("Pin:") && Y(stackTile, "PinLower") > Y(stackTile, "CupLower"),
+            $"The panel has the flip switch, on 'Cup on bottom' to start, and a stack tile shows the pin over the cup ({picker.Switch.Length} " +
+            $"halves, pin at the bottom {picker.ShownPinBottom}, caption '{Caption(stackTile).Replace("\n", " / ")}', {Drawn(stackTile)})");
+        string pinCaption = Caption(yellowPin);
+        picker.Switch[1].onClick.Invoke();
+        yield return null;
+        Claim(picker.IsOpen && MatchLoadSettings.PinBottom && picker.ShownPinBottom && Half(1) == chosen && Half(0) == plain &&
+              Caption(stackTile).StartsWith("Cup:") && Y(stackTile, "PinLower") < Y(stackTile, "CupLower") &&
+              Caption(yellowPin) == pinCaption && MatchLoadSettings.KindIndex == yellowPin,
+            $"Tapping 'Pin on bottom' flips the stacks, the cup now over the pin, saves it and keeps the panel open; the chosen pin " +
+            $"alone is untouched (open {picker.IsOpen}, saved {MatchLoadSettings.PinBottom}, caption " +
+            $"'{Caption(stackTile).Replace("\n", " / ")}', {Drawn(stackTile)}, pin tile '{Caption(yellowPin)}')");
+        picker.Switch[0].onClick.Invoke();
+        yield return null;
+        Claim(picker.IsOpen && !MatchLoadSettings.PinBottom && Half(0) == chosen && Caption(stackTile).StartsWith("Pin:") &&
+              Y(stackTile, "PinLower") > Y(stackTile, "CupLower"),
+            $"...and 'Cup on bottom' turns them back (saved {MatchLoadSettings.PinBottom}, caption '{Caption(stackTile).Replace("\n", " / ")}', " +
+            $"{Drawn(stackTile)})");
+        picker.Chip.onClick.Invoke();
+
         Doing = "match loading at RedSouth";
         MatchLoaderController loader = Object.FindObjectsByType<MatchLoaderController>(FindObjectsInactive.Exclude)
             .FirstOrDefault(l => l.name.EndsWith("RedSouth"));
@@ -350,8 +381,8 @@ public static class MatchPlaySessionValidation
         Clashes(canvas, canvasRect, scaler, "timer on", choices, hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel);
         hud.Picker.Open();
         Rect choicesOn = On(hud.Picker.Choices);
-        Claim(Near(loadOn.yMin - choicesOn.yMax, MatchHud.Gap) && Near(choicesOn.center.x, homeOn.center.x),
-            $"...and the picker's panel opens centred {MatchHud.Gap} under Match Load's line (panel {Show(choicesOn)})");
+        Claim(Near(loadOn.yMin - choicesOn.yMax, MatchHud.Gap) && Near(choicesOn.center.x, loadOn.center.x),
+            $"...and the picker's panel opens centred on Match Load, {MatchHud.Gap} under its line (panel {Show(choicesOn)})");
         Clashes(canvas, canvasRect, scaler, "timer on and the picker open", choices, hud.Picker.Choices);
         hud.Picker.Close();
 

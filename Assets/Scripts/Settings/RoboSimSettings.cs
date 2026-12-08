@@ -292,7 +292,21 @@ public static class MatchLoadSettings
         }
     }
 
-    public static MatchLoadKind Kind => MatchLoadKind.All[KindIndex];
+    // The picker's flip switch: every stack the pin-at-the-bottom way (MatchLoadKind.PinBottom). Kept
+    // like the kind. Off by default, the cup at the bottom as the prefabs hold it.
+    public const string PinBottomPrefKey = "MatchLoadPinBottom";
+
+    public static bool PinBottom
+    {
+        get => PlayerPrefs.GetInt(PinBottomPrefKey, 0) != 0;
+        set
+        {
+            PlayerPrefs.SetInt(PinBottomPrefKey, value ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+    }
+
+    public static MatchLoadKind Kind => MatchLoadKind.All[KindIndex].WithPinBottom(PinBottom);
 }
 
 // Which end of the robot the drive controls treat as "front". Off (default): forward stick drives

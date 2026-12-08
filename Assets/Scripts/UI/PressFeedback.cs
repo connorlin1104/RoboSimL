@@ -93,6 +93,25 @@ public class PressFeedback : MonoBehaviour, IPointerDownHandler, IPointerUpHandl
         if (target.targetGraphic != null) target.targetGraphic.color = color;
     }
 
+    // Move a button that MAY have press feedback on it to a new resting place.
+    //
+    // Use this anywhere a script moves a control at runtime, rather than writing anchoredPosition
+    // directly. Awake reads the resting place once and Update springs the button back to it, so a
+    // button moved straight on its RectTransform slides back where it was the next time Update runs.
+    // The same trap as Tint: MatchHud moved Match Load down a line to make room for the clock, and
+    // Match Load slid straight back up under it, because MatchLoadButton retints itself every frame
+    // and so keeps its feedback awake (Connor, 2026-12-07: "the Timer when activated is right on top
+    // of the matchload button").
+    public static void Place(RectTransform target, Vector2 at)
+    {
+        if (target == null) return;
+        target.anchoredPosition = at;
+        PressFeedback feedback = target.GetComponent<PressFeedback>();
+        if (feedback == null || !feedback.hasAwoken) return;   // Awake will read the new place itself
+        feedback.basePos = at;
+        feedback.settled = false;
+    }
+
     void Awake()
     {
         rect = (RectTransform)transform;

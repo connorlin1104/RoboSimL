@@ -198,6 +198,18 @@ public static class MatchClockSessionValidation
         foreach (object _ in Hold(0.3f, () => Hands(0f, false, true))) yield return null;
         foreach (object _ in Hold(0.3f, () => Hands(0f, false, false))) yield return null;
 
+        // Match Load and the picker a line under the clock, and STAYING there with the game running: Match
+        // Load's press feedback used to spring it back to where it rested at load, up on top of the clock,
+        // a frame or two after the HUD moved it (Connor, 2026-12-07).
+        Rect clockAt = InCanvas(hud.ClockPanel);
+        Rect loadAt = hud.MatchLoad != null ? InCanvas(hud.MatchLoad) : default;
+        Rect pickerAt = hud.Picker != null ? InCanvas((RectTransform)hud.Picker.transform) : default;
+        Claim(hud.MatchLoad != null && hud.Picker != null && !loadAt.Overlaps(clockAt) &&
+              Mathf.Abs(clockAt.yMin - loadAt.yMax - MatchHud.Gap) < 0.5f && Mathf.Abs(clockAt.center.x - loadAt.center.x) < 0.5f &&
+              Mathf.Abs(pickerAt.xMin - loadAt.xMax - MatchHud.Gap) < 0.5f && Mathf.Abs(pickerAt.yMax - loadAt.yMax) < 0.5f,
+            $"{Time.time - started:0.0} s into the match, Match Load is still centred {MatchHud.Gap} under the clock and not on it, with " +
+            $"the picker {MatchHud.Gap} right of it (canvas units: clock {Show(clockAt)}, Match Load {Show(loadAt)}, picker {Show(pickerAt)})");
+
         int wrongClock = 0, frames = 0;
         string firstWrong = null;
         bool aiSent = false, playerGoing = false;
@@ -622,4 +634,16 @@ public static class MatchClockSessionValidation
     private static float WheelCommands(params RobotMotorController[] robots) =>
         robots.SelectMany(r => r.leftWheels.Concat(r.rightWheels)).Where(w => w != null)
             .Select(w => Mathf.Abs(w.xDrive.targetVelocity)).DefaultIfEmpty(0f).Max();
+
+    // Where a HUD element is on its Canvas, in canvas units.
+    private static Rect InCanvas(RectTransform rect)
+    {
+        var corners = new Vector3[4];
+        rect.GetWorldCorners(corners);
+        Transform canvas = rect.GetComponentInParent<Canvas>().rootCanvas.transform;
+        Vector3 min = canvas.InverseTransformPoint(corners[0]), max = canvas.InverseTransformPoint(corners[2]);
+        return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+    }
+
+    private static string Show(Rect r) => $"x {r.xMin:0} to {r.xMax:0}, y {r.yMin:0} to {r.yMax:0}";
 }

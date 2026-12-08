@@ -78,7 +78,10 @@ public sealed class MatchHud : MonoBehaviour
             enabled = false;
             return;
         }
-        MatchLoad = Find(MatchLoadButtonName);
+        // Looked up among Reset's siblings, inactive ones too: with Automatic Matchloading on, Match Load
+        // switches itself off in its own Start, which may run before this one, and GameObject.Find skips
+        // an inactive object, so whether the picker took its place used to depend on which Start ran first.
+        MatchLoad = reset.parent != null ? reset.parent.Find(MatchLoadButtonName) as RectTransform : null;
         TMP_Text fontFrom = MatchLoad != null ? MatchLoad.GetComponentInChildren<TMP_Text>(true) : null;
         if (fontFrom == null) fontFrom = reset.parent.GetComponentInChildren<TMP_Text>(true);
         font = fontFrom != null ? fontFrom.font : TMP_Settings.defaultFontAsset;
@@ -102,7 +105,7 @@ public sealed class MatchHud : MonoBehaviour
         if (Picker != null)
         {
             var pickerRect = (RectTransform)Picker.transform;
-            if (MatchLoadSettings.Automatic && MatchLoad != null) pickerRect.anchoredPosition = matchLoadAt;
+            if (MatchLoadSettings.Automatic && MatchLoad != null) PressFeedback.Place(pickerRect, matchLoadAt);
             pickerAt = pickerRect.anchoredPosition;
         }
 
@@ -150,13 +153,15 @@ public sealed class MatchHud : MonoBehaviour
 
     // The second line under the row: the clock with Match Load and the picker a line under it in a timed
     // match, Match Load and the picker alone otherwise. Public so the validator can lay out both and look at each.
+    // Moved through PressFeedback.Place: Match Load's press feedback springs it back to wherever it rested
+    // when the scene loaded, so a plain write lasted one frame and left it on top of the clock.
     public void Arrange(bool timed)
     {
         arrangedTimed = timed;
         ClockPanel.gameObject.SetActive(timed);
         var down = new Vector2(0f, timed ? -(ClockSize.y + Gap) : 0f);
-        if (MatchLoad != null) MatchLoad.anchoredPosition = matchLoadAt + down;
-        if (Picker != null) ((RectTransform)Picker.transform).anchoredPosition = pickerAt + down;
+        if (MatchLoad != null) PressFeedback.Place(MatchLoad, matchLoadAt + down);
+        if (Picker != null) PressFeedback.Place((RectTransform)Picker.transform, pickerAt + down);
     }
 
     public static string Label(string alliance, int points) => $"<size={WordSize}>{alliance}</size> {points}";
