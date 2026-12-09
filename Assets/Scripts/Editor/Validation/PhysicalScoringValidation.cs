@@ -12,12 +12,13 @@ using Object = UnityEngine.Object;
 // colliders really do stack pieces where the goal reader, GoalStack, looks for them, and that the
 // reader counts only what is really in its place.
 //
-// On one of SampleScene's neutral goals and its own pieces AS SAVED (0.01 walls, ContinuousDynamic),
-// in edit mode, stepped by hand with PhysicalScoringProbe's rig. Nothing is saved.
+// On one of SampleScene's neutral goals and its own pieces AS SAVED (0.01 walls), woken the way Play
+// wakes them, in edit mode, stepped by hand with PhysicalScoringProbe's rig. Nothing is saved.
 //
 // Claims:
-//   0. The pieces are saved ContinuousDynamic: at 0.01 thick, the walls let a fast piece through
-//      without it (the probe's V0, Discrete, clipped 29 drops of 72).
+//   0. Every piece is saved GamePiece.CollisionMode (continuous: at 0.01 thick, the walls let a fast
+//      piece through without it; the probe's V0, Discrete, clipped 29 drops of 72), and carries the
+//      MinHeightClamp that gives it GamePiece.SolverIterations as it wakes (Unity does not save them).
 //   1. Lowered gently, a pin in the empty pocket, a cup on it and a pin in that cup, then a cup and a
 //      pin more, each come to rest on the axis, upright, still and inside nothing, right way up or
 //      turned over alike, at the height GoalStack.TryGetSeat says, and the goal counts each as it
@@ -66,14 +67,23 @@ public static class PhysicalScoringValidation
             Rigidbody p0 = w.pins[0], p1 = w.pins[1], p2 = w.pins[2], pd = w.pins[3];
             Rigidbody c0 = w.cups[0], c1 = w.cups[1], cd = w.cups[2];
 
-            // 0. As saved.
-            Rigidbody notDynamic = w.pins.Concat(w.cups).FirstOrDefault(rb => rb.collisionDetectionMode != CollisionDetectionMode.ContinuousDynamic);
-            ValidationUtil.Assert(notDynamic == null,
-                $"0. {notDynamic?.name} is saved {notDynamic?.collisionDetectionMode}: a piece must be ContinuousDynamic or a fast one goes " +
-                "through the 0.01 walls (TunePiecePhysics.RunBatch sets it).");
-            checks++;
+            // 0. As saved, and as woken.
+            Rigidbody[] all = Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude)
+                .Where(rb => GamePiece.IsPiece(rb.gameObject) && !rb.isKinematic).ToArray();
+            Rigidbody wrongMode = all.FirstOrDefault(rb => rb.collisionDetectionMode != GamePiece.CollisionMode);
+            ValidationUtil.Assert(wrongMode == null,
+                $"0. {wrongMode?.name} is saved {wrongMode?.collisionDetectionMode}, not {GamePiece.CollisionMode}: at 0.01 thick the walls " +
+                "let a fast piece through without continuous detection (TunePiecePhysics.RunBatch sets it).");
+            Rigidbody unsolved = all.FirstOrDefault(rb => rb.solverIterations != GamePiece.SolverIterations ||
+                                                          rb.solverVelocityIterations != GamePiece.SolverVelocityIterations);
+            ValidationUtil.Assert(unsolved == null,
+                $"0. Woken as Play wakes it, {unsolved?.name} runs {unsolved?.solverIterations}/{unsolved?.solverVelocityIterations} solver " +
+                $"iterations, not {GamePiece.SolverIterations}/{GamePiece.SolverVelocityIterations}: a pressed stack comes apart " +
+                $"(MinHeightClamp.Awake sets them{(unsolved != null && unsolved.GetComponent<MinHeightClamp>() == null ? "; this piece has no MinHeightClamp" : "")}).");
+            checks += 2;
             for (int i = 0; i < 150; i++) Physics.Simulate(Dt);   // let the freshly loaded field fall asleep
-            report.AppendLine($"  0. {goal.name}; its pieces cleared, {w.pins.Length} pins and {w.cups.Length} cups from the field, all ContinuousDynamic");
+            report.AppendLine($"  0. {goal.name}; its pieces cleared, {w.pins.Length} pins and {w.cups.Length} cups from the field; all {all.Length} " +
+                              $"pieces {GamePiece.CollisionMode}, {GamePiece.SolverIterations}/{GamePiece.SolverVelocityIterations} once awake");
 
             // Lowers `piece` into the next place up, onto whatever tops out at `onTop`, and checks it
             // is there: at rest on the axis, upright, inside nothing, where the goal said, and counted.

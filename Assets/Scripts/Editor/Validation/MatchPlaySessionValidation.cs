@@ -291,6 +291,17 @@ public static class MatchPlaySessionValidation
         Claim(dropped.Length == 1 && dropped[0].name.StartsWith("Pin") && reads.EndsWith("Red/Yellow"),
             $"Match Load at RedSouth drops what was chosen, a red/yellow pin alone with its yellow end up (dropped: {reads})");
 
+        // Unity saves a piece's collision mode but not its solver iterations: MinHeightClamp.Awake sets those,
+        // on the field's pieces as Play starts and on a match load as it spawns (GamePiece.ApplySolver).
+        Rigidbody[] pieces = Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude)
+            .Where(b => GamePiece.IsPiece(b.gameObject) && !b.isKinematic).ToArray();
+        Rigidbody unlike = pieces.FirstOrDefault(b => b.collisionDetectionMode != GamePiece.CollisionMode ||
+            b.solverIterations != GamePiece.SolverIterations || b.solverVelocityIterations != GamePiece.SolverVelocityIterations);
+        Claim(dropped.Length == 1 && pieces.Contains(dropped[0]) && unlike == null,
+            $"Every loose piece in Play, the match load included, runs {GamePiece.CollisionMode} with {GamePiece.SolverIterations}/" +
+            $"{GamePiece.SolverVelocityIterations} solver iterations ({pieces.Length} pieces" +
+            (unlike != null ? $"; {unlike.name} runs {unlike.collisionDetectionMode}, {unlike.solverIterations}/{unlike.solverVelocityIterations})" : ")"));
+
         foreach (object _ in Park(root, home, homeRotation)) yield return null;
     }
 

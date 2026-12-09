@@ -160,6 +160,7 @@ public static class MatchLoadValidation
         {
             string name = $"{loader.name} '{kind.ToString().Replace("colour", colour.ToString().ToLower())}'";
             GameObject load = loader.Spawn(kind, 0f);
+            TestRobot.WakePieces(load);   // what Play does as it spawns: the pieces' solver iterations
             Physics.SyncTransforms();
             Rigidbody[] bodies = load.GetComponentsInChildren<Rigidbody>();
             Rigidbody pin = bodies.FirstOrDefault(b => b.name.StartsWith("Pin"));

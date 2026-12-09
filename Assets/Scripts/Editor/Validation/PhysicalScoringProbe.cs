@@ -53,6 +53,7 @@ public static class PhysicalScoringProbe
         public bool loftPocket, loftCups;   // V5: inner surfaces lofted from the DRAWN mesh (see Loft)
         public bool funnel;                 // V6: pocket = the wider of today's collider and the mesh, rim chamfer included
         public bool asSaved;                // the scene's own colliders and collision modes, untouched (PhysicalScoringValidation)
+        public int iterations;              // solver position iterations per piece (velocity = 1/6 of it); 0 = the project's 6/1
     }
 
     internal static readonly Variant AsSaved = new Variant { name = "saved", label = "the scene as saved", asSaved = true };
@@ -62,6 +63,9 @@ public static class PhysicalScoringProbe
         new Variant { name = "V0", label = "as shipped: 0.01 walls, Discrete", mode = CollisionDetectionMode.Discrete },
         new Variant { name = "V1", label = "0.01 walls, ContinuousSpeculative", mode = CollisionDetectionMode.ContinuousSpeculative },
         new Variant { name = "V2", label = "0.01 walls, ContinuousDynamic", mode = CollisionDetectionMode.ContinuousDynamic },
+        // 12-07 (StackLoadProbe): Speculative pieces with 12/2 solver iterations hold a pressed stack together.
+        new Variant { name = "V1i", label = "0.01 walls, ContinuousSpeculative, 12/2 solver iterations on the pieces",
+                      mode = CollisionDetectionMode.ContinuousSpeculative, iterations = 12 },
         new Variant { name = "V3s", label = "cup + pocket walls 0.04 (grown outward), solid pins, ContinuousSpeculative",
                       mode = CollisionDetectionMode.ContinuousSpeculative, wall = 0.04f, solidPins = true },
         new Variant { name = "V3d", label = "cup + pocket walls 0.04 (grown outward), solid pins, ContinuousDynamic",
@@ -313,7 +317,10 @@ public static class PhysicalScoringProbe
         if (w.pins.Length < 4 || w.cups.Length < 3) throw new InvalidOperationException("Not enough loose pins and cups on the field.");
         foreach (Rigidbody rb in Probe(w)) w.frames[rb] = FrameOf(rb);
 
-        if (!v.asSaved) foreach (Rigidbody rb in pieces) rb.collisionDetectionMode = v.mode;
+        if (v.asSaved) TestRobot.WakePieces();   // what Play gives each piece as it starts: its solver iterations
+        else foreach (Rigidbody rb in pieces) rb.collisionDetectionMode = v.mode;
+        if (v.iterations > 0)
+            foreach (Rigidbody rb in pieces) { rb.solverIterations = v.iterations; rb.solverVelocityIterations = v.iterations / 6; }
         if (v.wall > 0f)
         {
             ThickenRing(w.pocket.OfType<BoxCollider>(), w.anchor.position, w.up, v.wall);
@@ -1017,7 +1024,7 @@ public static class PhysicalScoringProbe
         return max;
     }
 
-    private static void Pose(World w, Rigidbody rb, bool flipped, float roll, float tilt, Vector3 com)
+    internal static void Pose(World w, Rigidbody rb, bool flipped, float roll, float tilt, Vector3 com)
     {
         Frame f = w.frames[rb];
         Vector3 axis = flipped ? -w.up : w.up;
@@ -1095,11 +1102,11 @@ public static class PhysicalScoringProbe
         return sum / boxes.Count;
     }
 
-    private static float Height(World w, Rigidbody rb) => Vector3.Dot(rb.worldCenterOfMass - w.anchor.position, w.up);
+    internal static float Height(World w, Rigidbody rb) => Vector3.Dot(rb.worldCenterOfMass - w.anchor.position, w.up);
 
-    private static float AxisDist(World w, Vector3 point) => Vector3.ProjectOnPlane(point - w.anchor.position, w.up).magnitude;
+    internal static float AxisDist(World w, Vector3 point) => Vector3.ProjectOnPlane(point - w.anchor.position, w.up).magnitude;
 
-    private static float Tilt(World w, Rigidbody rb)
+    internal static float Tilt(World w, Rigidbody rb)
     {
         Vector3 axis = rb.transform.TransformDirection(w.frames[rb].axis);
         return Mathf.Min(Vector3.Angle(axis, w.up), Vector3.Angle(axis, -w.up));
@@ -1107,7 +1114,7 @@ public static class PhysicalScoringProbe
 
     internal static float MaxUp(IEnumerable<Collider> colliders, Vector3 up) => colliders.Max(c => Extreme(c.bounds, up, true));
 
-    private static float MinUp(IEnumerable<Collider> colliders, Vector3 up) => colliders.Min(c => Extreme(c.bounds, up, false));
+    internal static float MinUp(IEnumerable<Collider> colliders, Vector3 up) => colliders.Min(c => Extreme(c.bounds, up, false));
 
     private static float Extreme(Bounds b, Vector3 up, bool max)
     {
@@ -1116,7 +1123,7 @@ public static class PhysicalScoringProbe
         return max ? centre + reach : centre - reach;
     }
 
-    private static float MaxPenetration(List<Collider> mine, List<Collider> others)
+    internal static float MaxPenetration(List<Collider> mine, List<Collider> others)
     {
         float max = 0f;
         foreach (Collider a in mine)

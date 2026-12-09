@@ -499,7 +499,47 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - Found on the way, NOT fixed:
     - Stacks lean. A cup on a pin rests up to 0.08 off the axis, so the top of a 3-piece stack can be 0.1 off.
     - Pieces seated off-centre can chatter on each other (0.1 units/s, 0.5 rad/s) for up to 5 s before they sleep.
-    - A held cup pressed rim to rim onto a cup goes 0.10 to 0.15 into it, and squeezes it off its pin. Slow or fast: the lift presses at its motor's stall torque, and the walls are 0.01 thick.
+    - A held cup pressed rim to rim onto a cup goes 0.10 to 0.15 into it, and squeezes it off its pin. Slow or fast: the lift presses at its motor's stall torque, and the walls are 0.01 thick. (Fixed in step 4, below.)
+  - **Step 4 — Connor drove it** (12-07): "everything is good", pins "really well and very realistic". Three physics complaints:
+    - A knocked tower "falling in slow motion like it's trying to stay together", and it lags.
+    - Lowering far into a stack: "the robot seemingly breaks, lags, and the robot and game objects go flying everywhere".
+    - Cups "still ghost like": a held cup lowered onto the top of a goal stack goes through it.
+  - Measured first (`StackLoadProbe`, new, edit mode, asserts nothing):
+    - ContinuousDynamic pieces cause the first two. A 5-stack hit at 3 or 9 u/s does not fall in 4 s; pressed pieces fly at 100 to 155 u/s.
+    - With Speculative pieces: the tower falls in 1 to 1.5 s; nothing pressed passes 10 u/s. Step cost was never the problem (0.3 to 0.5 ms).
+    - The press is the third: v3's lift pressed with up to 5000 per stage, about 4x its weight, and its hidden driver ran on to the bottom while held.
+      - The stage drives are `Target` drives: they reach their target in ONE step with up to their force limit. Stiffness and damping do nothing.
+      - So a blocked lift does not lag: it lifts the robot (v2 put its own weight, 960, on a scale).
+    - Tried and dropped: a lower force limit alone, a rim lip on the cups, a wider floor in the cup's waist. None changed it.
+  - Connor picked all three fixes:
+    - Pieces `ContinuousSpeculative` with 12/2 solver iterations (`GamePiece`).
+      - `TunePiecePhysics` saves the mode. `MinHeightClamp.Awake` sets the iterations: Unity does not save them.
+      - 24/4 holds tighter but brings the sticky tower back.
+      - Probe: a cup pressed onto a cup ends 0.15 deep, not 1.7; a pin into a cup 0.17, not 1.6. 72 drops: 0 clipped, 6 crooked (was 1).
+    - `CascadeLift` stalls when lowered onto something:
+      - Caught when the bars fall 1.5 steps behind their targets, or the top bar comes down less than a quarter of what it was told for a step.
+      - "A step" is how far the targets moved that step, not one step of the input: slowing from full speed to 0.3 (the AI does, for the last unit) leaves the bars a full-speed step behind for one step, and that read as stopped.
+      - Then the driver is put where the lift is and blocked from going down (`MotorActuator.Block`). The lower bars hold. The top bar holds up its weight but `stallPush` (50).
+      - Pressing up, or the top bar dropping 0.1 (what it rested on has gone), gives the lift back to the driver, put where the lift is again.
+      - Lowering, the top bar's force is capped at its weight + 600 x its mass. Blocked, it gives way instead of lifting the robot.
+      - `StallPush` is a constant, not a field: robot scripts' saved shape is pinned (`RobotBundleValidation`), and a field also re-stamps the home showcases.
+    - Both cascade robots get it (v2 and v3).
+  - Checks:
+    - `LiftStallValidation` (new, edit mode, in `validate-all.sh`, 22 checks): v2 and v3 lower onto a spring scale under the top bar.
+      - Lowering freely never stalls: full speed (1.00 s, as before), 0.3, and full speed slowing to 0.3 halfway. Landing peak 434 / 738, robot shoved 0.001 / 0.006.
+      - Held down it presses 43 / 42; let go, the same. Pressed up, it rises in 0.02 s. Scale gone, it carries on down in 0.56 s with no jump up.
+    - `LiftMotionValidation` is GREEN for the first time: v2 lowers at 1.7 deg/s against 1.6 raising (was 3.2), v3 at 21.1 (was 22.8).
+    - `PhysicalScoringValidation` claim 0 checks the new mode and the iterations as Play gives them. `MatchPlaySession` checks them in Play, the dropped match load included.
+    - 11 mutants of the stall, all caught (no stall; full force while stalled; weight the wrong way; driver not blocked / not synced / hold not resynced; never resumes; no told-down guard; 1-step lag allowance; lag judged by the input alone; no lowering cap).
+  - Full suite (12-08): the 10 known reds less two: `FieldAtRest` LiteScene and `LiftMotion` are GREEN. New reds found and fixed:
+    - `RobotBundle` + `HomeScene`: the stall push was first a saved field. Now a constant; both green.
+    - `AiScoreSession` (19 of 49): the slowing-down false stall above. Fixed; no stall fires in its scores.
+    - `AiScoreSession` (1 of 49, pieces Speculative only): the "cup put in its place" control has the AI's cup crash onto another cup, and that now shoves the central goal's pin out too. The next test assumed the pin was still there. The test now puts the pin back (a fixture claim); 50 of 50.
+  - Still red, for Connor: `MatchLoadValidation` 1 of 218.
+    - BlueSouth, blue-up pin in a clear-up cup: after 3 s the cup leans 45 (at most 35), the pin 0.27 off the cup's axis (at most 0.25), still 0.86 inside.
+    - Every other setting tried breaks some one load too (Dynamic 12/2 topples a RedSouth stack; Speculative 6/1 and 24/4 others). The loads stood only under Dynamic 6/1.
+    - BlueSouth is in 3 of the 4 failure sets, and its lone cup leans 30 where the others lean 0 to 23.
+    - Test fix on the way: the check now wakes a spawned load (in edit mode it ran Unity's default iterations, which Play never does).
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:

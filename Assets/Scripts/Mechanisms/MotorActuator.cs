@@ -48,8 +48,17 @@ public class MotorActuator : MonoBehaviour
     [Tooltip("Let this joint go LIMP when idle instead of holding its angle. Only matters for a joint with travel limits (an arm, a wrist, a rotating outtake): those hold their angle by default, because a plain velocity drive resists only the SPEED of a back-drive, so gravity walks a raised arm down a fraction of a degree at a time and it never stays up. Free-spinning rollers and flywheels always coast — they are never held either way. Tick this for a limited joint that SHOULD fall or swing freely when you let go.")]
     public bool coastWhenIdle;
 
-    // Last commanded input in [-1, 1]; ButtonRouter uses it to skip redundant drive writes.
+    // Last commanded input in [-1, 1]: what the buttons ask for, blocked or not. ButtonRouter uses it to
+    // skip redundant drive writes, IntakePull reads its intake's.
     public float CurrentInput { get; private set; }
+
+    // The joint direction (+1 / -1) the motor must not turn, 0 for none. Set by a controller that can see
+    // its mechanism is stopped that way: CascadeLift blocks lowering while the lift is stalled on
+    // something, so its hidden driver stops where the lift stopped instead of running on to the bottom
+    // of its sweep (which left the lift pressing down when let go, and raising it dead for as long as
+    // the driver took to come back). A blocked input holds the joint like no input; the other way runs
+    // at once.
+    public int BlockedDirection { get; private set; }
 
     // True while the idle position-hold drive is engaged (so the hold angle is captured only ONCE,
     // on the moving->idle transition — a push while idle must not ratchet the hold angle upward).
@@ -130,7 +139,7 @@ public class MotorActuator : MonoBehaviour
     // never comes. Retry until it takes; once holding, this costs a bool test per step.
     void FixedUpdate()
     {
-        if (holdPositionWhenIdle && !holding && !IsPrismatic && Mathf.Abs(CurrentInput) < 1e-4f)
+        if (holdPositionWhenIdle && !holding && !IsPrismatic && Mathf.Abs(DriveInput) < 1e-4f)
             EnterHold();
     }
 
@@ -153,8 +162,9 @@ public class MotorActuator : MonoBehaviour
     {
         if (body == null) return;
         CurrentInput = Mathf.Clamp(input, -1f, 1f);
+        float drive = DriveInput;
 
-        if (holdPositionWhenIdle && !IsPrismatic && Mathf.Abs(CurrentInput) < 1e-4f)
+        if (holdPositionWhenIdle && !IsPrismatic && Mathf.Abs(drive) < 1e-4f)
         {
             if (!holding) EnterHold();   // capture the angle once; a later idle push must not re-capture
             return;
@@ -164,10 +174,34 @@ public class MotorActuator : MonoBehaviour
         float sign = invert ? -1f : 1f;
         // Revolute drive targets are in DEGREES per second: rpm x 360/60 = rpm x 6.
         float target = IsPrismatic
-            ? CurrentInput * maxLinearSpeed
-            : CurrentInput * maxRpm * 6f;
+            ? drive * maxLinearSpeed
+            : drive * maxRpm * 6f;
         body.SetDriveTargetVelocity(ArticulationDriveAxis.X, target * sign);
     }
+
+    // The joint direction an input turns this motor: +1, -1, or 0 for no input.
+    public int JointDirection(float input) => Mathf.Abs(input) < 1e-4f ? 0 : (input > 0f) != invert ? 1 : -1;
+
+    // Stop the motor turning one way (+1 / -1 in joint terms, see JointDirection), or 0 to free it again.
+    // Takes effect at once on whatever the buttons are holding.
+    public void Block(int jointDirection)
+    {
+        jointDirection = System.Math.Sign(jointDirection);
+        if (jointDirection == BlockedDirection) return;
+        BlockedDirection = jointDirection;
+        SetInput(CurrentInput);
+    }
+
+    // The joint has been moved by its controller (CascadeLift puts its hidden driver where the lift
+    // really is): an idle hold takes the new angle, or it would pull the joint straight back.
+    public void Resync()
+    {
+        if (holding) EnterHold();
+    }
+
+    // What actually drives the joint: the buttons' input, or nothing if that way is blocked.
+    private float DriveInput =>
+        BlockedDirection != 0 && JointDirection(CurrentInput) == BlockedDirection ? 0f : CurrentInput;
 
     // Enable/disable idle position-hold at runtime, applying it immediately if the joint is already
     // idle. Dr4bLift turns this on for its lift driver at startup, so an EXISTING lift prefab is
@@ -178,7 +212,7 @@ public class MotorActuator : MonoBehaviour
         if (body == null) body = GetComponent<ArticulationBody>();
         if (enabled)
         {
-            if (!holding && !IsPrismatic && Mathf.Abs(CurrentInput) < 1e-4f) EnterHold();
+            if (!holding && !IsPrismatic && Mathf.Abs(DriveInput) < 1e-4f) EnterHold();
         }
         else if (holding) ExitHold();
     }

@@ -65,14 +65,24 @@ internal static class TestRobot
             Physics.SyncTransforms();
         }
 
-        // The pieces' floor clamp runs in play and is what keeps a cup from being crushed away under
-        // a 12-mass robot; without it a beaching that happens in the game cannot happen here.
-        if (ClampAwake != null)
-            foreach (MinHeightClamp c in UnityEngine.Object.FindObjectsByType<MinHeightClamp>(FindObjectsInactive.Exclude))
-                ClampAwake.Invoke(c, null);
+        WakePieces();
 
         return instance.GetComponent<ArticulationBody>()
                ?? throw new InvalidOperationException($"'{prefab.name}' has no root ArticulationBody");
+    }
+
+    // What every piece in the open scene does as Play starts: its MinHeightClamp wakes up. The floor clamp
+    // is what keeps a cup from being crushed away under a 12-mass robot (without it a beaching that
+    // happens in the game cannot happen here), and it gives the piece its solver iterations, which
+    // Unity does not save (GamePiece.ApplySolver).
+    // Given `under`, only the pieces under it: a match load just spawned (in edit mode AddComponent runs no
+    // Awake, so a spawned load would otherwise run on Unity's default solver iterations, which Play never does).
+    internal static void WakePieces(GameObject under = null)
+    {
+        if (ClampAwake == null) throw new InvalidOperationException("MinHeightClamp has no Awake to run.");
+        foreach (MinHeightClamp c in under != null ? under.GetComponentsInChildren<MinHeightClamp>()
+                     : UnityEngine.Object.FindObjectsByType<MinHeightClamp>(FindObjectsInactive.Exclude))
+            ClampAwake.Invoke(c, null);
     }
 
     private static void Prepare(ArticulationBody root, RobotMotorController motor)

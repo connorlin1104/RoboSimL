@@ -52,6 +52,9 @@ public class MinHeightClamp : MonoBehaviour
     void Awake()
     {
         rb = GetComponent<Rigidbody>();
+        // Every piece carries this component and nothing else of its own, so it is where a piece gets the
+        // solver iterations Unity does not save (see GamePiece.ApplySolver).
+        if (GamePiece.IsPiece(gameObject)) GamePiece.ApplySolver(rb);
         cols = GetComponentsInChildren<Collider>();
         if (meshRest == null || meshRest.Length != VisualRoots().Length) CaptureRest();
         ApplyVisualLift();

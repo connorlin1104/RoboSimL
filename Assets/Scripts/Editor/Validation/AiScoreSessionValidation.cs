@@ -564,6 +564,11 @@ public static class AiScoreSessionValidation
             $"other '{(other != null ? other.name : "none")}': {(other != null ? other.DescribeStack() : "-")}, {(other != null ? other.stackAnchor.position.y - floor : 0f):F2} up)");
         if (other == null) yield break;
         float goalSide = SolidBounds(central.gameObject).extents.x;
+        // The central goal's own pin, as it starts: put back after a control that knocks the stack about.
+        central.SeatedPieces(Counted);
+        Rigidbody centralPinBody = Counted[0];
+        var centralPin = new Stood { piece = centralPinBody, height = centralPinBody.worldCenterOfMass.y, standing = centralPinBody.rotation };
+        Vector2 centralPinAt = Flat(centralPinBody.worldCenterOfMass);
 
         // The cups: every loose one standing on the floor, nearest the middle first.
         List<Stood> cups = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None)
@@ -778,10 +783,14 @@ public static class AiScoreSessionValidation
             $"CONTROL: ...though the robot did everything it does when it works: its place fixed once its lift went up, it lowered the cup onto the other one and let go ({missed.steps}; {missed.hungAbove:F2} above its place and {missed.hungOff:F2} from the axis as it let go)");
         Claim(AtRest(missed) && missed.endsFrom > scorer.raiseAt - 0.4f,
             $"CONTROL: ...and a miss leaves it stowed and clear of the goal ({Rest(missed)}, {missed.endsFrom:F2} units away)");
-        // Both cups off the goal: it is back to its pin.
+        // Both cups off the goal, and its pin put back as it started: the robot's cup came down on the
+        // other one in its place and can shove the pin out with it (it did, with the pieces Speculative).
         Stand(cups[3], new Vector2(-12f, 14f));
         Stand(cups[1], new Vector2(-14f, -6f));
+        Stand(centralPin, centralPinAt);
         foreach (object _ in Hold(0.5f)) yield return null;
+        Claim(central.SeatedCount == 1 && TopIsPin(central),
+            $"Fixture: the central goal is back to just its pin after the control ({central.DescribeStack()})");
 
         // The piece gone from its intake part-way: one made here for the purpose, and put straight
         // into the scoring intake.

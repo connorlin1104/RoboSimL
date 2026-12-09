@@ -570,13 +570,12 @@ public static class TunePiecePhysics
     private static float MassFor(string pieceName) =>
         pieceName.StartsWith("Cup") ? CupMassKg : pieceName.StartsWith("Pin") ? PinMassKg : 0f;
 
-    // ---- Collision detection (2026-12-06) ----
-    // ContinuousDynamic, because scoring is done by the real colliders now (no goal magnets) and those
-    // walls are 0.01 thick. A piece let go 3.2 above a goal arrives at ~25 u/s, 0.25 per 100 Hz step:
-    // with Discrete, 29 of 72 probe drops ended up inside a wall or another piece; with ContinuousDynamic,
-    // 0 of 72, and a 5-piece stack sat 10 s without moving (PhysicalScoringProbe, V2). Speculative was 3.
-    // The match-load prefabs already had it; the scene pieces were Discrete.
-    private const CollisionDetectionMode PieceCollisionMode = CollisionDetectionMode.ContinuousDynamic;
+    // ---- Collision detection ----
+    // Continuous, because scoring is done by the real colliders now (no goal magnets) and those walls are
+    // 0.01 thick: a piece let go 3.2 above a goal arrives at ~25 u/s, 0.25 per 100 Hz step, and with
+    // Discrete 29 of 72 probe drops ended up inside a wall or another piece. Which continuous mode, and
+    // the solver iterations that go with it, is GamePiece's (ContinuousDynamic 12-06, Speculative 12-07).
+    private const CollisionDetectionMode PieceCollisionMode = GamePiece.CollisionMode;
 
     private static void ApplyToBody(Rigidbody body, PhysicsMaterial mat, bool recordUndo)
     {

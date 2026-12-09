@@ -3758,7 +3758,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &123267141
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4170,7 +4170,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &134902925
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5770,7 +5770,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &172069076
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5916,7 +5916,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &175607173
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -6593,7 +6593,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &201614149
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -10753,7 +10753,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &309748023
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -11825,7 +11825,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &340420781
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -14119,7 +14119,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &410292557
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -14668,7 +14668,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &425589512
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -14914,7 +14914,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &431708960
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -15326,7 +15326,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &439625154
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -16615,7 +16615,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &465221084
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -17114,7 +17114,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &477493555
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -17366,7 +17366,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &483160935
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -18037,7 +18037,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &506497760
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -18237,7 +18237,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &508910203
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -18736,7 +18736,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &522943930
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -19708,7 +19708,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &565210488
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -20833,7 +20833,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &587148091
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -21191,7 +21191,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &600887561
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -21603,7 +21603,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &618963673
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -24037,7 +24037,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &689479296
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -24713,7 +24713,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &718421354
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -24912,7 +24912,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &721775179
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -25536,7 +25536,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &739031191
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -26048,7 +26048,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &752784012
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -26467,7 +26467,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &763321812
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -27227,7 +27227,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &786401294
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -27638,7 +27638,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &797582638
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -27784,7 +27784,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &798920767
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -28495,7 +28495,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &828508085
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -31098,7 +31098,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &912970483
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -31298,7 +31298,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &917198005
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -31391,7 +31391,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &917873890
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -34332,7 +34332,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1030921062
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -35681,7 +35681,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1055171831
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37358,7 +37358,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1093319554
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37557,7 +37557,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1097865020
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -38351,7 +38351,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1124023313
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -38497,7 +38497,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1126425897
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -39226,7 +39226,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1151485488
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -39934,7 +39934,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1168470571
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -40521,7 +40521,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1180339725
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -40615,7 +40615,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1182892754
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -41186,7 +41186,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1198718553
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -42664,7 +42664,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1234374073
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -43595,7 +43595,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1255306303
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -44624,7 +44624,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1277502633
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -44718,7 +44718,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1279393224
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -46270,7 +46270,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1337256864
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -46363,7 +46363,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1337404562
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -47631,7 +47631,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1375181290
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -48649,7 +48649,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1413230059
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -49568,7 +49568,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1435872558
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -51257,7 +51257,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1473548305
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -52515,7 +52515,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1503997112
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -52767,7 +52767,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1505434835
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -54633,7 +54633,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1552032204
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -55627,7 +55627,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1584992412
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -57373,7 +57373,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1617343803
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -57466,7 +57466,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1617954261
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -58142,7 +58142,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1645322611
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -58235,7 +58235,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1647918328
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -61558,7 +61558,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1741099301
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -62212,7 +62212,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1758900832
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -63047,7 +63047,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1779266034
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -63353,7 +63353,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1786048849
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -65077,7 +65077,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1830235640
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -65171,7 +65171,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1830772374
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -65862,7 +65862,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1857667639
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -69126,7 +69126,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &1959566182
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -71033,7 +71033,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &2019947062
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -73433,7 +73433,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 0
   m_Constraints: 0
-  m_CollisionDetection: 2
+  m_CollisionDetection: 3
 --- !u!114 &2090850628
 MonoBehaviour:
   m_ObjectHideFlags: 0
