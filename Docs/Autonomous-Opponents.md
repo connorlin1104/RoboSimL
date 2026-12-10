@@ -14,6 +14,8 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - Order (Connor, 12-09): goal task, Toggle, matchload, block, then a chooser for one robot.
   - Rules for the AI (Connor, 12-09): it never scores on the OTHER alliance's alliance goal (SG9). Holding 2 pieces is fine (SG6).
   - ✅ 3a measured (`AiPieceProbe`, no game change). See "Slice 3a: what the goal task plans with" in BUILT.
+  - ✅ 3b built: `AiGoalValue`, what one more piece on a goal is worth to the AI. See "Slice 3b" in BUILT.
+  - Next: 3c, the goal task (choose a piece and a goal, pick up, score, try again).
 - **Goals are physical now: the magnets are gone** (12-05 to 12-08, on `main`). See "Physical scoring" in BUILT.
   - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
@@ -591,12 +593,32 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Lying: the end AWAY from the robot as it picks the piece up lands down; the end nearest it lands up.
       - So the AI picks which end of a lying piece ends up on top, by which end it comes in from.
     - Lying across its path: either way (the pin went one way, the cup the other). Come in along a lying piece, never across it.
+- **Slice 3b: what a piece is worth** (12-09, `AI/AiGoalValue.cs`, arithmetic only, no scene).
+  - `OfAdding(stack, piece, yellowOwner, us)`: the goal scored as it is and again with the piece on top.
+    - Both by `MatchRules.ScoreGoal`, the scoreboard's own sums. There is no second copy of the rules.
+    - Gives `Ours` (points it gains us), `Theirs` (points it takes from them), `Net` (the two added) and `Yellow` (yellow halves it adds, owned or not).
+    - The caller reads the goal with `PieceHalves.ReadGoal` and works out who owns its yellow, as `MatchScoreboard` does.
+    - A goal with a piece on it not yet in its place reads as the stack below that piece. So wait for a goal to settle, or leave it alone.
+  - `Best(stack, read, lying, ...)`: the most a floor piece is worth there, and the way up it must land (the 3a flip map).
+    - Read the piece along the way it will travel: up for a standing piece, along its length for a lying one.
+    - Standing: it lands turned over (`TurnedOver`), the only way.
+    - Lying: whichever way up is worth more. A tie goes to the way with more yellow showing, for a Toggle to make 10.
+    - To land a lying piece as `landsAs`, come in so the end that is lower in `landsAs` is the FAR end.
+  - `MayScoreOn(goalName, us)`: own alliance goal, neutral goals and the Midfield goal; never the other alliance's (SG9).
+    - By name: the field calls its goals `GoalRed*`, `GoalBlue*` and `GoalNeutral*`.
+  - Worth knowing, from the worked examples:
+    - An opaque-down cup on THEIR pin takes their points away: 5 for a colour half, 10 for a yellow half they own.
+    - The same cup on OUR yellow costs us 10. A standing opaque-up cup always lands opaque-down, so it does this.
+  - Checked by `AiGoalValueValidation` (edit mode, in `validate-all.sh`): 61 checks, 6 mutants all caught.
+    - Every expected value is worked out by hand from the manual's rules, never by calling `ScoreGoal` again.
+    - It also checks that every goal on both fields is named one of the three ways (full field: 2 red, 2 blue, 5 neutral).
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
   - 🔨 The Autonomous Bonus (12) and the autonomous period.
   - 🔨 The match loaders still guess their side from the transform (`MatchLoaderController.AllianceSign`). `RobotAlliance` does not reach them.
-  - 🔨 Conduct rules: protected alliance goals (SG9), the possession limit (SG6).
+  - 🔨 Conduct rules: protected alliance goals (SG9), the possession limit (SG6). Nothing enforces them on a player.
+    - The AI keeps SG9 itself: `AiGoalValue.MayScoreOn` (3b). SG6: Connor, 12-09, "2 is fine", which is all v3 holds.
 - 🔨 **Multi-robot spawning.** `RobotSpawner` spawns ONE robot (plus the one-robot test fixture above).
   - Needed: 4 start poses, alliance per slot, AI vs human per slot.
   - Reuse `RobotSpawner.Watching` (one watcher per robot) for footprint placement and fall recovery.
@@ -721,6 +743,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - 🔨 No second try after a miss or an OffTarget.
   - 🔨 It backs in through whatever is standing between it and the goal.
   - 🔨 It scores cups, which are worth 0 (SC3). Slice 3 has to score pins.
+    - ✅ What each piece is worth on each goal, and which way up it must land for that: `AiGoalValue` (3b).
     - A cup is Placed only on a Placed pin, and a pin goes in first (SC2). So a goal starts with a pin.
     - Which way up matters: a cup's opaque half hides the pin half inside it.
   - 🔨 Two pieces in the scoring intake at once: written for (it lets go until empty and asks the goal about each), never run.

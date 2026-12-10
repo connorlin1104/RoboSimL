@@ -16,7 +16,8 @@ UNITY=${UNITY:-$HOME/$V/Unity.app/Contents/MacOS/Unity}
 L=Logs/validate; mkdir -p $L
 
 # Edit-mode checks. PhysicsEngine goes first: if physics is off, nothing after it means anything.
-EDIT="PhysicsEngineValidation.RunBatchValidate AiInputIsolationValidation.RunBatchValidate
+EDIT="PhysicsEngineValidation.RunBatchValidate AiGoalValueValidation.RunBatchValidate
+AiInputIsolationValidation.RunBatchValidate
 AiNavigationValidation.RunBatchValidate CascadeBuilderValidation.RunBatchValidate
 ChainBuilderValidation.RunBatchValidate ChassisLeanValidation.RunBatchValidate
 ClawBuilderValidation.RunBatchValidate ControlStyleValidation.RunBatchValidate
