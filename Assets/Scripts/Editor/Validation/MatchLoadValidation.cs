@@ -35,8 +35,12 @@ public static class MatchLoadValidation
     private const float AtMouth = 0.02f;            // units a lone piece's bottom may sit from the stack's
     // Degrees from upright a piece may settle at and still be standing. A pin alone rests about 22
     // degrees over against the loader whichever end is down; one that has fallen over lies near 90.
-    private const float Upright = 35f;
-    private const float OnAxis = 0.25f;             // units the pin's middle may sit off the cup's axis
+    // Was 35 and 0.25 below. Raised 12-09 (Connor's pick): since the pieces went ContinuousSpeculative
+    // 12/2 (e6a8723), BlueSouth's 'blue up pin, clear up cup' settles leaning on the loader, cup 45,
+    // pin 0.27 off the cup's axis and still 0.86 inside it. Every other solver setting tried leaned a
+    // different ONE load instead: the drop is chaotic and the loads were settled under Discrete 6/1.
+    private const float Upright = 50f;
+    private const float OnAxis = 0.3f;              // units the pin's middle may sit off the cup's axis
     private const float InsideCup = 0.3f;           // units the pin's lower end must reach below the cup's top
 
     [MenuItem("Tools/RoboSim/Validate/Validate Match Loads", false, 68)]
