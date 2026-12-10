@@ -540,6 +540,36 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Every other setting tried breaks some one load too (Dynamic 12/2 topples a RedSouth stack; Speculative 6/1 and 24/4 others). The loads stood only under Dynamic 6/1.
     - BlueSouth is in 3 of the 4 failure sets, and its lone cup leans 30 where the others lean 0 to 23.
     - Test fix on the way: the check now wakes a spawned load (in edit mode it ran Unity's default iterations, which Play never does).
+  - **Step 5 — Connor's last three** (12-08, after `e6a8723`: "its all good. last thing is..."):
+    - **"The cups and pins clip into each other and stick, so the entire chain gets dragged"** (his answer: while scoring).
+      - Measured (`ScoringFeelProbe`, new, edit mode, asserts nothing): tap out one piece, wait, lift with the other still held.
+        - The dropped piece passes through its robot for at most 1 s. It was still inside the rollers when that ran out.
+        - The robot turned solid inside it, hooked it, and carried it up 2.4 with the goal's pin it was pressed 0.08 to 0.1 into.
+      - Fix (`IntakePull`): past the 1 s, each robot part is switched back on only once it and the piece are apart.
+        - The held stack's solid copies: same rule. A piece stays passing through them until it is clear (`HeldPieceProxies.Overlaps`).
+      - Now: the goal's pin rises 0.000, the cup 0.006.
+    - **"The second mouth of v3 grabs the stuff under it even when it's clearly above it"** (his pick: only what is in its rollers).
+      - v3's scoring mouth box was stretched on 09-14 to reach the floor intake's stack. Any part touching it was grabbed: measured from 2.31 under the hold point.
+      - Fix: an intake that lets go to score (`reverseDropsInPlace`, only v3's `Intake2Mouth`) takes a loose piece only with its CENTRE inside the box.
+        - Taking pieces from the floor intake is unchanged.
+      - Also: a loose piece in the mouth passes through the held stack only while the intake is pulling and could take it.
+        - Before, every piece touching that long box was a ghost to the stack being lowered onto it.
+    - **"Scoring isn't accurate when the tower is slightly leaning or pins not perfectly in the cup"**.
+      - Measured: a 9 degree lean lost the top pieces; a pin pushed 0.3 into its cup, or a cup clipped 0.16 across its pin, was not counted.
+      - Fix (`GoalStack`): each piece is read against the piece under it, along THAT piece's own axis (the pocket keeps the goal's).
+        - Up to 0.5 deeper than nested counts (pushed in; 0.39 seen). Across: 0.25 of a piece's axis (the rim is 0.29); the pocket keeps 0.15.
+        - `TryGetSeat` still gives the place on the GOAL's axis. Tried along the top piece's: a leaning top moved the AI's aim 0.05 out, past its 0.12, and it ended OffTarget.
+    - Not fixed: lowered at stall, the rigid held stack still presses 0.07 to 0.10 into the goal's pin. That is the clip he sees; it no longer drags anything or spoils the count.
+    - Checks:
+      - `ScoringFeelValidation` (new, edit mode, in `validate-all.sh`, 10 checks): the real v3 at the central goal.
+        - Lowered with the intake idle: the held copies are never muted against the goal's pin.
+        - Let go as the AI does: all three counted. Tap, wait, lift: nothing rises over 0.15.
+        - The empty scoring mouth just touching the top piece takes nothing; with its centre inside, at once.
+        - A cup let go inside a held copy stays passing through it past its half second, until clear.
+      - `ScoringDropValidation`: the 1 s cap claim rewritten (a part not touched turns back on; the roller it is inside waits). 24 checks.
+      - `PhysicalScoringValidation` 161: a tower bent 8 degrees at two joints, a pin 0.3 into its cup and a pin 0.2 across it are counted.
+        - Checked last, on the five-stack: moving pieces and putting them back changes later simulations by more than claim 4's 0.02 allows.
+      - 8 mutants, all caught.
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:

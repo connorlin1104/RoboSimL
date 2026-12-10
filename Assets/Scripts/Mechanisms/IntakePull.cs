@@ -48,6 +48,25 @@ using UnityEngine.InputSystem;
 // (Physics.IgnoreCollision), for at least dropGhostSeconds and then until no robot collider overlaps it,
 // capped at MaxPassThroughSeconds. The goal and the pieces under it stop it from the first step.
 //
+// NOTHING MUTED IS SWITCHED BACK ON WHILE THE TWO STILL OVERLAP (2026-12-08). Connor: "the cups and pins
+// clip into each other and stick, so when one part is still in the intake the entire chain gets dragged".
+// He let one piece out into the goal and lifted with the other still held; the piece was still inside the
+// rollers when its second of passing through ran out, so the robot turned solid INSIDE it, hooked it and
+// carried it up, and the goal's own pin with it, since the two were pressed into each other
+// (ScoringFeelProbe: both rose 2.4). The same went for the held stack's solid copies once a released
+// piece's half second was up. Now, past the cap, only the robot colliders the piece is still inside stay
+// muted, each until the two are apart, and a piece stays passing through the copies until it is clear of
+// them.
+//
+// A SCORING MECHANISM TAKES ONLY WHAT IS IN IT (2026-12-08). A roller intake grabs a loose piece as soon as
+// any part of it touches the mouth. One that lets go to score (reverseDropsInPlace: a basket or claw on an
+// arm or chain) takes a loose piece only with its centre inside the mouth box: v3's box was stretched on
+// 09-14 to reach where the floor intake carries its stack, and with any part touching, pressing intake over
+// a goal pulled pieces off it from 0.7 below the stack it held (Connor: "it grabs the stuff under it even
+// when it's clearly above it"). Pieces it takes from the other intake are unchanged. And a loose piece in
+// the mouth passes through the held stack's copies only while the intake is pulling and could take it:
+// before, every piece touching v3's long box was a ghost to the stack being lowered onto it.
+//
 // TWO INTAKES CAN HAND A PIECE OVER, and they have to, because a carried piece is INVISIBLE. The instant
 // an intake captures a piece the piece goes kinematic with its colliders switched OFF, so it fires no
 // trigger and no overlap query can find it — a second intake looking for something to grab sees nothing
@@ -152,7 +171,8 @@ public class IntakePull : MonoBehaviour
     public bool reverseDropsInPlace;
     [Tooltip("Reverse Drops In Place only: a released piece is solid to the WORLD at once (goals, pieces, " +
              "walls stop it) but passes through THIS ROBOT for at least this long, and after that until " +
-             "it is clear of the robot (1 s at most). That is what lets it fall out of the mechanism " +
+             "it is clear of the robot (after 1 s, only the parts of the robot it is still inside, each until " +
+             "they are apart). That is what lets it fall out of the mechanism " +
              "instead of jamming in it. 0 = solid against the robot too, the instant it is released " +
              "(the old behaviour).")]
     public float dropGhostSeconds = 0.15f;
@@ -201,7 +221,8 @@ public class IntakePull : MonoBehaviour
     // Two exits, and they look nothing alike. A LAUNCHED piece flies with its colliders off, and is clear
     // once it is `clearance` from where it left — on a freely moving body that always completes. A
     // DROPPED piece is solid to the world from the start and only `robotMuted` against this robot; it is
-    // clear once `ghostLeft` has run out AND no robot collider overlaps it (or `age` reaches the cap).
+    // clear once `ghostLeft` has run out AND no robot collider overlaps it; past the cap (`age`), each pair is
+    // switched back on as soon as its two colliders are apart.
     // Counted down, not compared against Time.time, so the headless validator can drive it a step at a time.
     private class Ejected
     {
@@ -209,8 +230,10 @@ public class IntakePull : MonoBehaviour
         public List<(Collider piece, Collider robot)> robotMuted;
     }
 
-    // A dropped piece passes through its own robot for at most this long, overlapping or not: a piece that
-    // comes to rest inside the robot must not stay a ghost to it forever.
+    // A dropped piece passes through ALL of its own robot near it for at most this long: a piece that comes
+    // to rest inside the robot must not stay a ghost to it forever. After that only the robot colliders it
+    // is still inside stay muted, each until the two are apart: switched on while they overlap, the robot
+    // hooks the piece (12-08).
     private const float MaxPassThroughSeconds = 1f;
 
     // Every dropped piece some intake is still letting through its own robot, and which intake. Any intake
@@ -229,6 +252,11 @@ public class IntakePull : MonoBehaviour
     // piece dropped out of the stack is never trapped inside it (see SyncProxies).
     private readonly Dictionary<Rigidbody, float> releasedAt = new Dictionary<Rigidbody, float>();
     private readonly List<Rigidbody> exemptScratch = new List<Rigidbody>();
+    // Last step's exempt pieces: one that stops being exempt while still inside a copy stays exempt until
+    // it is clear of it (see SyncProxies).
+    private readonly HashSet<Rigidbody> exempting = new HashSet<Rigidbody>();
+    // Running forward this step. A loose piece in the mouth passes through the held copies only then.
+    private bool pulling;
     private const float ReleasedExemptSeconds = 0.5f;
     private readonly List<Held> held = new List<Held>();
     private readonly List<Ejected> ejected = new List<Ejected>();
@@ -321,6 +349,7 @@ public class IntakePull : MonoBehaviour
         held.Clear();
         proxies.Clear();
         releasedAt.Clear();
+        exempting.Clear();
         foreach (Ejected e in ejected)
         {
             EndMute(e);
@@ -350,15 +379,7 @@ public class IntakePull : MonoBehaviour
     {
         float dt = Time.fixedDeltaTime;
 
-        // Seated pieces are solid to the world through copies on the robot (see HeldPieceProxies).
-        SyncProxies();
-
-        // Re-solidify pieces on their way out once they're clear (runs every step, independent of input).
-        StepEjected(dt);
-
-        if (intakeMotor == null) return;
-
-        float input = intakeMotor.CurrentInput;
+        float input = intakeMotor != null ? intakeMotor.CurrentInput : 0f;
         if (reverseDirection) input = -input;
         bool intaking = input > inputThreshold;
         bool ejecting = input < -inputThreshold;
@@ -367,6 +388,15 @@ public class IntakePull : MonoBehaviour
         // just float up, and the stack is meant to leave via the Score button (drops it onto the goal), not
         // get spat back out the mouth. (Score is gated the other way: it only fires while raised.)
         if (lift != null && lift.Progress > liftRaisedThreshold) { intaking = false; ejecting = false; }
+        pulling = intaking;
+
+        // Seated pieces are solid to the world through copies on the robot (see HeldPieceProxies).
+        SyncProxies();
+
+        // Re-solidify pieces on their way out once they're clear (runs every step, independent of input).
+        StepEjected(dt);
+
+        if (intakeMotor == null) return;
 
         if (ejecting)
         {
@@ -412,7 +442,7 @@ public class IntakePull : MonoBehaviour
             foreach (Rigidbody rb in scratch)
             {
                 if (held.Count >= maxHeld) break;
-                Capture(rb);
+                if (InReach(rb)) Capture(rb);
             }
 
             // Loose pieces come in through the trigger above; a piece another intake is already carrying
@@ -456,9 +486,11 @@ public class IntakePull : MonoBehaviour
 
     // Keep one solid copy per SEATED piece, posed where the piece rides, under the transform its slot
     // hangs off (so it moves with the right link). A piece gliding in or shifting up a slot has none
-    // until it arrives — it is inside the robot then anyway. Mutes every copy against loose pieces in
-    // this mouth (the stack must never block the next pickup), pieces on their way out, and pieces let
-    // go of in the last ReleasedExemptSeconds.
+    // until it arrives — it is inside the robot then anyway. Mutes every copy against the loose pieces this
+    // mouth could take while it is pulling (the stack must never block the next pickup), pieces on their
+    // way out, pieces let go of in the last ReleasedExemptSeconds, and any piece that WAS exempt and is
+    // still inside a copy, until it is clear of it: a copy that turns solid inside a piece hooks it and
+    // carries it off with the stack (Connor 12-08).
     private void SyncProxies()
     {
         if (!solidWhileHeld)
@@ -475,10 +507,11 @@ public class IntakePull : MonoBehaviour
             Transform parent = SlotAnchor(h.slot) != null ? SlotAnchor(h.slot) : HoldTf;
             proxies.Add(h.rb, parent, pivotPos, pivotRot);
         }
-        if (proxies.Count == 0 && releasedAt.Count == 0) return;
+        if (proxies.Count == 0 && releasedAt.Count == 0 && exempting.Count == 0) return;
 
         exemptScratch.Clear();
-        exemptScratch.AddRange(inMouth.Keys);
+        if (pulling)
+            foreach (Rigidbody rb in inMouth.Keys) if (rb != null && InReach(rb)) exemptScratch.Add(rb);
         foreach (Ejected e in ejected) if (e.rb != null) exemptScratch.Add(e.rb);
         scratch.Clear();
         foreach (KeyValuePair<Rigidbody, float> kv in releasedAt)
@@ -487,6 +520,10 @@ public class IntakePull : MonoBehaviour
             else exemptScratch.Add(kv.Key);
         }
         foreach (Rigidbody rb in scratch) releasedAt.Remove(rb);
+        foreach (Rigidbody rb in exempting)
+            if (rb != null && !exemptScratch.Contains(rb) && proxies.Overlaps(rb)) exemptScratch.Add(rb);
+        exempting.Clear();
+        foreach (Rigidbody rb in exemptScratch) if (rb != null) exempting.Add(rb);
         proxies.Reconcile(exemptScratch);
     }
 
@@ -660,6 +697,11 @@ public class IntakePull : MonoBehaviour
         foreach (Held h in held) if (h.rb == rb) return rb.position + rb.rotation * h.localCom;
         return rb.position;
     }
+
+    // Is a loose piece touching the mouth close enough to take? For a roller intake, any part touching
+    // does it. A scoring mechanism (reverseDropsInPlace) takes only a piece that is IN it: its centre
+    // inside the mouth box (see the header).
+    private bool InReach(Rigidbody rb) => !reverseDropsInPlace || MouthCovers(rb.worldCenterOfMass, out _);
 
     // Is a world point inside the mouth zone? Both sides of this test are invisible to PhysX (the mouth is
     // a trigger, the piece has no colliders), so the box is measured by hand. `miss` is how far OUTSIDE
@@ -857,18 +899,32 @@ public class IntakePull : MonoBehaviour
     // transform can trail the physics by a step.
     private static bool StillInsideRobot(Ejected e)
     {
-        Rigidbody rb = e.rb;
-        Quaternion fix = rb.rotation * Quaternion.Inverse(rb.transform.rotation);
         foreach ((Collider piece, Collider robot) in e.robotMuted)
-        {
-            if (!Live(piece) || !Live(robot)) continue;
-            Vector3 pos = rb.position + fix * (piece.transform.position - rb.transform.position);
-            Quaternion rot = fix * piece.transform.rotation;
-            if (Physics.ComputePenetration(piece, pos, rot, robot, robot.transform.position, robot.transform.rotation,
-                                           out _, out _))
-                return true;
-        }
+            if (Live(piece) && Live(robot) && Inside(e.rb, piece, robot)) return true;
         return false;
+    }
+
+    private static bool Inside(Rigidbody rb, Collider piece, Collider robot)
+    {
+        Quaternion fix = rb.rotation * Quaternion.Inverse(rb.transform.rotation);
+        Vector3 pos = rb.position + fix * (piece.transform.position - rb.transform.position);
+        Quaternion rot = fix * piece.transform.rotation;
+        return Physics.ComputePenetration(piece, pos, rot, robot, robot.transform.position, robot.transform.rotation, out _, out _);
+    }
+
+    // Past the cap: switch back on every pair whose two colliders are apart, and keep the rest muted.
+    // Returns how many are still muted.
+    private static int UnmuteApart(Ejected e)
+    {
+        for (int k = e.robotMuted.Count - 1; k >= 0; k--)
+        {
+            (Collider piece, Collider robot) = e.robotMuted[k];
+            bool live = Live(piece) && Live(robot);
+            if (live && Inside(e.rb, piece, robot)) continue;
+            if (live) Physics.IgnoreCollision(piece, robot, false);
+            e.robotMuted.RemoveAt(k);
+        }
+        return e.robotMuted.Count;
     }
 
     private void EndMute(Ejected e)
@@ -927,7 +983,7 @@ public class IntakePull : MonoBehaviour
     // until it has travelled ejectClearance from where it left (distance-based on a freely-moving body, so
     // it ALWAYS completes), then turns solid. A DROPPED one has been solid to the world all along; its
     // pairs with this robot are unmuted once dropGhostSeconds have run out and nothing of the robot
-    // overlaps it any more, or after MaxPassThroughSeconds whatever happens.
+    // overlaps it any more; past MaxPassThroughSeconds, pair by pair as each comes apart.
     //
     // Public + dt-parameterized because edit-mode validation never calls FixedUpdate, and a test that
     // re-implemented this would not be testing it.
@@ -942,6 +998,7 @@ public class IntakePull : MonoBehaviour
                 e.ghostLeft -= dt;
                 e.age += dt;
                 if (e.ghostLeft > 0f || (e.age < MaxPassThroughSeconds && StillInsideRobot(e))) continue;
+                if (UnmuteApart(e) > 0) continue;   // still inside part of the robot: those pairs wait
                 EndMute(e);
                 ejected.RemoveAt(i);
                 if (logEvents) Debug.Log($"IntakePull: '{e.rb.name}' is clear of the robot — collides with it again.", this);

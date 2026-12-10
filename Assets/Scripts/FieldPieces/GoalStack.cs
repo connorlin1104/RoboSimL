@@ -13,10 +13,18 @@ using UnityEngine;
 // A piece counts as IN ITS PLACE when, walking up from the pocket:
 //   - it nests on what is below it (a pin into the pocket or a cup, a cup over a pin),
 //   - its middle is the nested height above the one below it (PinInPocket from the pocket floor,
-//     Nested from the piece below), within HeightWithin,
-//   - it is on the axis of the piece below it (OffAxisWithin), stands within TiltWithin of the goal's
-//     axis either way up, and is not falling or tumbling (not faster than MaxSpeed / MaxSpin),
+//     Nested from the piece below), up to HeightWithin higher or DeeperWithin lower,
+//   - it is near the axis of what is below it (OffAxisWithin of the pocket's, NestedOffWithin of the
+//     piece's), stands within TiltWithin of that axis either way up, and is not falling or tumbling
+//     (not faster than MaxSpeed / MaxSpin),
 //   - and nothing is carrying it (a held piece is kinematic).
+// "The axis of what is below it" is the goal's for a pin in the pocket and the piece's OWN for a piece
+// on a piece (12-08). Read off the goal's axis, a stack leaning 9 deg as one lost its top pieces (each
+// sat 0.835 x sin 9 = 0.13 across from the one under it) though every piece was nested; and a pin pushed
+// 0.3 into its cup or a cup clipped 0.16 across its pin stopped counting though it was plainly in it
+// (Connor: "scoring isn't accurate when the tower is slightly leaning or pins not perfectly in the cup";
+// ScoringFeelProbe). Deeper and further across than nesting allows is a piece pushed INTO the one under
+// it: still in it, so it counts.
 // Heights were measured with PhysicalScoringProbe on the saved field (12-06): a pin lowered gently
 // rests 0.94 above the pocket floor and a dropped one wedges in to 0.85; a cup on a pin and a pin in a
 // cup sit 0.80-0.84 above it, and a cup turned 30 deg on its axis 0.05 higher. The pieces that do NOT
@@ -34,9 +42,11 @@ public class GoalStack : MonoBehaviour
     // Measured, see the header. Heights are between centres of mass, along the goal's axis.
     public const float PinInPocket = 0.90f;     // a pin above the pocket floor: 0.85 dropped .. 0.94 lowered
     public const float Nested = 0.835f;         // a cup over a pin, or a pin in a cup, above the one below
-    public const float HeightWithin = 0.2f;     // the pieces that do not nest are 0.7 further up
+    public const float HeightWithin = 0.2f;     // higher than nested: the pieces that do not nest are 0.7 further up
+    public const float DeeperWithin = 0.5f;     // lower than nested: pushed into the piece under it (0.39 seen), still in it
     public const float OffAxisWithin = 0.15f;   // a pin in the pocket can lean 0.1; past 0.15 it is on the rim
-    public const float TiltWithin = 12f;        // degrees; a seated piece leans 6 at most
+    public const float NestedOffWithin = 0.25f; // across a piece's own axis: its centre still inside the rim (0.29)
+    public const float TiltWithin = 12f;        // degrees from that axis; a seated piece leans 6 at most
     public const float MaxSpeed = 1f;           // u/s: settled pieces read ~0, a dropped one arrives at 10+
     public const float MaxSpin = 2f;            // rad/s
 
@@ -84,13 +94,14 @@ public class GoalStack : MonoBehaviour
 
         Kind belowKind = Kind.None;
         Vector3 below = floor;           // the centre of the piece below, or the pocket floor on the axis
+        Vector3 axis = up;               // the piece below's own axis, or the goal's
         while (true)
         {
             Rigidbody next = null;
             float bestMiss = float.MaxValue;
             foreach (Rigidbody rb in found)
             {
-                if (into.Contains(rb) || !InPlaceOn(rb, belowKind, below, up, out float miss) || miss >= bestMiss) continue;
+                if (into.Contains(rb) || !InPlaceOn(rb, belowKind, below, axis, out float miss) || miss >= bestMiss) continue;
                 next = rb;
                 bestMiss = miss;
             }
@@ -98,29 +109,32 @@ public class GoalStack : MonoBehaviour
             into.Add(next);
             belowKind = KindOf(next);
             below = next.worldCenterOfMass;
+            axis = StandingAxis(next, up);
         }
     }
 
     // Is `piece` in its place on what is below it: a piece of kind `belowKind` whose centre of mass
-    // is `below`, or (Kind.None) the pocket floor on the axis at `below`? `miss` is how far its
-    // height is from the nested one. The whole test in the header, bar "nothing is carrying it".
-    public static bool InPlaceOn(Rigidbody piece, Kind belowKind, Vector3 below, Vector3 up, out float miss)
+    // is `below` and whose own axis is `axis`, or (Kind.None) the pocket floor on the goal's axis at
+    // `below`? `miss` is how far its height is from the nested one. The whole test in the header, bar
+    // "nothing is carrying it".
+    public static bool InPlaceOn(Rigidbody piece, Kind belowKind, Vector3 below, Vector3 axis, out float miss)
     {
         miss = float.MaxValue;
         if (piece == null || !Nests(KindOf(piece), belowKind)) return false;
         Vector3 rel = piece.worldCenterOfMass - below;
-        miss = Mathf.Abs(Vector3.Dot(rel, up) - NestedHeight(belowKind));
-        return miss <= HeightWithin
-            && Vector3.ProjectOnPlane(rel, up).magnitude <= OffAxisWithin
-            && TiltFrom(piece, up) <= TiltWithin
+        float height = Vector3.Dot(rel, axis) - NestedHeight(belowKind);
+        miss = Mathf.Abs(height);
+        return height <= HeightWithin && height >= -DeeperWithin
+            && Vector3.ProjectOnPlane(rel, axis).magnitude <= (belowKind == Kind.None ? OffAxisWithin : NestedOffWithin)
+            && TiltFrom(piece, axis) <= TiltWithin
             && piece.linearVelocity.sqrMagnitude <= MaxSpeed * MaxSpeed
             && piece.angularVelocity.sqrMagnitude <= MaxSpin * MaxSpin;
     }
 
     // Is `piece` standing in place on the piece `below`, anywhere on the field (a pin in a cup on the
-    // floor, say)? Straight up is the axis.
+    // floor, say)? Measured along `below`'s own axis.
     public static bool InPlaceOn(Rigidbody piece, Rigidbody below) =>
-        below != null && InPlaceOn(piece, KindOf(below), below.worldCenterOfMass, Vector3.up, out _);
+        below != null && InPlaceOn(piece, KindOf(below), below.worldCenterOfMass, StandingAxis(below, Vector3.up), out _);
 
     // Is `piece` in its place on any goal? A scene search: for tests and tools, not every step.
     public static bool IsOnAnyGoal(Rigidbody piece)
@@ -143,7 +157,10 @@ public class GoalStack : MonoBehaviour
     }
 
     // Where `piece` would rest if it were put on this goal now: the centre of mass of the next place
-    // up, over the top piece (or on the pocket's axis). False if it does not nest there: a cup on an
+    // up, over the top piece on the GOAL's axis. Not along a leaning top piece's own axis, though that is
+    // where it nests: AiScore aims a held piece here, its tail already touches the goal when backed in,
+    // and the aim moving 0.05 out with the lean put it past lineUpWithin (AiScoreSession, 12-08). Lowered
+    // held rigid, the shapes guide it in from there. False if it does not nest there: a cup on an
     // empty goal, a pin on a pin, a cup on a cup. What something scoring from code aims at.
     public bool TryGetSeat(Rigidbody piece, out Vector3 seat)
     {
@@ -176,15 +193,31 @@ public class GoalStack : MonoBehaviour
     // Degrees between the piece's standing axis and `up`, whichever way up it is.
     public static float TiltFrom(Rigidbody rb, Vector3 up)
     {
+        Vector3 local = LocalAxisOf(rb);
+        if (local == Vector3.zero) return 0f;
+        float cos = Mathf.Abs(Vector3.Dot((rb.rotation * local).normalized, up.normalized));
+        return Mathf.Acos(Mathf.Clamp01(cos)) * Mathf.Rad2Deg;
+    }
+
+    // The piece's standing axis in the world, pointing the way `up` does (so either way up reads the
+    // same). `up` itself if the piece has no mesh to measure.
+    public static Vector3 StandingAxis(Rigidbody rb, Vector3 up)
+    {
+        Vector3 local = LocalAxisOf(rb);
+        if (local == Vector3.zero) return up;
+        Vector3 axis = (rb.rotation * local).normalized;
+        return Vector3.Dot(axis, up) < 0f ? -axis : axis;
+    }
+
+    private static Vector3 LocalAxisOf(Rigidbody rb)
+    {
         if (!LocalAxis.TryGetValue(rb, out Vector3 local))
         {
             if (LocalAxis.Count > 1024) LocalAxis.Clear();   // match loads come and go
             local = PieceGeometry.MeasureUpAxis(rb);
             LocalAxis[rb] = local;
         }
-        if (local == Vector3.zero) return 0f;
-        float cos = Mathf.Abs(Vector3.Dot(rb.rotation * local, up));
-        return Mathf.Acos(Mathf.Clamp01(cos)) * Mathf.Rad2Deg;
+        return local;
     }
 
 #if UNITY_EDITOR

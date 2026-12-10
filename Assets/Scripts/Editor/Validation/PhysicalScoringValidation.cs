@@ -27,6 +27,11 @@ using Object = UnityEngine.Object;
 //      a pin, and lowered there anyway they come to rest out of every place and are not counted.
 //   3. The goal counts only a piece in its place: leaning, off the axis, hovering above its place,
 //      falling, spinning or held (kinematic), it does not; nor anything above a piece out of place.
+//      But it counts a tower bent 8 deg at each of two joints (16 at the top), a pin pushed 0.3 into its
+//      cup, and a pin 0.2 across its cup: each is still in the piece under it (Connor 12-08: "scoring isn't accurate when
+//      the tower is slightly leaning or pins not perfectly in the cup"). Each piece is read against the
+//      one under it, along that piece's own axis. Checked LAST, on 6's five pieces: moving pieces about
+//      and putting them back changes how the next simulation comes out by more than 4's 0.02 allows.
 //   4. Lowered into its place and THEN let go, as AiScore and a real v3 do it, from on the axis out
 //      to AiScore.lineUpWithin off it, with the robot holding it rigid: it is counted.
 //   5. Dropped 1.0 and 3.2 above its place (players let go from up there), 0 / 0.1 / 0.2 off the axis,
@@ -168,7 +173,7 @@ public static class PhysicalScoringValidation
                 ValidationUtil.Assert(goal.SeatedCount == 3, $"3. Fixture: put back after '{what}', the goal counts {goal.DescribeStack()}.");
                 checks += 2;
             }
-            float lean = GoalStack.TiltWithin + 3f, off = GoalStack.OffAxisWithin + 0.05f, hover = GoalStack.HeightWithin + 0.1f;
+            float lean = GoalStack.TiltWithin + 3f, off = GoalStack.NestedOffWithin + 0.05f, hover = GoalStack.HeightWithin + 0.1f;
             NotCounted($"the top pin leaning {lean:0} deg", pd, 2, () => pd.transform.RotateAround(pd.worldCenterOfMass, w.lean, lean));
             NotCounted($"the top pin {off:0.00} off the axis", pd, 2, () => pd.transform.position += w.side * off);
             NotCounted($"the top pin {hover:0.00} above its place", pd, 2, () => pd.transform.position += up * hover);
@@ -260,6 +265,40 @@ public static class PhysicalScoringValidation
             checks++;
             report.AppendLine($"  6. five stacked ({goal.DescribeStack()}), left 10 s: moved at most {path.Max():0.000}, all five counted; " +
                               $"the fifth, pressed in, {fifth.axisDist:0.000} off the goal's axis and {fifth.depth:0.000} into the cup under it");
+
+            // --- 3, the rest: still in the piece under it, so counted ------------------------------------
+            Snap[] five = Take(stack);
+            void Counted(string what, Action change)
+            {
+                change();
+                Physics.SyncTransforms();
+                int counted = goal.SeatedCount;
+                string read = goal.DescribeStack();
+                Restore(w, five);
+                Physics.SyncTransforms();
+                ValidationUtil.Assert(counted == 5, $"3. {what}: every piece is still in the one under it, but the goal counts {read}.");
+                ValidationUtil.Assert(goal.SeatedCount == 5, $"3. Fixture: put back after '{what}', the goal counts {goal.DescribeStack()}.");
+                checks += 2;
+            }
+            // Put `piece` where it is in `under`, along under's own axis and across it, as asked.
+            void SetIn(Rigidbody piece, Rigidbody under, float along, float across)
+            {
+                Vector3 axis = GoalStack.StandingAxis(under, up);
+                Vector3 aside = Vector3.ProjectOnPlane(w.side, axis).normalized;
+                Vector3 to = under.worldCenterOfMass + axis * along + aside * across;
+                piece.transform.position += to - piece.worldCenterOfMass;
+            }
+            Counted("the tower bent 8 deg at each of its two lowest joints (16 deg from the goal's axis at the top)", () =>
+            {
+                Vector3 pivot = p0.worldCenterOfMass;
+                foreach (Rigidbody rb in new[] { c0, p1, c1, p2 }) rb.transform.RotateAround(pivot, w.lean, 8f);
+                pivot = c0.worldCenterOfMass;
+                foreach (Rigidbody rb in new[] { p1, c1, p2 }) rb.transform.RotateAround(pivot, w.lean, 8f);
+            });
+            Counted("the top pin pushed 0.3 further into its cup", () => SetIn(p2, c1, GoalStack.Nested - 0.3f, 0f));
+            Counted("the top pin 0.2 across its cup", () => SetIn(p2, c1, GoalStack.Nested, 0.2f));
+            report.AppendLine("  3. (on the five) counted: the tower bent 8 deg at each of its two lowest joints (16 at the top), the top pin " +
+                              "0.3 into its cup, or 0.2 across it");
         }
         finally
         {

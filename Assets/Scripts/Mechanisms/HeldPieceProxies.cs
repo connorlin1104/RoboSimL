@@ -23,6 +23,8 @@ using UnityEngine;
 //
 // Exempt pieces — the owner says which (a loose piece entering its mouth, one it just let go of) —
 // are muted against every copy, so the stack never blocks the next pickup or traps a dropped piece.
+// The owner keeps a piece exempt for as long as it Overlaps a copy: switched back on inside one, the
+// copy hooks it and carries it off with the stack (12-08).
 public sealed class HeldPieceProxies
 {
     public const string ProxyName = "HeldPieceProxy";
@@ -96,6 +98,30 @@ public sealed class HeldPieceProxies
         var drop = new List<Rigidbody>();
         foreach (Rigidbody rb in proxies.Keys) if (rb == null || !keep(rb)) drop.Add(rb);
         foreach (Rigidbody rb in drop) Remove(rb);
+    }
+
+    // Is any of `piece`'s solid colliders inside a copy? Read from the piece's BODY pose: a released piece
+    // keeps the interpolation it was carried with, so in FixedUpdate its transform can trail by a step.
+    public bool Overlaps(Rigidbody piece)
+    {
+        if (piece == null || proxies.Count == 0) return false;
+        piece.GetComponentsInChildren(false, pieceScratch);
+        Quaternion fix = piece.rotation * Quaternion.Inverse(piece.transform.rotation);
+        foreach (Collider c in pieceScratch)
+        {
+            if (c == null || c.isTrigger || !c.enabled) continue;
+            Vector3 pos = piece.position + fix * (c.transform.position - piece.transform.position);
+            Quaternion rot = fix * c.transform.rotation;
+            Bounds near = c.bounds;
+            near.center += pos - c.transform.position;
+            near.Expand(0.1f);
+            foreach (List<Collider> list in proxies.Values)
+                foreach (Collider copy in list)
+                    if (Live(copy) && copy.bounds.Intersects(near) &&
+                        Physics.ComputePenetration(copy, copy.transform.position, copy.transform.rotation, c, pos, rot, out _, out _))
+                        return true;
+        }
+        return false;
     }
 
     public void Clear()
