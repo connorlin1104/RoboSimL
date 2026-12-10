@@ -9,11 +9,15 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - AI robots are 654V_v3 only for now (the one meta robot).
 - The autonomous period is deferred — handled later as its own scripted routine.
 
-## Where we are (2026-12-06)
-- **Goals are physical now: the magnets are gone** (12-05 to 12-06, on `main`). See "Physical scoring" in BUILT.
+## Where we are (2026-12-09)
+- **Slice 3 started: one AI v3 plays a whole match for points.** Plan: `~/.claude/plans/slice3-task-controllers.md`.
+  - Order (Connor, 12-09): goal task, Toggle, matchload, block, then a chooser for one robot.
+  - Rules for the AI (Connor, 12-09): it never scores on the OTHER alliance's alliance goal (SG9). Holding 2 pieces is fine (SG6).
+  - ✅ 3a measured (`AiPieceProbe`, no game change). See "Slice 3a: what the goal task plans with" in BUILT.
+- **Goals are physical now: the magnets are gone** (12-05 to 12-08, on `main`). See "Physical scoring" in BUILT.
   - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
-  - Slice 3 stays parked until Connor has driven it.
+  - Connor drove it after `b98d7c9` (12-09): "it works". Full suite on it: only the 8 known reds.
 - Work is on `main`. Slice 1 and the refactor merged in `8b26447` (11-30, pushed).
   - The LiteScene test AI robot was removed (`7555146`). To try the AI: Tools > RoboSim > AI > Add Test AI Robot. It comes with a cup, a goal and a drive target already set.
 - **Slice 2 — score counter, match clock, alliances: built and checked** (11-30 to 12-01, `0927666` to `b181067`). See BUILT.
@@ -570,6 +574,23 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       - `PhysicalScoringValidation` 161: a tower bent 8 degrees at two joints, a pin 0.3 into its cup and a pin 0.2 across it are counted.
         - Checked last, on the five-stack: moving pieces and putting them back changes later simulations by more than claim 4's 0.02 allows.
       - 8 mutants, all caught.
+- **Slice 3a: what the goal task plans with** (12-09, `AiPieceProbe`, a probe: it changes nothing in the game).
+  - How to run it:
+    - census: `-batchmode -quit -executeMethod AiPieceProbe.RunBatchCensus`;
+    - the flip map: `-batchmode -nographics -executeMethod AiPieceProbe.RunBatch -aiPlayOut <file>`.
+  - The field (SampleScene: 37 pins, 36 cups, 9 goals):
+    - 17 pins are yellow at both ends: 5 on the neutral and Midfield goals, 12 standing in cups. Which way up doesn't matter.
+    - 4 pins are red at one end and blue at the other, standing in cups. Which way up decides which alliance gets the 5.
+    - 16 pins are yellow at one end and red or blue at the other, lying on the floor. Which way up decides 5 (colour up) or 10 to whoever owns yellow.
+    - All 36 cups stand: 24 opaque half up, 12 opaque half down.
+    - The 4 alliance goals start empty. The 4 neutral goals and the Midfield goal start with one yellow pin each.
+    - All 4 Toggles start yellow (unset), so nobody owns yellow until a Toggle is set.
+  - Pins go through v3 as cups do: 10 of 10 picked up (0.5 to 3.9 s from close by) and scored (8.7 to 13.2 s), 5 ways each.
+  - **The flip map: the end that is AHEAD in the scoring intake lands DOWN on the goal.**
+    - Standing: the top end lands down. v3 always turns a standing piece over (as Connor's real one does with cups).
+    - Lying: the end AWAY from the robot as it picks the piece up lands down; the end nearest it lands up.
+      - So the AI picks which end of a lying piece ends up on top, by which end it comes in from.
+    - Lying across its path: either way (the pin went one way, the cup the other). Come in along a lying piece, never across it.
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
@@ -703,7 +724,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - A cup is Placed only on a Placed pin, and a pin goes in first (SC2). So a goal starts with a pin.
     - Which way up matters: a cup's opaque half hides the pin half inside it.
   - 🔨 Two pieces in the scoring intake at once: written for (it lets go until empty and asks the goal about each), never run.
-  - 🔨 Pins: never run.
+  - ✅ Pins: run in slice 3a (12-09), 5 ways, all picked up and scored. Which end lands down: see "Slice 3a" in BUILT.
   - 🔨 If it is asked while nearer the goal than about 4 units, its first turn can clip the goal. Same as the pickup's "back off first".
   - 🔨 A missed cup can roll under the robot's tail. The lift then comes down on it and the run ends Stuck, lift not quite down (seen 11-27).
 - Scoring on v3, as it was planned and as it turned out:
