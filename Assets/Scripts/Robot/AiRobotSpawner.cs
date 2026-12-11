@@ -28,6 +28,10 @@ using UnityEngine;
 //
 // TO WATCH IT SET THE TOGGLES: tick Set Toggles (Add Test AI Robot (Toggles) does). It strikes each
 // Toggle worth a trip until it shows its colour (AiToggleTask).
+//
+// TO WATCH IT TAKE MATCH LOADS: tick Load Match Loads (Add Test AI Robot (Match Loads) does, and makes
+// it red: LiteScene's one loader is red). It parks under its alliance's loader, takes the load it
+// chose, and scores it (AiLoadTask).
 public class AiRobotSpawner : MonoBehaviour
 {
     [Tooltip("The robot the AI drives. 654V_v3 for now: the AI's task controllers are written " +
@@ -67,6 +71,11 @@ public class AiRobotSpawner : MonoBehaviour
              "On Its Own: until there is something to choose between the two, Play On Its Own wins.")]
     [SerializeField] private bool setToggles;
 
+    [Tooltip("Let the AI robot take match loads from its alliance's loader to the goals on its own " +
+             "(AiLoadTask). Not with Play On Its Own or Set Toggles, which win. LiteScene's one loader " +
+             "is red: set Alliance to Red to watch it there.")]
+    [SerializeField] private bool loadMatchLoads;
+
     // The AI robot this spawner made, or null if it made none.
     public GameObject SpawnedRobot { get; private set; }
 
@@ -78,6 +87,7 @@ public class AiRobotSpawner : MonoBehaviour
     private AiScore scorer;
     private AiGoalTask task;
     private AiToggleTask toggles;
+    private AiLoadTask loader;
     private bool begun;
     private Rigidbody askedFor;
     private bool fetched;       // a piece has been asked for and not yet taken to the goal
@@ -107,6 +117,7 @@ public class AiRobotSpawner : MonoBehaviour
         scorer = SpawnedRobot.GetComponent<AiScore>();
         task = SpawnedRobot.GetComponent<AiGoalTask>();
         toggles = SpawnedRobot.GetComponent<AiToggleTask>();
+        loader = SpawnedRobot.GetComponent<AiLoadTask>();
         spawnedAt = Time.time;
     }
 
@@ -123,6 +134,12 @@ public class AiRobotSpawner : MonoBehaviour
         if (setToggles)
         {
             if (!begun && toggles != null) toggles.Begin();
+            begun = true;
+            return;
+        }
+        if (loadMatchLoads)
+        {
+            if (!begun && loader != null) loader.Begin();
             begun = true;
             return;
         }

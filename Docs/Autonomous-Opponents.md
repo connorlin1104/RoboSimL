@@ -19,7 +19,10 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - To watch it: Tools > RoboSim > AI > Add Test AI Robot (On Its Own). Do not save the scene.
   - ✅ 3d built (12-10, not yet driven by Connor): `AiToggleTask`, the AI strikes a Toggle with its nose until it shows its colour. See "Slice 3d" in BUILT.
     - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Toggles). Do not save the scene.
-  - Next: 3e, the matchload task.
+  - ✅ 3e built (12-10, not yet driven by Connor): `AiLoadTask`, the AI takes match loads from its alliance's loader to the goals. See "Slice 3e" in BUILT.
+    - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Match Loads). It makes the AI red (the lite field's one loader is red). Do not save the scene.
+    - The loader's gate now rises for ANY robot on its tape, an AI one too. The player's Match Load button still answers only to the player's robot.
+  - Next: 3f, the block task.
 - **Goals are physical now: the magnets are gone** (12-05 to 12-08, on `main`). See "Physical scoring" in BUILT.
   - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
@@ -709,6 +712,71 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Not run on the full field (4 Toggles).
     - Only v3's nose was measured. Another robot (v2 has side arms) may turn it the other way.
 
+- **Slice 3e: the matchload task** (12-10, `AI/AiLoadTask.cs`). Off until `Begin()`. `AiRobot.MakeAi` adds it.
+  - Measured first (`AiMatchLoadProbe`, no game change; not in `validate-all.sh`):
+    - Taking it: park nose-in under the loader, floor intake running, and have the load dropped from the manual height (the Match Load button's way).
+      - Every one of the 12 loads, each kind once, was caught whole, 0.25 to 0.5 s after the drop. About 1 drop in 20 catches only 1 of a stack's 2.
+      - Driving into a load already standing at the loader's foot took only one piece of a stack, 4 times in 5.
+      - Parked, the middle of v3's wheels is 2.40 from the wall.
+    - Every load turns over on its way through the robot: its top piece lands first, each piece's top half down. 24 of 24 pieces, read as they hung over the goal.
+      - In the scoring intake that reads as: slot 0 lands first, each piece's half AHEAD goes down. The same rule as 3a.
+    - Which loads stay on a goal (lite field):
+
+      | Load | Onto | Result |
+      |---|---|---|
+      | Stack, pin at the bottom (lands its cup first) | a pin | 27 of 30 (probe 9 of 9, sessions 18 of 21); the 3 misses were the pin, the cup stayed |
+      | Cup alone | a pin | 5 of 5 |
+      | Pin alone | the empty pocket | 8 of 11 (the rest bounce back out) |
+      | Stack, cup at the bottom (lands its pin first) | anywhere | 0 of 9 (the cup falls off the pin's tip) |
+
+      - Holding the lift still while letting go, and letting go one piece at a time, did not save the cup-bottom stacks (1 of 5, 2 of 6). Those changes went.
+      - A pin alone onto a cup was not measured on its own.
+    - On the full field the gate stayed DOWN for the AI: 0 of 2 loads. The loader only answered to robots tagged "Player", and the AI robot is untagged on purpose.
+      - Tagged, it got 2 of 2. So the gate now rises for any robot (below).
+  - Game change, `MatchLoaderController`:
+    - The gate rises for any robot on the tape (`AnyRobotOnTape`), and drops when the last one leaves.
+    - `RobotOnTape` and `CanManualSpawn` (the player's Match Load button) still count the player's robot only. Automatic matchloading still spawns for the player only.
+    - `RequestSpawn(kind)`: the AI's human player drops the kind asked for, from the manual height. Refused with no robot on the tape or a load still in the loader.
+    - The player's own choice (`MatchLoadSettings`) is left alone.
+  - What it may choose (`AiLoadTask.Candidates`): a pin alone either way up, a cup alone either way up, the four stacks with the pin at the bottom. Never a cup-bottom stack.
+  - Where it lands (`AiLoadTask.Lands`): the load turned over, the top piece first. `AiLoadTask.Goes`: a pin into the empty pocket or a cup, a cup onto a pin.
+  - What a load is worth: `AiGoalValue.OfAdding` with several pieces landing in order. The scoreboard's own sums.
+    - Times how often it stays (`MissesOf`): a pin into the empty pocket misses 3 in 11, a stack onto a pin 3 in 30, a cup alone 0 (of 5).
+  - Seconds: the route to the loader and on to the goal over `routeSpeed`, plus `loadSeconds` (7) and `scoreSeconds` (9).
+    - Measured on the lite field: about 19 s a load, start to scored.
+  - What it does:
+    1. Chooses the (loader of ours, load, goal) worth the most points a second (`AiLoadTask.Choose`). Only goals it may score on.
+    2. Drives to a spot square in front of the loader, its floor intake's mouth 4.5 short of the spawn point, and turns the mouth to it.
+    3. Rolls in at 2 units/s until the loader stops it (no 0.02 of movement for 0.4 s). Stands 0.4 s.
+    4. Floor intake on, asks the loader for the load, waits until it holds it all (or 3 s).
+    5. Backs straight off 3 units. Hands the load to the scoring intake.
+    6. Reads what it ACTUALLY holds, the way it will land, and picks the goal for that: the one it chose if that still takes it.
+    7. Scores it (`AiScore`). Then chooses again.
+    - A loader that will not drop, or a take that catches nothing: that loader is left alone for 30 s. A goal it missed: that goal.
+    - Holding something already: it scores that first.
+    - Parked, it can pick up a load an earlier visit did not catch (lying at the loader's foot). Then it takes that and asks for nothing.
+  - It moves the robot only through `AiDriver` (DriveTo, Swing, Reach), and its intakes only through their motors.
+  - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Match Loads). The spawner's `loadMatchLoads` box. Do not save the scene.
+    - On the lite field it takes "pin colour up, cup grey up, pin at the bottom" to the red goal, again and again.
+  - Checked by `AiLoadTaskValidation` (edit mode, in `validate-all.sh`): 70 checks, 11 mutants all caught.
+    - Landing for 14 loads, written out by hand. Goes: 9. Misses: 5. Candidates. Worth: 16 worked by hand. Choice: 8. Every loader on both scenes. Wiring.
+  - Checked by `AiLoadTaskSessionValidation` (a real Play session on the lite field, AI red, in `validate-all.sh`): 28 claims when no load falls off by itself, 9 mutants all caught. About 100 s.
+    - The test drops a red and yellow pin into the red goal first, so no load it may choose is a pin into the empty pocket.
+      - A field pin dropped in by the test rests 0.88 to 0.93 up, not the 0.85 of the field's own pins and of pins `AiScore` drops in. Noted, not claimed: loads stayed on it as often as anywhere.
+    - Loads until 2 have scored, at most 4 (some fall off, as measured). Every load: a candidate for an allowed goal; the gate rose (2.80) for the untagged AI; the loader dropped exactly the load it chose; those very pieces caught (0.30 to 0.39 s); held what `Lands` predicted; what it reckoned is the scoreboard's sums.
+    - A load it scored: the goal holds what it held plus that landing, and the scoreboard counts those halves. A load that fell off: the goal does not, and it left that goal alone.
+    - A load that cannot stay: the test takes the goal's top piece away as the load is lowered. AiScore says it did not stay; the task leaves that goal alone and chooses another.
+      - Without it the miss path is seen only by chance: the mutant that calls every load scored survived until it was added.
+    - Passed its last 5 runs, 12-10 (3 before the forced miss was added, 2 after).
+    - The player's Match Load button was never offered all session.
+    - Switched to blue (no blue loader on the lite field): it says so and does not move.
+  - Not done or not seen:
+    - Choosing between this and the other tasks: 3g.
+    - Another robot at the loader. Two AI robots sharing one.
+    - Not run on the full field by the task (the probe got 2 of 2 there once tagged, before the gate change).
+    - The match rules on match loads beyond "its own alliance's loader".
+    - Cup-bottom stacks: v3 cannot score them (0 of 9). A pin alone into the empty pocket misses 3 in 11, a stack's pin 3 in 30; that is `AiScore`'s letting go, and the goal task has the first too.
+
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
   - 🔨 The Autonomous Bonus (12) and the autonomous period.
@@ -883,10 +951,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - The stack hangs 2.28 behind the wheels with the wrist turned (1.37 with it straight).
     - It pulls away BEFORE the cascade comes down. Lowered in place, the intake comes down on what it just dropped.
       - Seen in the first measuring run: let go over open floor and lowered where it stood, the mechanism sat on the cup.
-- Still to design: matchload and block controllers. (Goal: slice 3c. Toggle: slice 3d.)
-  - Matchload: a loader can drop any of the 8 loads (built 12-02, for the player's picker).
-    - Use `MatchLoaderController.Spawn(kind, extraHeight)` with one of `MatchLoadKind.All`: a stack, a pin or a cup, each either way up.
-    - The player's choice lives in `MatchLoadSettings.KindIndex`. An AI loader should choose its own and leave that alone.
+- Still to design: the block controller. (Goal: slice 3c. Toggle: slice 3d. Matchload: slice 3e.)
 
 ## Layer 4 — Tuning the weights (gradient descent, OFFLINE, via SPSA)
 - Weights: ~10–20 numbers, each a task value × a game-state factor.

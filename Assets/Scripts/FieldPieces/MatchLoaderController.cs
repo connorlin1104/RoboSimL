@@ -50,6 +50,13 @@ public class MatchLoaderController : MonoBehaviour
     // and leaving so we only react to the robot fully arriving / fully leaving.
     private readonly HashSet<Collider> robotColliders = new HashSet<Collider>();
 
+    // The same for every OTHER robot: the AI's, which is untagged so the camera and the spawning here
+    // leave it alone (AiRobot.MakeAi). The gate answers to any robot on the tape, the spawning (Automatic
+    // Matchloading, the Match Load button) only to the player's. Without this the gate stayed down for
+    // an AI robot, it stopped against the gate 3.06 from the wall, and the load sat on the gate's shelf
+    // out of its reach: 0 of 2 loads (12-10, AiMatchLoadProbe.RunBatchFull; tagged, 2 of 2).
+    private readonly HashSet<Collider> otherRobotColliders = new HashSet<Collider>();
+
     // Latch: consumed when we spawn, re-armed only when the robot fully leaves the tape.
     // This enforces "the robot must leave the trigger to get another one."
     private bool readyToSpawn = true;
@@ -71,12 +78,17 @@ public class MatchLoaderController : MonoBehaviour
     // Called when something enters the tape trigger box
     public void OnTapeEntered(Collider other)
     {
-        if (!IsRobot(other)) return; // ignore game pieces and anything that isn't the robot
         // A held piece's solid copy is destroyed without an exit event when the piece is let go, and
         // would then keep the robot "on the tape" forever. The robot's own colliders are enough.
         if (other.name == HeldPieceProxies.ProxyName) return;
-
-        bool wasEmpty = robotColliders.Count == 0;
+        bool wasEmpty = robotColliders.Count == 0 && otherRobotColliders.Count == 0;
+        if (!IsRobot(other))
+        {
+            if (!IsOtherRobot(other)) return; // ignore game pieces and anything that isn't a robot
+            otherRobotColliders.Add(other);
+            RaiseIf(wasEmpty);
+            return;
+        }
         robotColliders.Add(other);
 
         // Spawn at most one piece per robot visit, and only once the previous piece has
@@ -88,8 +100,13 @@ public class MatchLoaderController : MonoBehaviour
             readyToSpawn = false;
         }
 
-        // Raise the arm when the robot first arrives.
-        if (wasEmpty && !isMovingUp && movingAssembly.localPosition != targetLocalPosition)
+        RaiseIf(wasEmpty);
+    }
+
+    // Raise the arm when the first robot arrives.
+    private void RaiseIf(bool wasEmpty)
+    {
+        if (wasEmpty && !isMovingUp && movingAssembly != null && movingAssembly.localPosition != targetLocalPosition)
         {
             StopAllCoroutines();
             StartCoroutine(MoveToPosition(targetLocalPosition, true));
@@ -99,13 +116,14 @@ public class MatchLoaderController : MonoBehaviour
     // Called when something exits the tape trigger box
     public void OnTapeExited(Collider other)
     {
-        if (!IsRobot(other)) return;
-
-        robotColliders.Remove(other);
-        if (robotColliders.Count > 0) return; // part of the robot is still on the tape
-
-        // Robot has fully left the trigger: re-arm so the next visit can spawn again.
-        readyToSpawn = true;
+        if (IsRobot(other))
+        {
+            robotColliders.Remove(other);
+            // The player's robot has fully left the trigger: re-arm so its next visit can spawn again.
+            if (robotColliders.Count == 0) readyToSpawn = true;
+        }
+        else if (!otherRobotColliders.Remove(other)) return;
+        if (AnyRobotOnTape) return; // part of a robot is still on the tape
 
         // If the toggle is active, drop the arm now that the tape is empty.
         if (stayUpWhileOccupied && !isMovingDown)
@@ -115,9 +133,13 @@ public class MatchLoaderController : MonoBehaviour
         }
     }
 
-    // True while any robot collider is inside this loader's tape trigger — i.e. "the robot is at
-    // this loader". The Match Load button uses this to pick which loader a manual spawn comes from.
+    // True while any of the PLAYER's robot colliders is inside this loader's tape trigger — i.e. "the
+    // robot is at this loader". The Match Load button uses this to pick which loader a manual spawn
+    // comes from, so an AI robot at a loader never lights the player's button.
     public bool RobotOnTape => robotColliders.Count > 0;
+
+    // Any robot on the tape, the player's or an AI's: what holds the gate up.
+    public bool AnyRobotOnTape => robotColliders.Count > 0 || otherRobotColliders.Count > 0;
 
     // Could a manual spawn happen right now? Manual mode only (the button is hidden otherwise),
     // robot on the tape, and the previous piece carried away. Deliberately does NOT consume or
@@ -135,6 +157,21 @@ public class MatchLoaderController : MonoBehaviour
         SpawnSingleMatchLoad(manualSpawnExtraHeight);
         return true;
     }
+
+    // A load for a robot whose own human player feeds this loader: an AI robot's (AiLoadTask), which
+    // chooses `kind` itself and leaves the player's MatchLoadSettings choice alone. Dropped from the
+    // manual height, so it falls into the robot parked under the loader. Null, and nothing spawned,
+    // unless a robot is on the tape and the last load has been carried away: one live load per loader,
+    // the same rule as the player's.
+    public GameObject RequestSpawn(MatchLoadKind kind)
+    {
+        if (!AnyRobotOnTape || LoaderOccupied() || elementPrefab == null || spawnPoint == null) return null;
+        currentItem = Spawn(kind, manualSpawnExtraHeight);
+        return currentItem;
+    }
+
+    // An untagged robot: a collider on any robot's body that is not the player's.
+    private static bool IsOtherRobot(Collider other) => other.GetComponentInParent<RobotMotorController>() != null;
 
     // A collider belongs to the robot if its owning Rigidbody OR articulation link carries the
     // robot tag (the articulation-rigged robot's colliders hang off ArticulationBody links,
@@ -224,8 +261,8 @@ public class MatchLoaderController : MonoBehaviour
         if (movingUp && !stayUpWhileOccupied)
         {
             yield return new WaitForSeconds(stayUpDuration);
-            // Make sure the robot didn't drive back on in the meantime before heading down.
-            if (robotColliders.Count == 0)
+            // Make sure no robot drove back on in the meantime before heading down.
+            if (!AnyRobotOnTape)
             {
                 StartCoroutine(MoveToPosition(initialLocalPosition, false));
             }

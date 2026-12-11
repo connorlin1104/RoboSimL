@@ -35,15 +35,24 @@ public static class AiGoalValue
     }
 
     private static readonly List<StackPiece> WithPiece = new List<StackPiece>();
+    private static readonly StackPiece[] One = new StackPiece[1];
 
     // The piece on top of the stack (bottom first, as PieceHalves.ReadGoal gives it), already the way
     // up it will land.
     public static Value OfAdding(IReadOnlyList<StackPiece> stack, StackPiece piece, Alliance yellowOwner, Alliance us)
     {
+        One[0] = piece;
+        return OfAdding(stack, One, yellowOwner, us);
+    }
+
+    // Several pieces on top, in the order they land (the first one lowest), each the way up it will
+    // land: a match-load stack (slice 3e).
+    public static Value OfAdding(IReadOnlyList<StackPiece> stack, IReadOnlyList<StackPiece> pieces, Alliance yellowOwner, Alliance us)
+    {
         GoalScore before = ScoreGoal(stack, yellowOwner);
         WithPiece.Clear();
         for (int i = 0; i < stack.Count; i++) WithPiece.Add(stack[i]);
-        WithPiece.Add(piece);
+        for (int i = 0; i < pieces.Count; i++) WithPiece.Add(pieces[i]);
         GoalScore after = ScoreGoal(WithPiece, yellowOwner);
         return new Value
         {
