@@ -355,17 +355,41 @@ public sealed class AiNavGrid
         return !float.IsPositiveInfinity(best);
     }
 
+    // --- Costs to everywhere at once --------------------------------------------------------------
+
+    // What it costs to get from `from` to every cell, by the same steps a route takes: eight ways,
+    // round the blocked cells, a unit of open floor costing a unit and a priced cell more. For a task
+    // weighing errands up against each other (AiGoalTask): one search instead of one per errand.
+    // `into` must hold Width x Height; a cell there is no way to is +infinity. False if `into` is the
+    // wrong size or there is no open floor at all.
+    public bool Flood(Vector2 from, float[] into)
+    {
+        for (int i = 0; i < into.Length; i++) into[i] = float.PositiveInfinity;
+        if (into.Length != Width * Height || !NearestOpen(from, out int start)) return false;
+        Search(start, -1);
+        for (int i = 0; i < into.Length; i++)
+            if (seenIn[i] == search) into[i] = reached[i];
+        return true;
+    }
+
+    // What a Flood says it costs to get to `point`: its cell's cost, or, for somewhere a robot cannot
+    // stand, the cost of the open cell nearest it (where a route there would end).
+    public float CostTo(float[] flood, Vector2 point) =>
+        flood.Length == Width * Height && NearestOpen(point, out int cell) ? flood[cell] : float.PositiveInfinity;
+
     // A* over the open cells, eight ways, never cutting a blocked corner. Leaves the route in
-    // cameFrom and the cost of reaching each cell on it in reached.
+    // cameFrom and the cost of reaching each cell on it in reached. A `goal` below zero searches
+    // everywhere (Dijkstra: no estimate, no end), which is what Flood wants.
     private bool Search(int start, int goal)
     {
         search++;
         heapCount = 0;
-        int gx = goal % Width, gz = goal / Width;
+        bool everywhere = goal < 0;
+        int gx = everywhere ? 0 : goal % Width, gz = everywhere ? 0 : goal / Width;
         Touch(start);
         reached[start] = 0f;
         cameFrom[start] = start;
-        Push(start, Estimate(start, gx, gz));
+        Push(start, everywhere ? 0f : Estimate(start, gx, gz));
 
         while (heapCount > 0)
         {
@@ -393,7 +417,7 @@ public sealed class AiNavGrid
                     if (cost >= reached[next]) continue;
                     reached[next] = cost;
                     cameFrom[next] = cell;
-                    Push(next, cost + Estimate(next, gx, gz));
+                    Push(next, everywhere ? cost : cost + Estimate(next, gx, gz));
                 }
         }
         return false;

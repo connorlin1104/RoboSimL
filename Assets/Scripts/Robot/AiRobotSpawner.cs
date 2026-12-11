@@ -21,6 +21,10 @@ using UnityEngine;
 //
 // TO WATCH IT SCORE: give it a goal to Score On as well (Add Test AI Robot picks the one nearest
 // the cup). Each piece it fetches it takes to that goal and puts on, before it goes anywhere else.
+//
+// TO WATCH IT PLAY ON ITS OWN: tick Play On Its Own (Add Test AI Robot (On Its Own) does). It then
+// chooses for itself what to fetch and where to score it, for points, for as long as the game runs
+// (AiGoalTask), and Drive Target, Pick Up and Score On are not used.
 public class AiRobotSpawner : MonoBehaviour
 {
     [Tooltip("The robot the AI drives. 654V_v3 for now: the AI's task controllers are written " +
@@ -52,6 +56,10 @@ public class AiRobotSpawner : MonoBehaviour
     [Tooltip("The alliance the AI robot plays for. The player's robot is red.")]
     [SerializeField] private Alliance alliance = Alliance.Blue;
 
+    [Tooltip("Let the AI robot choose for itself what to fetch and where to score it, for points " +
+             "(AiGoalTask). Drive Target, Pick Up and Score On are then not used.")]
+    [SerializeField] private bool playOnItsOwn;
+
     // The AI robot this spawner made, or null if it made none.
     public GameObject SpawnedRobot { get; private set; }
 
@@ -61,6 +69,8 @@ public class AiRobotSpawner : MonoBehaviour
     private AiDriver driver;
     private AiPickup picker;
     private AiScore scorer;
+    private AiGoalTask task;
+    private bool begun;
     private Rigidbody askedFor;
     private bool fetched;       // a piece has been asked for and not yet taken to the goal
     private float spawnedAt;
@@ -87,12 +97,20 @@ public class AiRobotSpawner : MonoBehaviour
         driver = SpawnedRobot.GetComponent<AiDriver>();
         picker = SpawnedRobot.GetComponent<AiPickup>();
         scorer = SpawnedRobot.GetComponent<AiScore>();
+        task = SpawnedRobot.GetComponent<AiGoalTask>();
         spawnedAt = Time.time;
     }
 
     void Update()
     {
         if (driver == null || Time.time - spawnedAt < SettleSeconds) return;
+
+        if (playOnItsOwn)
+        {
+            if (!begun && task != null) task.Begin();
+            begun = true;
+            return;
+        }
 
         // The piece first, each time it is given one — and nowhere else until that is over, one way
         // or the other. Then to the Drive Target afresh, from wherever fetching the piece left it.

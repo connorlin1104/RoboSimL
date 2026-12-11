@@ -9,13 +9,15 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - AI robots are 654V_v3 only for now (the one meta robot).
 - The autonomous period is deferred — handled later as its own scripted routine.
 
-## Where we are (2026-12-09)
+## Where we are (2026-12-10)
 - **Slice 3 started: one AI v3 plays a whole match for points.** Plan: `~/.claude/plans/slice3-task-controllers.md`.
   - Order (Connor, 12-09): goal task, Toggle, matchload, block, then a chooser for one robot.
   - Rules for the AI (Connor, 12-09): it never scores on the OTHER alliance's alliance goal (SG9). Holding 2 pieces is fine (SG6).
   - ✅ 3a measured (`AiPieceProbe`, no game change). See "Slice 3a: what the goal task plans with" in BUILT.
   - ✅ 3b built: `AiGoalValue`, what one more piece on a goal is worth to the AI. See "Slice 3b" in BUILT.
-  - Next: 3c, the goal task (choose a piece and a goal, pick up, score, try again).
+  - ✅ 3c built (12-10, not yet driven by Connor): `AiGoalTask`, the AI chooses a piece and a goal, picks it up, scores it, and tries again. See "Slice 3c" in BUILT.
+    - To watch it: Tools > RoboSim > AI > Add Test AI Robot (On Its Own). Do not save the scene.
+  - Next: 3d, the Toggle task.
 - **Goals are physical now: the magnets are gone** (12-05 to 12-08, on `main`). See "Physical scoring" in BUILT.
   - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
@@ -612,6 +614,58 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - Checked by `AiGoalValueValidation` (edit mode, in `validate-all.sh`): 61 checks, 6 mutants all caught.
     - Every expected value is worked out by hand from the manual's rules, never by calling `ScoreGoal` again.
     - It also checks that every goal on both fields is named one of the three ways (full field: 2 red, 2 blue, 5 neutral).
+- **Slice 3c: the goal task** (12-10, `AI/AiGoalTask.cs` + `AI/AiGoalChoice.cs`). Off until `Begin()`. `AiRobot.MakeAi` adds it.
+  - What it does, over and over:
+    1. Reads the field: every goal's stack and who owns its yellow, and every piece loose on the floor.
+    2. Chooses the piece and goal worth the most points a second (`AiGoalChoice.Choose`, pure arithmetic).
+    3. Picks the piece up (`AiPickup`), scores it (`AiScore`), and chooses again.
+  - How it counts seconds:
+    - Route lengths come from `AiNavGrid.Flood`: one flood from the robot, and one from each goal it may use. No A* run per piece.
+    - Route over `routeSpeed` (6 units/s), plus `pickupSeconds` (3) and `scoreSeconds` (9).
+    - Measured on the lite field: a cup trip guessed 17.7 s took 15.5; a pin trip guessed 21.0 took 19.2. Slightly pessimistic, left as is.
+  - How it values pieces:
+    - A pin by `AiGoalValue`: what it adds on that goal, landed the way the 3a flip map says.
+    - A cup is worth 0 on its own. It is ranked together with the best pin it makes room for: (both points) / (both trips).
+      - Without that, no cup would ever be chosen, and a goal with a pin on top would be dead for good.
+    - Never a goal SG9 forbids (`AiGoalValue.MayScoreOn`).
+  - Which way up:
+    - A standing piece lands turned over, the only way.
+    - A lying piece: it comes in along its length from the end that is to land UP. `AiPickup.PickUp(piece, along)` drives to a spot back down that line first.
+  - Which pieces it leaves:
+    - Pieces on a goal, carried, off the floor, leaning, or stacked on another piece.
+    - A piece with another piece in the path of the intake's mouth ("the clear way"). The intake would swallow that one first and miss.
+      - So the cup in a ring of four lying pins waits until a side of the ring is clear.
+    - Pieces it cannot get its mouth to: the three cups 0.42 units from the lite field's west wall are never chosen.
+  - Too close to turn by: it backs off STRAIGHT first, out of the circle its corners sweep (3.36 units, plus `turnMargin` 0.7).
+    - Whichever way is clear: its tail is usually against the goal it just scored on, so then it goes forward.
+    - The same before it sets off for a goal it is too near.
+  - Tries again:
+    - A missed pickup: goes again, 3 goes, then leaves that piece alone.
+      - A miss leaves the piece inside the circle its corners sweep, so each new go backs straight off first (see above).
+    - Stuck or no route to a piece: leaves the piece alone.
+    - A missed or off-target score: chooses again from where the piece fell. 2 misses on one goal: leaves that goal alone.
+    - "Alone" lasts 30 s, or until the piece is moved 1 unit.
+    - Holding something worth nothing anywhere: puts it on a goal where it is worth 0, or else runs its intakes out where it stands. Put down twice, a piece is left alone.
+  - Waits for `AiScore` to finish leaving the goal and stowing.
+    - `AiScore.Cancel` does nothing once it is leaving, and it is still driving the robot then.
+    - A pickup started then was fighting it for the wheels, and called a miss in 0.15 s (found 12-10).
+  - To watch it: Tools > RoboSim > AI > Add Test AI Robot (On Its Own). The spawner's `playOnItsOwn` box. Do not save the scene.
+  - Checked by `AiGoalTaskValidation` (edit mode, in `validate-all.sh`): 43 checks, 11 mutants all caught.
+    - Floods against hand-worked costs, the way-in strip against boxes, and 20 worked choices (SG9, ties, lying both ways, cup pairs, held pieces).
+  - Checked by `AiGoalTaskSessionValidation` (a real Play session on the lite field, in `validate-all.sh`): 21 claims, MUTANTS_S.
+    - On its own, for blue: Cup1 then a pin on it, on the central goal. Both landed the way it said. The scoreboard counted the blue half.
+    - It never went to the red goal, though an empty goal is the cheapest place for a pin.
+    - A cup 2.6 units beside it: backed off 3.3, picked it up, pushed 0.16. CONTROL with no room asked for: knocked 2.25 to 2.44 units.
+    - Its floor intake made deaf: 3 goes at the pin, backing straight off 3.0 between, then another pin.
+    - Begun again while the scorer was still leaving: it waited 3.0 s for it.
+  - Not done or not seen:
+    - On the lite field it runs out of work after 2 scores: pins cannot go on pins, and the free cups are against the wall or in the ring.
+    - Not run on the full field.
+    - Choosing the goal again after the handover (when the landing can be read): written, never needed in a run.
+    - Two pieces held at once: not run.
+  - Seen in mutant runs, `AiScore`'s, not the task's (12-10, once each):
+    - A pin onto the EMPTY red south goal: Missed. Blue never goes there (SG9), but a red AI would.
+    - A pin reported Missed on the central goal, though the goal read it in its place afterwards. The task then counts a miss on that goal.
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
@@ -729,18 +783,19 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Do not reach with the middle of the wheels itself: the bearing it steers by means nothing as it arrives, and the robot spins. Use the nose.
   - Useful pieces: `AiDriver.Position` / `Forward` / `BodyPoint` / `FrontReach` / `HalfWidth`, `AiPurePursuit.SpinFor`.
 - ✅ Pick up a piece off the floor: `AiPickup`, slice 1c. See BUILT. What it does NOT do yet:
-  - 🔨 No second try after a miss. It reports Missed and stops.
-  - 🔨 A piece close beside the robot gets knocked by the turn towards it.
+  - ✅ No second try after a miss: it reports Missed and stops. `AiGoalTask` tries again (3c).
+  - ✅ A piece close beside the robot gets knocked by the turn towards it. `AiGoalTask` backs off first (3c).
     - Its front corner swings 3.1 units out from the middle of its wheels.
-    - One trial, cup 2.6 units to its right: knocked 2.2 units, then picked up anyway.
-    - Needs: back off first.
+    - Cup 2.6 units to its right: knocked 2.2 units (1c), 2.25 to 2.44 (3c control). Backed off first: pushed 0.16.
   - 🔨 A piece against a wall or a goal: untested. The reach drives straight at it through whatever is there.
     - The lite field has three cups 0.42 units from the west wall.
-  - 🔨 It does not choose a piece. Something has to call `PickUp` with one.
+  - ✅ It does not choose a piece. `AiGoalTask` does (3c).
   - 🔨 Whatever else lies in the last 3 units is driven through, and grabbed too if the intake has room (v3's holds 2).
+    - `AiGoalTask` only chooses a piece with a clear way in (3c). Something knocked into the path on the way is still driven through.
 - ✅ Score what it is carrying on a goal: `AiScore`, slice 1d. See BUILT. What it does NOT do yet:
-  - 🔨 It does not choose a goal. Something has to call `ScoreOn` with one.
-  - 🔨 No second try after a miss or an OffTarget.
+  - ✅ It does not choose a goal. `AiGoalTask` does (3c).
+  - ✅ No second try after a miss or an OffTarget. `AiGoalTask` chooses again from where the piece fell (3c).
+  - Its `Cancel` does nothing once it is leaving the goal: it finishes leaving and stowing, still driving. Wait for `Busy` to clear (3c).
   - 🔨 It backs in through whatever is standing between it and the goal.
   - 🔨 It scores cups, which are worth 0 (SC3). Slice 3 has to score pins.
     - ✅ What each piece is worth on each goal, and which way up it must land for that: `AiGoalValue` (3b).
@@ -748,7 +803,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Which way up matters: a cup's opaque half hides the pin half inside it.
   - 🔨 Two pieces in the scoring intake at once: written for (it lets go until empty and asks the goal about each), never run.
   - ✅ Pins: run in slice 3a (12-09), 5 ways, all picked up and scored. Which end lands down: see "Slice 3a" in BUILT.
-  - 🔨 If it is asked while nearer the goal than about 4 units, its first turn can clip the goal. Same as the pickup's "back off first".
+  - ✅ If it is asked while nearer the goal than about 4 units, its first turn can clip the goal. `AiGoalTask` backs off first (3c). Seen once (0.8 units forward), not claimed by a check.
   - 🔨 A missed cup can roll under the robot's tail. The lift then comes down on it and the run ends Stuck, lift not quite down (seen 11-27).
 - Scoring on v3, as it was planned and as it turned out:
   1. ✅ Intake with the lift DOWN (slice 1c).

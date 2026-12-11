@@ -14,6 +14,11 @@ using UnityEngine;
 //      at the piece, re-aimed every physics step at where the piece is NOW. A robot that arrived
 //      pointing off the piece turns onto it here, before it rolls.
 //
+// PickUp(piece, along) comes in travelling `along` instead of from wherever the route happens to:
+// it first drives to a spot that far back from the piece on that line, and approaches from there.
+// Which end of a lying piece is the far one decides which way up it lands on a goal (slice 3a's flip
+// map), so the goal task picks the end (AiGoalTask).
+//
 // IT IS DONE WHEN THE INTAKE SAYS SO, not when a timer runs out or the robot gets somewhere: the
 // state becomes Holding the step IntakePull.IsCarrying reports the piece. The mouth reaching where
 // the piece is with nothing in it is a miss, and so is running out of time.
@@ -25,9 +30,9 @@ using UnityEngine;
 // Every AI robot has one (AiRobot.MakeAi adds it). It runs before AiDriver each physics step, so
 // the reach it asks for is the one that step drives.
 //
-// NOT YET: it does not back off and try again after a miss, it does not choose which piece to go
-// for, and whatever else is lying in the last few units gets driven through (and grabbed too, if
-// the intake has room — a pickup that fills its intake that way and so cannot take its own piece
+// NOT HERE: trying again after a miss, and choosing which piece to go for, are the goal task's
+// (AiGoalTask). Whatever else is lying in the last few units gets driven through (and grabbed too,
+// if the intake has room — a pickup that fills its intake that way and so cannot take its own piece
 // reports a plain miss).
 [DefaultExecutionOrder(-20)]
 [DisallowMultipleComponent]
@@ -70,6 +75,10 @@ public class AiPickup : MonoBehaviour
     [Tooltip("If the piece is knocked this far from where it was while the robot is still on its " +
              "way, the robot plans its way to it again. Units.")]
     public float retargetWhenMoved = 1f;
+    [Tooltip("Coming in along a given line (PickUp(piece, along)): how much further back than where it " +
+             "lines up the robot goes first, in units. The stretch it then drives along the line, so " +
+             "it arrives pointing down it.")]
+    public float alongRun = 2f;
 
     [Header("Closing")]
     [Tooltip("How fast the robot rolls onto the piece, in units/s. Slow: the piece has to be in the " +
@@ -83,6 +92,11 @@ public class AiPickup : MonoBehaviour
 
     // The piece it is going for, or holding.
     public Rigidbody Target { get; private set; }
+
+    // The line it is coming in along, on the floor (zero: any way), and whether it is still on its
+    // way to the spot back along that line.
+    public Vector2 Along { get; private set; }
+    private bool staging;
 
     private AiDriver driver;
     private Vector3 plannedFor;     // where the piece was when the way to it was planned
@@ -99,11 +113,16 @@ public class AiPickup : MonoBehaviour
     // --- What a caller does ---------------------------------------------------------------------
 
     // Go and pick `piece` up. False, and State Failed, if there is no point setting off: see Why.
-    public bool PickUp(Rigidbody piece)
+    public bool PickUp(Rigidbody piece) => PickUp(piece, Vector2.zero);
+
+    // The same, coming in travelling `along` (a direction on the floor; zero: from wherever the route
+    // comes). See the header.
+    public bool PickUp(Rigidbody piece, Vector2 along)
     {
         if (State == PickupState.Approaching || State == PickupState.Closing) Cancel();
         Target = piece;
         Why = Failure.None;
+        Along = along.sqrMagnitude > 1e-6f ? along.normalized : Vector2.zero;
 
         if (driver == null) driver = GetComponent<AiDriver>();
         if (intake == null) intake = FloorIntake(gameObject);
@@ -145,12 +164,35 @@ public class AiPickup : MonoBehaviour
     private bool Approach()
     {
         plannedFor = Where(Target);
-        // Stopping with the MOUTH lineUp short of the piece is stopping with the middle of the
-        // wheels that much further back again: by however far ahead of them the mouth is.
-        float mouthAhead = Mathf.Max(driver.BodyPoint(intake.MouthCentre).y, 0f);
-        if (!driver.DriveTo(plannedFor, lineUp + mouthAhead)) return Fail(Failure.NoRoute);
+        staging = Along != Vector2.zero && !OnTheLine(plannedFor);
+        bool going = staging ? driver.DriveTo(StagingSpot(plannedFor)) : driver.DriveTo(plannedFor, StandBack);
+        if (!going) return Fail(Failure.NoRoute);
         State = PickupState.Approaching;
         return true;
+    }
+
+    // Stopping with the MOUTH lineUp short of the piece is stopping with the middle of the wheels
+    // that much further back again: by however far ahead of them the mouth is.
+    private float StandBack => lineUp + Mathf.Max(driver.BodyPoint(intake.MouthCentre).y, 0f);
+
+    // Already standing far enough back down the line, on it and pointing along it: no need to go
+    // round to the spot first.
+    private bool OnTheLine(Vector3 piece)
+    {
+        Vector2 from = driver.Position - new Vector2(piece.x, piece.z);
+        float back = -Vector2.Dot(from, Along), across = Mathf.Abs(from.x * Along.y - from.y * Along.x);
+        return back >= StandBack && across <= OnLineWithin && Vector2.Dot(driver.Forward, Along) >= OnLineFacing;
+    }
+
+    private const float OnLineWithin = 0.75f;   // units across the line that still count as on it
+    private static readonly float OnLineFacing = Mathf.Cos(30f * Mathf.Deg2Rad);
+
+    // Where it goes first to come in along Along: alongRun further back down that line than where it
+    // would stand back from the piece.
+    private Vector3 StagingSpot(Vector3 piece)
+    {
+        Vector2 at = new Vector2(piece.x, piece.z) - Along * (StandBack + alongRun);
+        return new Vector3(at.x, piece.y, at.y);
     }
 
     void FixedUpdate()
@@ -168,6 +210,13 @@ public class AiPickup : MonoBehaviour
             if (driver.State == AiDriver.DriveState.Stuck) { Fail(Failure.Stuck); return; }
             if ((Where(Target) - plannedFor).magnitude > retargetWhenMoved) { Approach(); return; }
             if (driver.State != AiDriver.DriveState.Arrived) return;
+            // At the spot back down the line: now the short run up it, to stand back from the piece.
+            if (staging)
+            {
+                staging = false;
+                if (!driver.DriveTo(plannedFor, StandBack)) Fail(Failure.NoRoute);
+                return;
+            }
 
             State = PickupState.Closing;
             closingSince = Time.time;

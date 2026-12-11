@@ -106,6 +106,19 @@ public sealed class FieldLayout
         return best;
     }
 
+    // Who owns the yellow on `goal` now: for the Midfield goal the alliance with more robots in the
+    // Midfield (SC6), for any other the colour its quadrant's Toggle is set to (SC5a). The same two
+    // rules MatchScoreboard.Look applies to every goal at once, for one goal (the AI's goal task).
+    public Alliance YellowOwner(GoalStack goal)
+    {
+        if (goal == MidfieldGoal)
+        {
+            RobotsInMidfield(out int red, out int blue);
+            return MatchRules.MidfieldOwner(red, blue);
+        }
+        return MatchRules.OwnerOf(QuadrantAt(PositionOf(goal)).ToggleColour);
+    }
+
     public static Vector3 PositionOf(GoalStack goal)
         => goal.stackAnchor != null ? goal.stackAnchor.position : goal.transform.position;
 

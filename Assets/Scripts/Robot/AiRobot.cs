@@ -96,5 +96,7 @@ public class AiRobot : MonoBehaviour
         // And the things it can be told to DO once it can get about. Each is idle until asked.
         if (robot.GetComponent<AiPickup>() == null) robot.AddComponent<AiPickup>();
         if (robot.GetComponent<AiScore>() == null) robot.AddComponent<AiScore>();
+        // And what decides which of those to do: off until Begin.
+        if (robot.GetComponent<AiGoalTask>() == null) robot.AddComponent<AiGoalTask>();
     }
 }

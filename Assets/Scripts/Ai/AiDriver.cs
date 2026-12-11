@@ -313,6 +313,30 @@ public class AiDriver : MonoBehaviour
         }
     }
 
+    // The grid it plans its routes on, with the loose pieces priced where they lie now, as a route
+    // would see them: for a task weighing errands against each other (AiNavGrid.Flood). Null when it
+    // plans no routes: no walls to find the field by, or avoidObstacles off. The pricing is the
+    // driver's own and is done again at its next plan, so asking changes no route.
+    public AiNavGrid PricedGrid()
+    {
+        if (!avoidObstacles || motor == null || root == null) return null;
+        Measure();
+        if (!TryGetGrid()) return null;
+        grid.PriceLoosePieces(HalfWidth, pieceCost, BandBottom, BandTop);
+        return grid;
+    }
+
+    // How far out from the middle of its wheels a corner of the robot swings as it turns on the spot.
+    public float TurnRadius
+    {
+        get
+        {
+            Measure();
+            float reach = Mathf.Max(FrontReach, RearReach);
+            return Mathf.Sqrt(reach * reach + HalfWidth * HalfWidth);
+        }
+    }
+
     // --- Planning -------------------------------------------------------------------------------
 
     private bool Plan()

@@ -26,6 +26,9 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 // is a decision, not a side effect of trying one out — save the scene to keep it, or run Remove
 // Test AI Robot (or just don't save) to leave the scene as it was.
 //
+// Add Test AI Robot (On Its Own) gives it none of those, and lets it play for points instead: it
+// chooses what to fetch and where to score it for itself (AiGoalTask, slice 3c).
+//
 // Usage: open SampleScene or LiteScene, then Tools > RoboSim > AI > Add Test AI Robot, and Play.
 public static class AddTestAiRobot
 {
@@ -74,6 +77,31 @@ public static class AddTestAiRobot
         catch (InvalidOperationException e)
         {
             EditorUtility.DisplayDialog("Add Test AI Robot", e.Message, "OK");
+        }
+    }
+
+    [MenuItem("Tools/RoboSim/AI/Add Test AI Robot (On Its Own)", false, 40)]
+    private static void AddOnItsOwnInteractive()
+    {
+        try
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            AiRobotSpawner spawner = Add(scene, out bool added, out List<string> blockers);
+            var so = new SerializedObject(spawner);
+            so.FindProperty("playOnItsOwn").boolValue = true;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorSceneManager.MarkSceneDirty(scene);
+            Selection.activeGameObject = spawner.gameObject;
+            string what = $"Add Test AI Robot (On Its Own): {(added ? "added" : "found")} '{SpawnerName}', playing for " +
+                          $"{(Alliance)so.FindProperty("alliance").enumValueIndex} on its own. Press Play: it chooses what to fetch and " +
+                          "where to score it. Select the AI robot to see its choices (AiGoalTask, Log). The scene is NOT saved — " +
+                          "do not save it, or run Remove Test AI Robot after.";
+            if (blockers.Count == 0) Debug.Log(what, spawner);
+            else Debug.LogWarning(what + " BUT THAT SPOT IS NOT CLEAR: " + string.Join(", ", blockers), spawner);
+        }
+        catch (InvalidOperationException e)
+        {
+            EditorUtility.DisplayDialog("Add Test AI Robot (On Its Own)", e.Message, "OK");
         }
     }
 
