@@ -652,7 +652,8 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - To watch it: Tools > RoboSim > AI > Add Test AI Robot (On Its Own). The spawner's `playOnItsOwn` box. Do not save the scene.
   - Checked by `AiGoalTaskValidation` (edit mode, in `validate-all.sh`): 43 checks, 11 mutants all caught.
     - Floods against hand-worked costs, the way-in strip against boxes, and 20 worked choices (SG9, ties, lying both ways, cup pairs, held pieces).
-  - Checked by `AiGoalTaskSessionValidation` (a real Play session on the lite field, in `validate-all.sh`): 21 claims, MUTANTS_S.
+  - Checked by `AiGoalTaskSessionValidation` (a real Play session on the lite field, in `validate-all.sh`): 21 claims, 8 mutants all caught.
+    - Each by the claim it targets, except the clear-way rule off: the ring cup is chosen, the intake comes back Full, and nothing is scored.
     - On its own, for blue: Cup1 then a pin on it, on the central goal. Both landed the way it said. The scoreboard counted the blue half.
     - It never went to the red goal, though an empty goal is the cheapest place for a pin.
     - A cup 2.6 units beside it: backed off 3.3, picked it up, pushed 0.16. CONTROL with no room asked for: knocked 2.25 to 2.44 units.
