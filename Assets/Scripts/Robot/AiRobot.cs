@@ -98,5 +98,6 @@ public class AiRobot : MonoBehaviour
         if (robot.GetComponent<AiScore>() == null) robot.AddComponent<AiScore>();
         // And what decides which of those to do: off until Begin.
         if (robot.GetComponent<AiGoalTask>() == null) robot.AddComponent<AiGoalTask>();
+        if (robot.GetComponent<AiToggleTask>() == null) robot.AddComponent<AiToggleTask>();
     }
 }

@@ -53,6 +53,22 @@ public static class AiGoalValue
         };
     }
 
+    // What a quadrant's yellow changing owner, from `ownerNow` to `newOwner`, does: every stack in the
+    // quadrant scored both ways. Setting a Toggle (slice 3d). Yellow is the Scored yellow halves at
+    // stake, owned by anyone or nobody: what the Toggle decides.
+    public static Value OfOwning(IReadOnlyList<IReadOnlyList<StackPiece>> stacks, Alliance ownerNow, Alliance newOwner, Alliance us)
+    {
+        var value = new Value();
+        for (int i = 0; i < stacks.Count; i++)
+        {
+            GoalScore before = ScoreGoal(stacks[i], ownerNow), after = ScoreGoal(stacks[i], newOwner);
+            value.Ours += PointsOf(after, us) - PointsOf(before, us);
+            value.Theirs += PointsOf(before, Other(us)) - PointsOf(after, Other(us));
+            value.Yellow += after.YellowHalves;
+        }
+        return value;
+    }
+
     // The same piece the other way up.
     public static StackPiece TurnedOver(StackPiece piece)
         => piece.IsPin ? StackPiece.Pin(piece.Upper, piece.Lower) : StackPiece.Cup(!piece.OpaqueBelow);

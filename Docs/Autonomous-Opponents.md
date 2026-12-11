@@ -17,7 +17,9 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - ✅ 3b built: `AiGoalValue`, what one more piece on a goal is worth to the AI. See "Slice 3b" in BUILT.
   - ✅ 3c built (12-10, not yet driven by Connor): `AiGoalTask`, the AI chooses a piece and a goal, picks it up, scores it, and tries again. See "Slice 3c" in BUILT.
     - To watch it: Tools > RoboSim > AI > Add Test AI Robot (On Its Own). Do not save the scene.
-  - Next: 3d, the Toggle task.
+  - ✅ 3d built (12-10, not yet driven by Connor): `AiToggleTask`, the AI strikes a Toggle with its nose until it shows its colour. See "Slice 3d" in BUILT.
+    - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Toggles). Do not save the scene.
+  - Next: 3e, the matchload task.
 - **Goals are physical now: the magnets are gone** (12-05 to 12-08, on `main`). See "Physical scoring" in BUILT.
   - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
@@ -668,6 +670,45 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - A pin onto the EMPTY red south goal: Missed. Blue never goes there (SG9), but a red AI would.
     - A pin reported Missed on the central goal, though the goal read it in its place afterwards. The task then counts a miss on that goal.
 
+- **Slice 3d: the Toggle task** (12-10, `AI/AiToggleTask.cs`). Off until `Begin()`. `AiRobot.MakeAi` adds it.
+  - Measured first (`AiToggleProbe`, no game change):
+    - Every Toggle (SampleScene's 4, LiteScene's 1): axle 3.35 above the floor; the prism reaches 0.30 into the field, the wall under it 0.31.
+    - v3 strikes it with its NOSE. The top of its front is 3.3 high and meets the Toggle at axle height, the same moment its front meets the wall.
+    - Its tail cannot: the tail is lower, and the wall stops it at 1.2 high. 5 of 5 tail strikes never touched it.
+    - Square on and 30 degrees off: one face. 60 degrees off: the wall stops it first.
+    - Every nose strike, 2 to 6 units/s, turned it exactly one face (118 degrees), always the same way.
+      - The top goes away from the field, so the face looking DOWN into the field comes up.
+      - North and East: Yellow, Red, Blue, Yellow. South and West: Yellow, Blue, Red, Yellow.
+      - So from the yellow start, red is 1 strike away on North and East and 2 on South and West. Blue is the other way round.
+  - What one is worth: `AiGoalValue.OfOwning`, the scoreboard's own sums.
+    - 10 for each Scored yellow half in that quadrant's goals we do not own; 20 when the other alliance owned it.
+  - Seconds: the route to the spot in front of it over `routeSpeed`, plus `lineUpSeconds` (2), plus `strikeSeconds` (4) a strike.
+    - Measured on the lite field: guessed 13.1 s, took 8.8; guessed 10.2, took 9.2.
+  - What it does:
+    1. Chooses the Toggle worth the most points a second (`AiToggleTask.Choose`). Never one worth nothing, already ours, or left alone.
+    2. Drives to a spot square in front of the Toggle's middle, `runUp` (2.5) clear of the wall, and turns its nose to it.
+    3. Strikes: rolls straight at it at `strikeSpeed` (3) until it turns, or the wall stops the robot.
+    4. Backs straight off 2 units. A Toggle a robot touches is not set (SC4), so it never reads one it is touching.
+    5. Reads it. Ours: done. Not ours: strikes again. 2 strikes that do not turn it, and it is left alone for 30 s.
+    6. With nothing worth a trip it looks again every second. A Toggle turned back is worth something again, and it goes back.
+  - It moves the robot only through `AiDriver` (DriveTo, Swing, Reach).
+  - New and read-only: `ToggleReading.Facing` and `LookingDown`, the face looking a given way.
+  - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Toggles). The spawner's `setToggles` box. Do not save the scene.
+    - On the lite field it sets North to blue in 2 strikes, then waits.
+  - Checked by `AiToggleTaskValidation` (edit mode, in `validate-all.sh`): 38 checks, 11 mutants all caught.
+    - Worth: 11 worked examples by hand. Strikes: 7. Choice: 8. The faces of SampleScene's 4 Toggles. Wiring.
+  - Checked by `AiToggleTaskSessionValidation` (a real Play session on the lite field, in `validate-all.sh`): 13 claims, 8 mutants all caught.
+    - "Struck no more" has two guards in the code: it stops once it reads ours, and it never strikes a Toggle already showing ours. The mutant with both off was caught (3 more turns).
+    - Set North to blue in the 2 strikes it reckoned (yellow, red, blue). The scoreboard gave blue the North goal's yellow half. No third strike.
+    - Turned back to yellow by the test: it went back and set it again.
+    - Held still (kinematic): 2 misses, then left alone, and it did not go back.
+    - No yellow on the North goal: worth nothing, and it did not go.
+  - Not done or not seen:
+    - Choosing between this and the goal task: 3g.
+    - Other robots near the Toggle, or a goal or piece on the spot it strikes from.
+    - Not run on the full field (4 Toggles).
+    - Only v3's nose was measured. Another robot (v2 has side arms) may turn it the other way.
+
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
   - 🔨 The Autonomous Bonus (12) and the autonomous period.
@@ -842,7 +883,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - The stack hangs 2.28 behind the wheels with the wrist turned (1.37 with it straight).
     - It pulls away BEFORE the cascade comes down. Lowered in place, the intake comes down on what it just dropped.
       - Seen in the first measuring run: let go over open floor and lowered where it stood, the mechanism sat on the cup.
-- Still to design: matchload, Toggle, goal and block controllers.
+- Still to design: matchload and block controllers. (Goal: slice 3c. Toggle: slice 3d.)
   - Matchload: a loader can drop any of the 8 loads (built 12-02, for the player's picker).
     - Use `MatchLoaderController.Spawn(kind, extraHeight)` with one of `MatchLoadKind.All`: a stack, a pin or a cup, each either way up.
     - The player's choice lives in `MatchLoadSettings.KindIndex`. An AI loader should choose its own and leave that alone.

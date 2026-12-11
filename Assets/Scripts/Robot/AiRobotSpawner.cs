@@ -25,6 +25,9 @@ using UnityEngine;
 // TO WATCH IT PLAY ON ITS OWN: tick Play On Its Own (Add Test AI Robot (On Its Own) does). It then
 // chooses for itself what to fetch and where to score it, for points, for as long as the game runs
 // (AiGoalTask), and Drive Target, Pick Up and Score On are not used.
+//
+// TO WATCH IT SET THE TOGGLES: tick Set Toggles (Add Test AI Robot (Toggles) does). It strikes each
+// Toggle worth a trip until it shows its colour (AiToggleTask).
 public class AiRobotSpawner : MonoBehaviour
 {
     [Tooltip("The robot the AI drives. 654V_v3 for now: the AI's task controllers are written " +
@@ -60,6 +63,10 @@ public class AiRobotSpawner : MonoBehaviour
              "(AiGoalTask). Drive Target, Pick Up and Score On are then not used.")]
     [SerializeField] private bool playOnItsOwn;
 
+    [Tooltip("Let the AI robot set the Toggles to its colour on its own (AiToggleTask). Not with Play " +
+             "On Its Own: until there is something to choose between the two, Play On Its Own wins.")]
+    [SerializeField] private bool setToggles;
+
     // The AI robot this spawner made, or null if it made none.
     public GameObject SpawnedRobot { get; private set; }
 
@@ -70,6 +77,7 @@ public class AiRobotSpawner : MonoBehaviour
     private AiPickup picker;
     private AiScore scorer;
     private AiGoalTask task;
+    private AiToggleTask toggles;
     private bool begun;
     private Rigidbody askedFor;
     private bool fetched;       // a piece has been asked for and not yet taken to the goal
@@ -98,6 +106,7 @@ public class AiRobotSpawner : MonoBehaviour
         picker = SpawnedRobot.GetComponent<AiPickup>();
         scorer = SpawnedRobot.GetComponent<AiScore>();
         task = SpawnedRobot.GetComponent<AiGoalTask>();
+        toggles = SpawnedRobot.GetComponent<AiToggleTask>();
         spawnedAt = Time.time;
     }
 
@@ -108,6 +117,12 @@ public class AiRobotSpawner : MonoBehaviour
         if (playOnItsOwn)
         {
             if (!begun && task != null) task.Begin();
+            begun = true;
+            return;
+        }
+        if (setToggles)
+        {
+            if (!begun && toggles != null) toggles.Begin();
             begun = true;
             return;
         }

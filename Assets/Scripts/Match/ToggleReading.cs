@@ -38,10 +38,18 @@ public static class ToggleReading
 
     // The face looking up into the field, seated or not: the one whose centre lies most nearly that
     // way from the axle. On a stop it lies right along it and the other two lie 120 degrees away.
-    public static FieldColour Showing(RollerSnap toggle, Vector2 inward)
+    public static FieldColour Showing(RollerSnap toggle, Vector2 inward) => Facing(toggle, inward, ShowingFaceElevationDeg);
+
+    // The face looking DOWN into the field, 60 degrees below level: the one a turn that takes the top
+    // away from the field brings up next (the AI's Toggle task strikes it that way).
+    public static FieldColour LookingDown(RollerSnap toggle, Vector2 inward) => Facing(toggle, inward, -ShowingFaceElevationDeg);
+
+    // The face looking `elevationDeg` above level toward the field (below level if negative). The face
+    // looking out over the wall is Facing(toggle, -inward, 0).
+    public static FieldColour Facing(RollerSnap toggle, Vector2 inward, float elevationDeg)
     {
         Vector3 axle = FieldLayout.AxleOf(toggle);
-        float up = ShowingFaceElevationDeg * Mathf.Deg2Rad;
+        float up = elevationDeg * Mathf.Deg2Rad;
         Vector3 looks = new Vector3(inward.x, 0f, inward.y).normalized * Mathf.Cos(up) + Vector3.up * Mathf.Sin(up);
 
         toggle.GetComponentsInChildren(false, Faces);
