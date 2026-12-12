@@ -9,7 +9,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - AI robots are 654V_v3 only for now (the one meta robot).
 - The autonomous period is deferred — handled later as its own scripted routine.
 
-## Where we are (2026-12-10)
+## Where we are (2026-12-11)
 - **Slice 3 started: one AI v3 plays a whole match for points.** Plan: `~/.claude/plans/slice3-task-controllers.md`.
   - Order (Connor, 12-09): goal task, Toggle, matchload, block, then a chooser for one robot.
   - Rules for the AI (Connor, 12-09): it never scores on the OTHER alliance's alliance goal (SG9). Holding 2 pieces is fine (SG6).
@@ -22,7 +22,10 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - ✅ 3e built (12-10, not yet driven by Connor): `AiLoadTask`, the AI takes match loads from its alliance's loader to the goals. See "Slice 3e" in BUILT.
     - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Match Loads). It makes the AI red (the lite field's one loader is red). Do not save the scene.
     - The loader's gate now rises for ANY robot on its tape, an AI one too. The player's Match Load button still answers only to the player's robot.
-  - Next: 3f, the block task.
+  - ✅ 3f built (12-11, not yet driven by Connor): `AiBlockTask`, the AI stands between an opponent carrying a piece and the goal it is heading for, and keeps the rules on Holding and protected zones. See "Slice 3f" in BUILT.
+    - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Blocks). It makes the AI blue, so it blocks red robots carrying something. Do not save the scene.
+    - The rules come from the PUBLIC manual v1.1 (Connor's copy is v2.1). Two readings to confirm: what counts as Pinning, and that the Holding count runs until a tile apart (see "Slice 3f").
+  - Next: 3g, the chooser.
 - **Goals are physical now: the magnets are gone** (12-05 to 12-08, on `main`). See "Physical scoring" in BUILT.
   - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
@@ -777,6 +780,67 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - The match rules on match loads beyond "its own alliance's loader".
     - Cup-bottom stacks: v3 cannot score them (0 of 9). A pin alone into the empty pocket misses 3 in 11, a stack's pin 3 in 30; that is `AiScore`'s letting go, and the goal task has the first too.
 
+- **Slice 3f: the block task** (12-11, `AI/AiBlockTask.cs`). Off until `Begin()`. `AiRobot.MakeAi` adds it.
+  - Measured first (`AiBlockProbe`, no game change; not in `validate-all.sh`). Two v3s on the lite field:
+    - Driven into flat out for 3 s:
+      - Parked side-on: shoved 10.9 (six omni wheels do not hold sideways).
+      - Parked nose-on, braked: spun 105 degrees out of the way.
+      - Nose-on and driving back: held, and pushed the other 0.8 back.
+      - So it faces the opponent and drives back while they touch. Braking is not blocking.
+    - `AiScore` lowers with the middle of the wheels 2.33 from the goal's axis, facing out, after lining up 5.3 out.
+      - A robot parked where it stands to score (broadside or nose-out): the scorer never lowered, and gave up stuck after 8.5 and 9.1 s. Unblocked it scored in 11.3 s.
+  - The rules it keeps, from the public manual v1.1 (`content.vexrobotics.com`; Connor's copy is v2.1):
+    - SG9: never covers the opponent's alliance goal. An opponent heading there is left alone.
+    - SG13: an opponent partly in its own Load Zone is left alone, and it never guards from inside one. A Load Zone is the loader's tape out to the walls.
+    - GG17, Holding:
+      - The count runs until the two are a tile (2 ft) apart, or either has moved a tile. "Holding only becomes a Violation if a referee exceeds a three-count before the Robots separate."
+      - It counts only Pinning: touching a robot whose way out is shut. A robot drives along its length, so its way out is its END away from us. Something fixed against that end pins it; a wall along its side does not.
+      - **Two readings for Connor to confirm:** that Pinning means this, and the strict count (it runs on after touching stops).
+      - Touching a pinned robot, it does not drive into it. At `holdLimit` (1 s) it backs off a tile and a unit at 12 units/s, along the clearest of 7 ways. It then leaves that robot alone for 5 s.
+    - SG10: it pushes only from between the opponent and the goal, so it never pushes anyone into a goal.
+    - SG7 (no defence in autonomous): the game has no autonomous period yet.
+  - What it does:
+    1. Looks every 0.5 s for a robot of the other alliance carrying a piece.
+    2. Guesses the goal it is heading for: the goals that piece is worth something on, the nearest along its way (`HeadingCost`). A goal already guessed is kept until another is clearly nearer.
+    3. Worth: what the piece would do on that goal for THEM, the better way up (`AiGoalValue.Best`, their side). Points a second: `Option.Rate`, for 3g.
+    4. Stands 4.5 out from the goal's axis on the line to the opponent, tail to the goal, nose to the opponent (`GuardSpot`).
+    5. Drives there (A* while far, `Reach` close in), then turns its nose to the opponent.
+    6. Shoved 0.3 back off its spot towards the goal, it drives into the opponent flat out until back on the spot. Never further on purpose.
+    - A block ends when the opponent puts its piece down, goes into its Load Zone, turns for its own alliance goal, or is too near its goal to get between.
+  - It moves the robot only through `AiDriver`. Game changes: read-only `ClawGrab.HeldPieces`, `MatchLoadTrigger.Loader`; `AiDriver.TryGetLocalBounds` made internal.
+  - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Blocks). The spawner's `blockOpponents` box. Do not save the scene.
+    - It blocks only a red robot carrying something worth points. The player's robot is red: carry a pin with a red half towards a neutral goal.
+  - Checked by `AiBlockTaskValidation` (edit mode, in `validate-all.sh`): 77 checks, 16 mutants all caught.
+    - Heading guesses (13), guard spot (4), touching (6 gaps), the Holding count (11 steps), worth (8, by hand), points a second, both scenes' guarded goals and Load Zones, wiring.
+    - Touching includes a square turned 45 degrees off another's corner: only its own sides show the 0.70 gap.
+    - Pinning against the lite field's real walls:
+
+      | A v3 (2.71 each way along, 1.79 across) | Pinned? |
+      |---|---|
+      | Tail on the east wall, the blocker at its nose | yes |
+      | Tail a third of a unit off the wall | no |
+      | Its side along the south wall, driving into the blocker | no |
+      | Nosed into the south wall, the blocker behind it | yes |
+      | In the open | no |
+
+  - Checked by `AiBlockTaskSessionValidation` (a real Play session on the lite field, in `validate-all.sh`): 23 claims, 14 mutants all caught. About 220 s. Passed its last 4 runs (12-11).
+    - The mutants ran before the Pinning test moved into a static `WayOutShut` (no change in what it does); the session passed twice after.
+    - The test's AI blue is the blocker. A second AI robot, red, is the attacker, carrying a red and yellow pin.
+    - Unblocked, the attacker scored on the north goal in 11.4 s.
+    - Blocked: the blocker named it and the goal, and got between, nose to it, in 3.4 s. The attacker never lowered; it gave up stuck after 10.3 to 10.5 s.
+    - Shoved head-on, flat out, 3 s: it pushed back and drove the attacker 2.2 back, turning 15 degrees. No Holding count.
+    - The attacker backed onto the east wall: a count started, it stood, backed off at 1.0 s (turned 30 to 60 degrees: the goal was straight behind), and the count ended at 1.9 to 2.1 s. It did not touch it again in the next 4.5 s.
+    - Sent to its own alliance goal: left alone, never nearer than 15. Parked in its Load Zone carrying: left alone, never touched.
+    - The player's robot, carrying nothing, was never named.
+  - Bugs the session caught (all fixed before it passed):
+    - It pushed on every touch. On the spot the noses are only 0.54 apart, so turning its nose swung a corner into a parked attacker. It pushed, came off the spot, backed up, pushed again, for 22 s.
+    - The Holding count ran 10 s: backing straight off, it backed into the goal it guards (always behind it), never got a tile away, and the count never ended.
+    - A wall along the attacker's side read as pinning it. The footprint came from axis-aligned world bounds: 2.34 a side at 11 degrees instead of 1.80.
+  - Not done or not seen:
+    - Choosing between this and the other tasks: 3g. The points a second uses `blockSeconds` (10) and `blockOdds` (0.5), placeholders for 3g to measure.
+    - A shove that glances off its nose. From near the south wall, every time (6 runs): the attacker slid along the wall (it gave 2.0), or veered off with the blocker pushing after it (6.8, spun 138 degrees) until SG9 ended the block.
+    - Two opponents at once. A person driving (only an AI attacker was tried). Trapping (only Pinning is counted). The full field.
+
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
   - 🔨 The Autonomous Bonus (12) and the autonomous period.
@@ -951,7 +1015,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - The stack hangs 2.28 behind the wheels with the wrist turned (1.37 with it straight).
     - It pulls away BEFORE the cascade comes down. Lowered in place, the intake comes down on what it just dropped.
       - Seen in the first measuring run: let go over open floor and lowered where it stood, the mechanism sat on the cup.
-- Still to design: the block controller. (Goal: slice 3c. Toggle: slice 3d. Matchload: slice 3e.)
+- All four controllers are built: goal (slice 3c), Toggle (3d), matchload (3e), block (3f). Choosing between them is 3g.
 
 ## Layer 4 — Tuning the weights (gradient descent, OFFLINE, via SPSA)
 - Weights: ~10–20 numbers, each a task value × a game-state factor.

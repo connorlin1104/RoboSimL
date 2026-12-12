@@ -145,6 +145,15 @@ public class ClawGrab : MonoBehaviour
 
     private readonly List<Held> held = new List<Held>();
     private readonly List<Held> heldScratch = new List<Held>();
+
+    // Every piece the claw is holding, the first grabbed first. `into` is emptied first. Read-only: for
+    // code that has to know what a robot carries (the AI's block task, IntakePull.HeldPieces' twin).
+    public void HeldPieces(List<Rigidbody> into)
+    {
+        into.Clear();
+        foreach (Held h in held) if (h.rb != null) into.Add(h.rb);
+    }
+
     private readonly HashSet<Rigidbody> inMouth = new HashSet<Rigidbody>();
     private readonly HeldPieceProxies proxies = new HeldPieceProxies();
     private readonly List<Rigidbody> exemptScratch = new List<Rigidbody>();

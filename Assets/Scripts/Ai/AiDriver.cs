@@ -457,8 +457,9 @@ public class AiDriver : MonoBehaviour
         };
     }
 
-    // A collider's box in its own transform's frame.
-    private static bool TryGetLocalBounds(Collider c, out Bounds bounds)
+    // A collider's box in its own transform's frame. (AiBlockTask measures other robots with it too: a
+    // collider's world bounds are axis-aligned, and grow with the robot's heading.)
+    internal static bool TryGetLocalBounds(Collider c, out Bounds bounds)
     {
         switch (c)
         {

@@ -32,6 +32,11 @@ using UnityEngine;
 // TO WATCH IT TAKE MATCH LOADS: tick Load Match Loads (Add Test AI Robot (Match Loads) does, and makes
 // it red: LiteScene's one loader is red). It parks under its alliance's loader, takes the load it
 // chose, and scores it (AiLoadTask).
+//
+// TO WATCH IT BLOCK: tick Block Opponents (Add Test AI Robot (Blocks) does; it stays blue). Pick up a pin
+// with your robot and head for a neutral goal or the Midfield goal: it gets between you and that goal,
+// nose to you, and pushes back when you push (AiBlockTask). It leaves you alone at your own alliance
+// goal, in your Load Zone, and when you carry nothing.
 public class AiRobotSpawner : MonoBehaviour
 {
     [Tooltip("The robot the AI drives. 654V_v3 for now: the AI's task controllers are written " +
@@ -76,6 +81,10 @@ public class AiRobotSpawner : MonoBehaviour
              "is red: set Alliance to Red to watch it there.")]
     [SerializeField] private bool loadMatchLoads;
 
+    [Tooltip("Let the AI robot block the other alliance's robots on their way to a goal (AiBlockTask). Not " +
+             "with Play On Its Own, Set Toggles or Load Match Loads, which win.")]
+    [SerializeField] private bool blockOpponents;
+
     // The AI robot this spawner made, or null if it made none.
     public GameObject SpawnedRobot { get; private set; }
 
@@ -88,6 +97,7 @@ public class AiRobotSpawner : MonoBehaviour
     private AiGoalTask task;
     private AiToggleTask toggles;
     private AiLoadTask loader;
+    private AiBlockTask blocker;
     private bool begun;
     private Rigidbody askedFor;
     private bool fetched;       // a piece has been asked for and not yet taken to the goal
@@ -118,6 +128,7 @@ public class AiRobotSpawner : MonoBehaviour
         task = SpawnedRobot.GetComponent<AiGoalTask>();
         toggles = SpawnedRobot.GetComponent<AiToggleTask>();
         loader = SpawnedRobot.GetComponent<AiLoadTask>();
+        blocker = SpawnedRobot.GetComponent<AiBlockTask>();
         spawnedAt = Time.time;
     }
 
@@ -140,6 +151,12 @@ public class AiRobotSpawner : MonoBehaviour
         if (loadMatchLoads)
         {
             if (!begun && loader != null) loader.Begin();
+            begun = true;
+            return;
+        }
+        if (blockOpponents)
+        {
+            if (!begun && blocker != null) blocker.Begin();
             begun = true;
             return;
         }

@@ -162,6 +162,35 @@ public static class AddTestAiRobot
         }
     }
 
+    [MenuItem("Tools/RoboSim/AI/Add Test AI Robot (Blocks)", false, 40)]
+    private static void AddBlocksInteractive()
+    {
+        try
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            AiRobotSpawner spawner = Add(scene, out bool added, out List<string> blockers);
+            var so = new SerializedObject(spawner);
+            so.FindProperty("playOnItsOwn").boolValue = false;
+            so.FindProperty("setToggles").boolValue = false;
+            so.FindProperty("loadMatchLoads").boolValue = false;
+            so.FindProperty("blockOpponents").boolValue = true;
+            so.FindProperty("alliance").enumValueIndex = (int)Alliance.Blue;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorSceneManager.MarkSceneDirty(scene);
+            Selection.activeGameObject = spawner.gameObject;
+            string what = $"Add Test AI Robot (Blocks): {(added ? "added" : "found")} '{SpawnerName}', blue, blocking. " +
+                          "Press Play, pick up a pin and head for a neutral goal or the Midfield goal: it gets between you and " +
+                          "the goal and pushes back. Select the AI robot to see why (AiBlockTask, Log). The scene is NOT saved — " +
+                          "do not save it, or run Remove Test AI Robot after.";
+            if (blockers.Count == 0) Debug.Log(what, spawner);
+            else Debug.LogWarning(what + " BUT THAT SPOT IS NOT CLEAR: " + string.Join(", ", blockers), spawner);
+        }
+        catch (InvalidOperationException e)
+        {
+            EditorUtility.DisplayDialog("Add Test AI Robot (Blocks)", e.Message, "OK");
+        }
+    }
+
     [MenuItem("Tools/RoboSim/AI/Remove Test AI Robot", false, 41)]
     private static void RemoveInteractive()
     {

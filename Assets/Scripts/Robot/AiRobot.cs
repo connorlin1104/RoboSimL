@@ -100,5 +100,6 @@ public class AiRobot : MonoBehaviour
         if (robot.GetComponent<AiGoalTask>() == null) robot.AddComponent<AiGoalTask>();
         if (robot.GetComponent<AiToggleTask>() == null) robot.AddComponent<AiToggleTask>();
         if (robot.GetComponent<AiLoadTask>() == null) robot.AddComponent<AiLoadTask>();
+        if (robot.GetComponent<AiBlockTask>() == null) robot.AddComponent<AiBlockTask>();
     }
 }
