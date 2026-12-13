@@ -9,7 +9,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - AI robots are 654V_v3 only for now (the one meta robot).
 - The autonomous period is deferred — handled later as its own scripted routine.
 
-## Where we are (2026-12-11)
+## Where we are (2026-12-12)
 - **Slice 3 started: one AI v3 plays a whole match for points.** Plan: `~/.claude/plans/slice3-task-controllers.md`.
   - Order (Connor, 12-09): goal task, Toggle, matchload, block, then a chooser for one robot.
   - Rules for the AI (Connor, 12-09): it never scores on the OTHER alliance's alliance goal (SG9). Holding 2 pieces is fine (SG6).
@@ -24,8 +24,12 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - The loader's gate now rises for ANY robot on its tape, an AI one too. The player's Match Load button still answers only to the player's robot.
   - ✅ 3f built (12-11, not yet driven by Connor): `AiBlockTask`, the AI stands between an opponent carrying a piece and the goal it is heading for, and keeps the rules on Holding and protected zones. See "Slice 3f" in BUILT.
     - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Blocks). It makes the AI blue, so it blocks red robots carrying something. Do not save the scene.
-    - The rules come from the PUBLIC manual v1.1 (Connor's copy is v2.1). Two readings to confirm: what counts as Pinning, and that the Holding count runs until a tile apart (see "Slice 3f").
-  - Next: 3g, the chooser.
+    - The rules come from the PUBLIC manual v1.1 (Connor's copy is v2.1). Two readings, what counts as Pinning and that the Holding count runs until a tile apart (see "Slice 3f"): Connor 12-12, "deal with pinning and holding later".
+  - ✅ 3g built (12-12, not yet driven by Connor): `AiChooser`, one AI robot plays a whole match: it asks the four tasks what each is worth a second, runs the best, and parks in the Midfield at the end when that pays more. See "Slice 3g" in BUILT.
+    - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Whole Match). It makes the AI blue. Start the Match Timer to see it park at the end. Do not save the scene.
+  - ✅ Pinning on purpose (12-12, a test mode Connor asked for, to record it): the AI pushes your robot against the nearest wall, holds it 1.3 s, backs a tile off, waits 5 s and comes again. See "Pinning on purpose" in BUILT.
+    - To record it: Tools > RoboSim > AI > Add Test AI Robot (Pins You). Pin Seconds is on the spawner. Do not save the scene.
+  - Next: the full suite (end of slice 3), then Connor drives 3c-3g.
 - **Goals are physical now: the magnets are gone** (12-05 to 12-08, on `main`). See "Physical scoring" in BUILT.
   - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
@@ -837,9 +841,54 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - The Holding count ran 10 s: backing straight off, it backed into the goal it guards (always behind it), never got a tile away, and the count never ended.
     - A wall along the attacker's side read as pinning it. The footprint came from axis-aligned world bounds: 2.34 a side at 11 degrees instead of 1.80.
   - Not done or not seen:
-    - Choosing between this and the other tasks: 3g. The points a second uses `blockSeconds` (10) and `blockOdds` (0.5), placeholders for 3g to measure.
+    - The points a second uses `blockSeconds` (10) and `blockOdds` (0.5), still placeholders: 3g's chooser uses them as they are. Against an AI attacker a block lasted about 10 s and stopped 1 of 1; against a person, not measured.
     - A shove that glances off its nose. From near the south wall, every time (6 runs): the attacker slid along the wall (it gave 2.0), or veered off with the blocker pushing after it (6.8, spun 138 degrees) until SG9 ended the block.
     - Two opponents at once. A person driving (only an AI attacker was tried). Trapping (only Pinning is counted). The full field.
+
+- **Slice 3g: the chooser** (12-12, `AI/AiChooser.cs`). Off until `Begin()`. `AiRobot.MakeAi` adds it.
+  - Plays a whole match for one robot: asks the four tasks what each is worth, runs the best, asks again.
+  - Every task answers the same questions (`AiChooser.ITask`):
+    - `Price()`: its best option now, in points a second. The same reading of the field as its own Decide, with nothing done.
+    - `MayStop`: stopping it now leaves nothing half done (each task's `MayStopIn`, state by state).
+    - `Begin(forget)`: started again in a match, it keeps what failed it.
+  - Measured first (`AiChooserProbe`, no game change; not in `validate-all.sh`):
+    - Asking costs (Mac editor, ms a call after the first):
+      - Lite field: goal 4, Toggle 1.4, match load 0.05, block 1.5.
+      - Full field: goal 15-47, Toggle 2.6-10, match load 11-38, block 3-7 (two runs, a busy machine in one).
+      - Inside a price: re-reading the loose pieces 1.7-2.5, one route flood 1.0-1.5; the goal task floods from every goal it may use.
+    - Asking all four every 0.5 s cost 52 ms a look, 99 at worst, on the full field.
+    - So it asks ONE task a physics step: block every 0.5 s (an opponent picks things up at any moment), the other three every 2 s.
+      - Full field after: 7.4 ms a price on average, 33 ms the worst step (a goal price), at most once every 2 s.
+    - The drive to the Midfield: reckoned 1.9-2.1 s, took 1.6-1.9 s.
+  - The loop:
+    - Ask (as above). When the running task runs out of things to do, ask all four again before choosing.
+    - Choose the best rate; the task it is doing counts `keepBonus` (30%) more, so near-equal tasks do not take turns.
+    - Never stop a task halfway: a strike, rolling in under a loader through to the score, a score once AiScore has it, backing off a held robot (GG17).
+  - The end of the match (match clock running):
+    - Parking is worth 8 (SC6) plus the Midfield goal's yellow when one more of ours makes us the alliance with more robots there.
+    - It parks once there is no longer time for the next trip AND the drive to the Midfield after it, unless that one trip still fits and is worth more.
+    - With nothing to do it waits, and sets off when the drive and `parkMargin` (3 s) are left.
+    - Parked, it stays; pushed out, it drives back in.
+  - The buzzer now switches off the chooser and all four tasks too (`MatchClock.Buzz`).
+  - Full field, one blue robot, a 75 s match: all four Toggles (S, W, N, E) by 44 s, one match load, then parked with 11 s left (the next load did not fit). Blue 68.
+  - Test fixture: spawner `playWholeMatch`, menu "Add Test AI Robot (Whole Match)" (blue). The menus now set one way of playing at a time (`AddTestAiRobot.OnlyMode`).
+  - Checks: `AiChooserValidation` (edit mode, 84) and `AiChooserSessionValidation` (Play session, LiteScene, 19 claims, green twice), both in `validate-all.sh`.
+  - Mutation tested (12-12): 33 mutants (17 edit-mode, 9 chooser-session, 7 pin-session), 31 caught.
+    - `S-no-bonus` survived the session (no near-tie on the lite field). The edit-mode check catches it.
+    - `S-parked-anywhere` survived. It is equivalent: a robot that thinks it parked outside the Midfield is caught by `Parked`, which drives it back in.
+  - The session caught two of its own staging mistakes and one chooser bug:
+    - An attacker crossing the lite field to its Load Zone knocked Cup1 out of play: it now spawns in that Load Zone.
+    - Emptying the north goal for the attacker's pin handed blue its own 5-point pin, and scoring it (0.22 a second) rightly beat blocking a 5-point pin (0.19). The attacker now carries a cup that would hide blue's yellow (10 to block).
+    - BUG, fixed: the goal task ranks a cup with the pin that follows it, but its offer carried the cup's own points, 0, and the chooser threw it away. The offer is now the pair's points and seconds.
+- **Pinning on purpose: a test mode to watch and record** (12-12, Connor: "i kind of want the opponent to temporarily intentionally pin me against wall. i want to be able to record it").
+  - `AiBlockTask.pinOnPurpose`. Not something the chooser picks.
+  - The nearest opponent, carrying or not, is pushed nose first, square into the nearest perimeter wall.
+  - Held there `pinSeconds` (1.3) from when its nearest side is within 0.4 of the wall, whichever side. 3f's Pinning reading would never fire on a robot pushed broadside.
+  - Then backed a tile and a unit off, hands off 5 s, and again.
+  - Measured: backing a tile off a robot against a wall takes 1.45 s, so 1.3 s gets a tile away inside the 3-count. Past about 1.5 s it would be a Holding violation in a match.
+  - To record it: Tools > RoboSim > AI > Add Test AI Robot (Pins You). Pin Seconds is on the spawner. Do not save the scene.
+  - Checked by `AiPinSessionValidation` (in `validate-all.sh`, 8 claims): a red robot parked broadside 2.5 off the north wall. Pushed there in 2.6 s, held 1.31 s, a tile away 2.80 s after it was first against the wall, hands off, pinned again. All 7 of its mutants caught.
+  - Connor deferred the two 3f rule readings (Pinning, the strict count): "deal with pinning and holding later".
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:

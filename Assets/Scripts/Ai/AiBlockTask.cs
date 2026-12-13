@@ -62,6 +62,14 @@ using static MatchRules;
 // down what it carried, went into its Load Zone, turned for its own alliance goal or got too near its
 // goal with this robot not between ends the block.
 //
+// PINNING ON PURPOSE (pinOnPurpose; Connor 12-12: "i kind of want the opponent to temporarily intentionally
+// pin me against wall. i want to be able to record it"). A test mode, not something the chooser picks: the
+// nearest opponent, carrying or not, is pushed against the nearest perimeter wall, nose first, square to the
+// wall; held there pinSeconds once it is against the wall (whichever of its sides; the GG17 Pinning reading
+// above only counts its far end, and a robot pushed broadside into a wall would never count); then backed a
+// tile and a unit off, hands off for handsOffSeconds, and again. Backing a tile off a robot against a wall took
+// 1.45 s (AiPinSessionValidation, 12-12), so pinSeconds 1.3 gets it a tile away inside the 3-count.
+//
 // It moves the robot only through AiDriver. Every AI robot has one (AiRobot.MakeAi adds it). Off until
 // Begin.
 //
@@ -70,7 +78,7 @@ using static MatchRules;
 // something fixed is counted); the autonomous period.
 [DefaultExecutionOrder(-30)]
 [DisallowMultipleComponent]
-public class AiBlockTask : MonoBehaviour
+public class AiBlockTask : MonoBehaviour, AiChooser.ITask
 {
     public enum TaskState
     {
@@ -135,7 +143,31 @@ public class AiBlockTask : MonoBehaviour
     [Tooltip("An opponent it was too late for is left alone this long, in seconds.")]
     public float forgetSeconds = 3f;
 
+    [Header("Pinning on purpose (a test mode: see the header)")]
+    [Tooltip("Pin the nearest opponent against the nearest wall on purpose and hold it there pinSeconds, then back a tile " +
+             "off, wait handsOffSeconds, and again. Off: it blocks.")]
+    public bool pinOnPurpose;
+    [Tooltip("How long it holds an opponent against the wall, in seconds. GG17 allows a 3-count until the robots are a tile " +
+             "apart; backing off a tile takes it about 1.5 s.")]
+    public float pinSeconds = 1.3f;
+    [Tooltip("How fast it pushes an opponent to the wall, in units/s (v3's top speed is 17.4).")]
+    public float pinSpeed = 10f;
+    [Tooltip("Units of floor between its front and the opponent at the spot it lines up from.")]
+    public float pinRunUp = 1.5f;
+    [Tooltip("An opponent nearer the wall than this, in units, from its nearest side, is against it.")]
+    public float againstWallWithin = 0.4f;
+
     public TaskState State { get; private set; } = TaskState.Off;
+    // Pinning on purpose: the opponent is against the wall with this robot touching it, and since when (Time.time).
+    public bool AgainstWall { get; private set; }
+    public float PinnedSince { get; private set; } = -1f;
+    // ...and each pin it has held, oldest first: how long, and how long the GG17 count ran.
+    public struct PinRecord
+    {
+        public float Start, Held, Count;
+        public string Wall;
+    }
+    public IReadOnlyList<PinRecord> Pins => pins;
     public GameObject Opponent => seen != null && seen.Robot != null ? seen.Robot.gameObject : null;
     public GoalStack Goal { get; private set; }
     public Vector2 Spot { get; private set; }
@@ -358,6 +390,12 @@ public class AiBlockTask : MonoBehaviour
     private string waitingFor = "";
 
     private enum Move { None, Route, Reach, Swing, Push, Back, Stand }
+    private readonly List<PinRecord> pins = new List<PinRecord>();
+    private Vector2 inward;             // pinning: from the wall it is pushing to, into the field
+    private string wallName = "";
+    private const float LinedUpWithin = 1f;         // units off the spot it pushes from that count as there
+    private const float SlippedFrom = 40f;          // degrees: the opponent this far off the line to the wall has slipped
+    private const float PinPast = 2f;               // units past the wall a push aims, so nothing slows it
     private Move move;
     private bool pushing;
     private Vector2 movedFor;
@@ -425,26 +463,83 @@ public class AiBlockTask : MonoBehaviour
 
     // --- What a caller does ---------------------------------------------------------------------
 
-    // Start playing. False if this robot cannot: no driver, no alliance, or no field.
-    public bool Begin()
+    // Start playing. False if this robot cannot: no driver, no alliance, or no field. `forget`: start afresh,
+    // forgetting the robots it has seen, held and given up on; false is the chooser starting it again in a
+    // match (a GG17 count still running carries on).
+    public bool Begin(bool forget = true)
     {
-        if (driver == null) driver = GetComponent<AiDriver>();
-        us = RobotAlliance.Of(this);
-        them = AiGoalValue.Other(us);
-        if (driver == null || us == Alliance.None || !FieldLayout.TryBuild(out layout))
+        if (!Ready())
         {
             Say("cannot play: this robot has no driver or no alliance, or there is no field");
             return false;
         }
-        known.Clear();
-        self = null;
-        counts.Clear();
-        leftAlone.Clear();
-        LongestHold = 0f;
+        if (forget)
+        {
+            known.Clear();
+            self = null;
+            counts.Clear();
+            leftAlone.Clear();
+            LongestHold = 0f;
+            pins.Clear();
+        }
         pushing = false;
-        ReadZones();
-        Say($"blocking for {us}");
+        PinnedSince = -1f;
+        AgainstWall = false;
+        Say(pinOnPurpose ? $"pinning on purpose for {us}, {pinSeconds:F1} s a pin" : forget ? $"blocking for {us}" : $"blocking for {us} again");
         Decide();
+        return true;
+    }
+
+    // What it would do now and what that is worth a second, with nothing done: the chooser's question
+    // (AiChooser). The same reading of the opponents as Decide.
+    public AiChooser.Offer Price()
+    {
+        if (!Ready()) return AiChooser.Offer.Nothing("this robot cannot block");
+        ReadGoals();
+        FloodFromRobot();
+        Seen best = null;
+        Option bestOption = default;
+        int bestGoal = -1;
+        foreach (RobotAlliance robot in FindObjectsByType<RobotAlliance>(FindObjectsSortMode.None))
+        {
+            if (robot == null || robot.Alliance != them) continue;
+            Seen o = See(robot);
+            if (o == null) continue;
+            int goal = Assess(o, out Option option, out _);
+            if (goal < 0 || (best != null && option.Rate <= bestOption.Rate)) continue;
+            best = o;
+            bestOption = option;
+            bestGoal = goal;
+        }
+        if (best == null) return AiChooser.Offer.Nothing($"no {them} robot is worth blocking");
+        return new AiChooser.Offer
+        {
+            Rate = bestOption.Rate, Points = bestOption.Worth * bestOption.Odds, Seconds = bestOption.Seconds,
+            What = $"{best.Robot.name} on its way to {goals[bestGoal].name}",
+        };
+    }
+
+    public bool Idle => State == TaskState.Off || State == TaskState.Waiting;
+
+    // Stopping it now leaves nothing half done: see MayStopIn.
+    public bool MayStop => MayStopIn(State, Touching && Pinned);
+
+    // Any time, but while it touches a robot it is pinning (a GG17 count is running) and while it backs a
+    // tile off one it held: walking away from either is not getting a tile away within the count.
+    public static bool MayStopIn(TaskState state, bool pinning)
+        => state != TaskState.BackingOff && !pinning;
+
+    private bool Ready()
+    {
+        if (driver == null) driver = GetComponent<AiDriver>();
+        us = RobotAlliance.Of(this);
+        them = AiGoalValue.Other(us);
+        if (driver == null || us == Alliance.None) return false;
+        if (layout == null)
+        {
+            if (!FieldLayout.TryBuild(out layout)) return false;
+            ReadZones();
+        }
         return true;
     }
 
@@ -473,7 +568,7 @@ public class AiBlockTask : MonoBehaviour
             case TaskState.Waiting: if (Time.time - since >= lookEvery) Decide(); break;
             case TaskState.Going:
             case TaskState.Guarding:
-            case TaskState.Pushing: Guard(); break;
+            case TaskState.Pushing: if (pinOnPurpose) Pin(); else Guard(); break;
             case TaskState.BackingOff: BackingOff(); break;
             case TaskState.HandsOff: if (Time.time >= handsOffUntil) Decide(); break;
         }
@@ -485,6 +580,7 @@ public class AiBlockTask : MonoBehaviour
     {
         since = lookedAt = Time.time;
         move = Move.None;
+        if (pinOnPurpose) { DecidePin(); return; }
         ReadGoals();
         FloodFromRobot();
 
@@ -706,18 +802,188 @@ public class AiBlockTask : MonoBehaviour
                 $"{(count.Elapsed > 0f ? $", on from {count.Elapsed:F1} s" : "")}");
         if (count.Counting) LongestHold = Mathf.Max(LongestHold, count.Elapsed);
 
-        if (count.Counting && count.Elapsed >= holdLimit && State != TaskState.BackingOff && State != TaskState.HandsOff)
+        if (!pinOnPurpose && count.Counting && count.Elapsed >= holdLimit && State != TaskState.BackingOff && State != TaskState.HandsOff)
         {
             Say($"held {seen.Robot.name} {count.Elapsed:F1} s: backing off a tile (GG17)");
-            State = TaskState.BackingOff;
-            since = Time.time;
-            Vector2 away = (mine.Middle - theirs.Middle).sqrMagnitude > 1e-6f ? (mine.Middle - theirs.Middle).normalized : -driver.Forward;
-            Vector2 to = BackOffTo(mine.Middle, away, tile + 1f, out float turned);
-            if (turned != 0f) Say($"backing off {turned:F0} degrees off straight back: something fixed is in the way");
-            bool behind = driver.BodyPoint(new Vector3(to.x, 0f, to.y)).y < 0f;
-            driver.Reach(new Vector2(0f, behind ? -0.01f : 0.01f), new Vector3(to.x, 0f, to.y), backOffSpeed);
-            move = Move.Back;
+            BackOff(mine.Middle, theirs.Middle);
         }
+    }
+
+    // A tile and a unit away from the opponent, the way that is clear of anything fixed.
+    private void BackOff(Vector2 mine, Vector2 theirs)
+    {
+        State = TaskState.BackingOff;
+        since = Time.time;
+        Vector2 away = (mine - theirs).sqrMagnitude > 1e-6f ? (mine - theirs).normalized : -driver.Forward;
+        Vector2 to = BackOffTo(mine, away, tile + 1f, out float turned);
+        if (turned != 0f) Say($"backing off {turned:F0} degrees off straight back: something fixed is in the way");
+        bool behind = driver.BodyPoint(new Vector3(to.x, 0f, to.y)).y < 0f;
+        driver.Reach(new Vector2(0f, behind ? -0.01f : 0.01f), new Vector3(to.x, 0f, to.y), backOffSpeed);
+        move = Move.Back;
+    }
+
+    // --- Pinning on purpose (a test mode: see the header) -------------------------------------------------
+
+    // The nearest opponent, carrying or not.
+    private void DecidePin()
+    {
+        Seen best = null;
+        float nearest = float.PositiveInfinity;
+        foreach (RobotAlliance robot in FindObjectsByType<RobotAlliance>(FindObjectsSortMode.None))
+        {
+            if (robot == null || robot.Alliance != them) continue;
+            Seen o = See(robot);
+            if (o == null) continue;
+            float d = (o.Middle - driver.Position).sqrMagnitude;
+            if (d < nearest) { nearest = d; best = o; }
+        }
+        Goal = null;
+        Worth = 0;
+        if (best == null)
+        {
+            if (driver.State == AiDriver.DriveState.Driving) driver.Stop();
+            seen = null;
+            State = TaskState.Waiting;
+            if (waitingFor != "no opponent") Say($"waiting: there is no {them} robot to pin");
+            waitingFor = "no opponent";
+            return;
+        }
+        waitingFor = "";
+        if (seen != best) Say($"pinning {best.Robot.name} against the nearest wall");
+        seen = best;
+        PinnedSince = -1f;
+        State = TaskState.Going;
+    }
+
+    private void Pin()
+    {
+        if (seen == null || seen.Robot == null) { Decide(); return; }
+        Vector2 at = driver.Position, opponent = seen.Middle;
+        Footprint theirs = seen.Footprint;
+
+        // Which wall: the one nearest the opponent, chosen afresh while it is still getting there.
+        if (State == TaskState.Going || PinnedSince < 0f) NearestWall(opponent, out inward, out wallName);
+        float wallGap = WallGap(theirs, inward);
+        bool lined = Vector2.Angle(opponent - at, -inward) <= SlippedFrom;
+        AgainstWall = Touching && wallGap <= againstWallWithin && lined;
+
+        if (AgainstWall)
+        {
+            if (PinnedSince < 0f)
+            {
+                PinnedSince = Time.time;
+                Say($"pinned {seen.Robot.name} against the {wallName} wall: holding it {pinSeconds:F1} s");
+            }
+            if (Time.time - PinnedSince >= pinSeconds)
+            {
+                counts.TryGetValue(seen.Robot, out HoldCount c);
+                pins.Add(new PinRecord { Start = PinnedSince, Held = Time.time - PinnedSince, Count = c.Counting ? c.Elapsed : 0f, Wall = wallName });
+                Say($"held {seen.Robot.name} {Time.time - PinnedSince:F1} s against the {wallName} wall: backing off a tile");
+                PinnedSince = -1f;
+                AgainstWall = false;
+                BackOff(at, opponent);
+                return;
+            }
+        }
+        else if (PinnedSince >= 0f && !Touching)
+        {
+            Say($"{seen.Robot.name} got away after {Time.time - PinnedSince:F1} s");
+            PinnedSince = -1f;
+        }
+
+        // Where it pushes from: square to the wall on the far side of the opponent, pinRunUp clear of it.
+        float reach = Extent(theirs, inward);
+        Vector2 spot = opponent + inward * (reach + driver.FrontReach + pinRunUp);
+        Spot = spot;
+        if (State == TaskState.Pushing)
+        {
+            // Slipped off to the side of the line to the wall, or pushed nowhere: line up again.
+            if (!lined && !Touching) { State = TaskState.Going; move = Move.None; return; }
+            Vector2 past = opponent - inward * (wallGap + reach + PinPast);
+            if (move != Move.Push || (past - movedFor).magnitude > ReachAgainWhenMoved)
+            {
+                driver.Reach(new Vector2(0f, driver.FrontReach), new Vector3(past.x, 0f, past.y), pinSpeed);
+                move = Move.Push;
+                movedFor = past;
+            }
+            return;
+        }
+
+        State = TaskState.Going;
+        float off = (spot - at).magnitude;
+        if (off > routeWhenFarther)
+        {
+            bool driving = driver.State == AiDriver.DriveState.Driving;
+            if ((move != Move.Route || !driving || (spot - movedFor).magnitude > replanWhenMoved) &&
+                (move != Move.Route || Time.time - movedAt >= lookEvery))
+            {
+                driver.DriveTo(new Vector3(spot.x, 0f, spot.y));
+                move = Move.Route;
+                movedFor = spot;
+                movedAt = Time.time;
+            }
+            return;
+        }
+        if (off > LinedUpWithin)
+        {
+            bool reaching = driver.State == AiDriver.DriveState.Driving && driver.Reaching;
+            if (move != Move.Reach || !reaching || (spot - movedFor).magnitude > ReachAgainWhenMoved)
+            {
+                bool behind = driver.BodyPoint(new Vector3(spot.x, 0f, spot.y)).y < 0f;
+                driver.Reach(new Vector2(0f, behind ? -0.01f : 0.01f), new Vector3(spot.x, 0f, spot.y), guardSpeed);
+                move = Move.Reach;
+                movedFor = spot;
+            }
+            return;
+        }
+        // On the spot: nose to the opponent, then push.
+        Vector2 seenFrom = driver.BodyPoint(new Vector3(opponent.x, 0f, opponent.y));
+        if (Mathf.Abs(Mathf.Atan2(seenFrom.x, seenFrom.y)) * Mathf.Rad2Deg > BetweenToPush)
+        {
+            bool swinging = driver.State == AiDriver.DriveState.Driving && driver.Swinging;
+            if (move != Move.Swing || !swinging || (opponent - movedFor).magnitude > FaceAgainWhenMoved)
+            {
+                driver.Swing(new Vector2(0f, 3f), new Vector3(opponent.x, 0f, opponent.y), faceWithin, faceRate);
+                move = Move.Swing;
+                movedFor = opponent;
+            }
+            return;
+        }
+        State = TaskState.Pushing;
+        move = Move.None;
+    }
+
+    // The perimeter wall nearest `at`: `inward` from it into the field, and its name (the field's: North is -Z, East -X).
+    private static bool NearestWall(Vector2 at, out Vector2 inward, out string name)
+    {
+        inward = Vector2.up;
+        name = "North";
+        if (!RobotSpawner.TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ)) return false;
+        float west = maxX - at.x, east = at.x - minX, north = at.y - minZ, south = maxZ - at.y;
+        float least = Mathf.Min(Mathf.Min(west, east), Mathf.Min(north, south));
+        if (least == north) { inward = Vector2.up; name = "North"; }
+        else if (least == south) { inward = Vector2.down; name = "South"; }
+        else if (least == east) { inward = Vector2.right; name = "East"; }
+        else { inward = Vector2.left; name = "West"; }
+        return true;
+    }
+
+    // How far an oriented footprint reaches from its middle along `dir` (a unit vector).
+    public static float Extent(Footprint f, Vector2 dir)
+    {
+        Vector2 right = new Vector2(f.Forward.y, -f.Forward.x);
+        float along = Vector2.Dot(f.Forward, dir);
+        float across = Vector2.Dot(right, dir);
+        return Mathf.Max(along * f.Ahead, -along * f.Behind) + Mathf.Abs(across) * f.Side;
+    }
+
+    // The floor between a footprint and the perimeter wall it is pushed toward (against `inward`).
+    private static float WallGap(Footprint f, Vector2 inward)
+    {
+        if (!RobotSpawner.TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ)) return float.PositiveInfinity;
+        float toWall = inward == Vector2.up ? f.Middle.y - minZ : inward == Vector2.down ? maxZ - f.Middle.y
+                     : inward == Vector2.right ? f.Middle.x - minX : maxX - f.Middle.x;
+        return toWall - Extent(f, -inward);
     }
 
     // Until the count has ended (a tile apart, or a tile moved), or backOffLimit; then hands off.
@@ -725,7 +991,11 @@ public class AiBlockTask : MonoBehaviour
     {
         HoldCount count = default;
         if (seen != null && seen.Robot != null) counts.TryGetValue(seen.Robot, out count);
-        if (count.Counting && Time.time - since < backOffLimit) return;
+        bool near = pinOnPurpose && seen != null && seen.Robot != null && Gap(new Footprint
+        {
+            Middle = driver.Position, Forward = driver.Forward, Ahead = driver.FrontReach, Behind = driver.RearReach, Side = driver.HalfWidth,
+        }, seen.Footprint) < tile;
+        if ((count.Counting || near) && Time.time - since < backOffLimit) return;
         driver.Stop();
         move = Move.None;
         handsOffUntil = Time.time + handsOffSeconds;

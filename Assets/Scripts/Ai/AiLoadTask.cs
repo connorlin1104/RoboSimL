@@ -64,7 +64,7 @@ using static MatchRules;
 // alliance's loader".
 [DefaultExecutionOrder(-30)]
 [DisallowMultipleComponent]
-public class AiLoadTask : MonoBehaviour
+public class AiLoadTask : MonoBehaviour, AiChooser.ITask
 {
     public enum TaskState
     {
@@ -232,25 +232,66 @@ public class AiLoadTask : MonoBehaviour
     // --- What a caller does ---------------------------------------------------------------------
 
     // Start playing. False if this robot cannot: no driver, intakes or scorer, no alliance, or no field.
-    public bool Begin()
+    // `forget`: start afresh, forgetting what it loaded and what failed it; false is the chooser starting it
+    // again in a match.
+    public bool Begin(bool forget = true)
     {
-        if (driver == null) driver = GetComponent<AiDriver>();
-        if (picker == null) picker = GetComponent<AiPickup>();
-        if (scorer == null) scorer = GetComponent<AiScore>();
-        floorIntake = AiPickup.FloorIntake(gameObject);
-        scoringIntake = AiScore.ScoringIntake(gameObject);
-        us = RobotAlliance.Of(this);
-        if (driver == null || scorer == null || floorIntake == null || scoringIntake == null || floorIntake == scoringIntake ||
-            us == Alliance.None || !FieldLayout.TryBuild(out layout))
+        if (!Ready())
         {
             Say("cannot play: this robot has no driver, two intakes or scorer, or no alliance, or there is no field");
             return false;
         }
-        loads.Clear();
-        leftAlone.Clear();
-        Say($"taking match loads for {us}");
+        if (forget)
+        {
+            loads.Clear();
+            leftAlone.Clear();
+        }
+        Say(forget ? $"taking match loads for {us}" : $"taking match loads for {us} again");
         Decide();
         return true;
+    }
+
+    // What it would do now and what that is worth a second, with nothing done: the chooser's question
+    // (AiChooser). The same reading of the field as Decide. Holding something, it offers nothing: what it
+    // would do is score that, and that is the goal task's to offer.
+    public AiChooser.Offer Price()
+    {
+        if (!Ready()) return AiChooser.Offer.Nothing("this robot cannot take match loads");
+        if (Holding > 0 && State != TaskState.Scoring && State != TaskState.HandingOver)
+            return AiChooser.Offer.Nothing("it is holding something: scoring that is the goal task's");
+        string why = ReadField();
+        int best = Choose(options);
+        if (best < 0) return AiChooser.Offer.Nothing(why ?? "no load is worth a trip");
+        Option o = options[best];
+        var c = choices[best];
+        return new AiChooser.Offer
+        {
+            Rate = o.Rate, Points = o.Net * (1f - o.Misses), Seconds = o.Seconds,
+            What = $"'{Candidates[c.kind]}' from {c.loader.name} for {goals[c.goal].name}",
+        };
+    }
+
+    public bool Idle => State == TaskState.Off || State == TaskState.Waiting;
+
+    // Stopping it now leaves nothing half done: see MayStopIn.
+    public bool MayStop => MayStopIn(State, rolling);
+
+    // On its way, or turning to the loader: yes. Rolling in under it (the end of Facing, `rolling`), and
+    // from there until the load is scored: no.
+    public static bool MayStopIn(TaskState state, bool rolling)
+        => state == TaskState.Off || state == TaskState.Waiting || state == TaskState.Going || (state == TaskState.Facing && !rolling);
+
+    private bool Ready()
+    {
+        if (driver == null) driver = GetComponent<AiDriver>();
+        if (picker == null) picker = GetComponent<AiPickup>();
+        if (scorer == null) scorer = GetComponent<AiScore>();
+        if (floorIntake == null) floorIntake = AiPickup.FloorIntake(gameObject);
+        if (scoringIntake == null) scoringIntake = AiScore.ScoringIntake(gameObject);
+        us = RobotAlliance.Of(this);
+        if (driver == null || scorer == null || floorIntake == null || scoringIntake == null || floorIntake == scoringIntake ||
+            us == Alliance.None) return false;
+        return layout != null || FieldLayout.TryBuild(out layout);
     }
 
     // Stop playing, where it is. Whatever it holds, it keeps.

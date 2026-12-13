@@ -12,9 +12,9 @@ using UnityEngine.InputSystem;
 //   1. Every ButtonRouter off. Switching one off lets go of every motor it runs, latched ones too.
 //   2. The robot controls (RobotControls.inputactions) off as a whole: the sticks, the score button
 //      and the piston toggles all read nothing from here on, whatever is held.
-//   3. The game's drivers off: AiRobotSpawner first, so nothing hands out a new task, then AiPickup,
-//      AiScore and AiDriver, each of which stops what it was doing as it goes off (AiDriver, the only
-//      one that drives, commands its drivetrain to 0, 0).
+//   3. The game's drivers off: AiRobotSpawner first, so nothing hands out a new task, then the chooser
+//      (AiChooser) and the four tasks, then AiPickup, AiScore and AiDriver, each of which stops what it
+//      was doing as it goes off (AiDriver, the only one that drives, commands its drivetrain to 0, 0).
 //   4. Every motor set to 0, whoever started it.
 //   5. Every RobotSpawner off. Its fall recovery switches a robot's intake off and on again, and an
 //      intake switched on enables its score button.
@@ -114,8 +114,14 @@ public sealed class MatchClock : MonoBehaviour
         foreach (PneumaticActuator piston in FindObjectsByType<PneumaticActuator>()) AddAsset(controls, piston.toggleAction);
         foreach (InputActionAsset asset in controls) asset.Disable();
 
-        // 3. The game's drivers.
+        // 3. The game's drivers. The chooser and the tasks before what they drive: each stops what it was doing
+        // as it goes off.
         foreach (AiRobotSpawner spawner in FindObjectsByType<AiRobotSpawner>()) spawner.enabled = false;
+        foreach (AiChooser chooser in FindObjectsByType<AiChooser>()) chooser.enabled = false;
+        foreach (AiGoalTask task in FindObjectsByType<AiGoalTask>()) task.enabled = false;
+        foreach (AiToggleTask task in FindObjectsByType<AiToggleTask>()) task.enabled = false;
+        foreach (AiLoadTask task in FindObjectsByType<AiLoadTask>()) task.enabled = false;
+        foreach (AiBlockTask task in FindObjectsByType<AiBlockTask>()) task.enabled = false;
         foreach (AiPickup pickup in FindObjectsByType<AiPickup>()) pickup.enabled = false;
         foreach (AiScore scorer in FindObjectsByType<AiScore>()) scorer.enabled = false;
         foreach (AiDriver driver in FindObjectsByType<AiDriver>()) driver.enabled = false;

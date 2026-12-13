@@ -102,10 +102,13 @@ internal static class HeadlessPlaySession
     // The common start of an AI Play session: the player is given the test AI robot's model (so the
     // player's robot is the robot the AI drives), LiteScene opens with a fresh test AI robot in it, and
     // the player's own selection is kept under `name` for RestoreSelectedModel. Returns the spawner.
-    public static AiRobotSpawner StartAiSession(string name)
+    public static AiRobotSpawner StartAiSession(string name) => StartAiSession(name, RoboSimPaths.LiteScene);
+
+    // ...on the field scene at `scenePath`.
+    public static AiRobotSpawner StartAiSession(string name, string scenePath)
     {
         RequireBatchMode(name);
-        UnityEngine.SceneManagement.Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.LiteScene, OpenSceneMode.Single);
+        UnityEngine.SceneManagement.Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
         AiRobotSpawner spawner = AddTestAiRobot.AddFresh(scene, out List<string> blockers);
         if (blockers.Count > 0)
             throw new InvalidOperationException(

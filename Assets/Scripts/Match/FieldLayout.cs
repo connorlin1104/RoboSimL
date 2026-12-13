@@ -82,14 +82,20 @@ public sealed class FieldLayout
     // volume is infinitely tall; this box reaches MidfieldHalfHeight above and below the floor.
     public void RobotsInMidfield(out int red, out int blue)
     {
-        var half = new Vector3(MidfieldInnerHalfWidth, MidfieldHalfHeight, MidfieldInnerHalfWidth);
-        RobotAlliance.InBox(new Vector3(Centre.x, 0f, Centre.y), half, Quaternion.Euler(0f, 45f, 0f), Robots);
+        RobotsInMidfield(Robots);
         red = blue = 0;
         foreach (RobotAlliance robot in Robots)
         {
             if (robot.Alliance == Alliance.Red) red++;
             else if (robot.Alliance == Alliance.Blue) blue++;
         }
+    }
+
+    // ...and which they are, each once.
+    public void RobotsInMidfield(List<RobotAlliance> into)
+    {
+        var half = new Vector3(MidfieldInnerHalfWidth, MidfieldHalfHeight, MidfieldInnerHalfWidth);
+        RobotAlliance.InBox(new Vector3(Centre.x, 0f, Centre.y), half, Quaternion.Euler(0f, 45f, 0f), into);
     }
 
     private const float MidfieldHalfHeight = 1000f;

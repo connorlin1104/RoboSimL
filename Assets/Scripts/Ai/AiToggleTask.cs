@@ -44,7 +44,7 @@ using static MatchRules;
 // open floor, and it strikes from there).
 [DefaultExecutionOrder(-30)]
 [DisallowMultipleComponent]
-public class AiToggleTask : MonoBehaviour
+public class AiToggleTask : MonoBehaviour, AiChooser.ITask
 {
     public enum TaskState
     {
@@ -177,22 +177,54 @@ public class AiToggleTask : MonoBehaviour
     // --- What a caller does ---------------------------------------------------------------------
 
     // Start playing. False if this robot cannot: no driver, no alliance, or no field to find Toggles on.
-    public bool Begin()
+    // `forget`: start afresh, forgetting what it set and what failed it; false is the chooser starting it
+    // again in a match.
+    public bool Begin(bool forget = true)
+    {
+        if (!Ready())
+        {
+            Say("cannot play: this robot has no driver or no alliance, or there is no field to find the Toggles on");
+            return false;
+        }
+        if (forget)
+        {
+            sets.Clear();
+            leftAlone.Clear();
+        }
+        Say(forget ? $"setting Toggles for {us}" : $"setting Toggles for {us} again");
+        Decide();
+        return true;
+    }
+
+    // What it would do now and what that is worth a second, with nothing done: the chooser's question
+    // (AiChooser). The same reading of the Toggles as Decide.
+    public AiChooser.Offer Price()
+    {
+        if (!Ready()) return AiChooser.Offer.Nothing("this robot cannot set Toggles");
+        ReadToggles();
+        int best = Choose(options);
+        if (best < 0) return AiChooser.Offer.Nothing("no Toggle is worth a trip");
+        Option o = options[best];
+        return new AiChooser.Offer { Rate = o.Rate, Points = o.Net, Seconds = o.Seconds, What = $"the {quadrants[best].Name} Toggle" };
+    }
+
+    public bool Idle => State == TaskState.Off || State == TaskState.Waiting;
+
+    // Stopping it now leaves nothing half done: see MayStopIn.
+    public bool MayStop => MayStopIn(State);
+
+    // On its way, or turning to it: yes. A strike, from rolling in to reading the Toggle once it settles: no.
+    public static bool MayStopIn(TaskState state)
+        => state == TaskState.Off || state == TaskState.Waiting || state == TaskState.Going || state == TaskState.Facing;
+
+    private bool Ready()
     {
         if (driver == null) driver = GetComponent<AiDriver>();
         if (picker == null) picker = GetComponent<AiPickup>();
         if (scorer == null) scorer = GetComponent<AiScore>();
         us = RobotAlliance.Of(this);
-        if (driver == null || us == Alliance.None || !FieldLayout.TryBuild(out layout))
-        {
-            Say("cannot play: this robot has no driver or no alliance, or there is no field to find the Toggles on");
-            return false;
-        }
-        sets.Clear();
-        leftAlone.Clear();
-        Say($"setting Toggles for {us}");
-        Decide();
-        return true;
+        if (driver == null || us == Alliance.None) return false;
+        return layout != null || FieldLayout.TryBuild(out layout);
     }
 
     // Stop playing, where it is.

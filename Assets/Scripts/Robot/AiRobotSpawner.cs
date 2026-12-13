@@ -37,6 +37,14 @@ using UnityEngine;
 // with your robot and head for a neutral goal or the Midfield goal: it gets between you and that goal,
 // nose to you, and pushes back when you push (AiBlockTask). It leaves you alone at your own alliance
 // goal, in your Load Zone, and when you carry nothing.
+//
+// TO WATCH IT PLAY A WHOLE MATCH: tick Play Whole Match (Add Test AI Robot (Whole Match) does). It chooses
+// between all four of the above for points (AiChooser), and with Match Timer on (Settings) it parks in the
+// Midfield at the end when that pays more than one more score. It wins over every tick above.
+//
+// TO WATCH IT PIN YOU AGAINST A WALL (to record it): tick Pin Opponent (Add Test AI Robot (Pins You) does;
+// it stays blue). It pushes your robot to the nearest wall, holds it there Pin Seconds, backs a tile off,
+// waits 5 s and comes again (AiBlockTask, pinning on purpose). A test mode: nothing in a match does this.
 public class AiRobotSpawner : MonoBehaviour
 {
     [Tooltip("The robot the AI drives. 654V_v3 for now: the AI's task controllers are written " +
@@ -68,6 +76,11 @@ public class AiRobotSpawner : MonoBehaviour
     [Tooltip("The alliance the AI robot plays for. The player's robot is red.")]
     [SerializeField] private Alliance alliance = Alliance.Blue;
 
+    [Tooltip("Let the AI robot play a whole match on its own: choose between scoring, setting Toggles, taking match " +
+             "loads and blocking, for points, and park in the Midfield at the end of a timed match (AiChooser). Wins " +
+             "over every other tick here.")]
+    [SerializeField] private bool playWholeMatch;
+
     [Tooltip("Let the AI robot choose for itself what to fetch and where to score it, for points " +
              "(AiGoalTask). Drive Target, Pick Up and Score On are then not used.")]
     [SerializeField] private bool playOnItsOwn;
@@ -85,6 +98,16 @@ public class AiRobotSpawner : MonoBehaviour
              "with Play On Its Own, Set Toggles or Load Match Loads, which win.")]
     [SerializeField] private bool blockOpponents;
 
+    [Tooltip("Let the AI robot pin the other alliance's nearest robot against the nearest wall on purpose, again and " +
+             "again, to watch or record it (AiBlockTask, pinning on purpose). Not with Play Whole Match or the ticks above, " +
+             "which win.")]
+    [SerializeField] private bool pinOpponent;
+
+    [Tooltip("Pin Opponent: how long it holds your robot against the wall, in seconds. GG17 allows a 3-count until the " +
+             "robots are a tile apart, and backing a tile off takes it about 1.5 s (measured 12-12): past 1.5 it would be a " +
+             "Holding violation in a match.")]
+    [SerializeField] private float pinSeconds = 1.3f;
+
     // The AI robot this spawner made, or null if it made none.
     public GameObject SpawnedRobot { get; private set; }
 
@@ -98,6 +121,7 @@ public class AiRobotSpawner : MonoBehaviour
     private AiToggleTask toggles;
     private AiLoadTask loader;
     private AiBlockTask blocker;
+    private AiChooser chooser;
     private bool begun;
     private Rigidbody askedFor;
     private bool fetched;       // a piece has been asked for and not yet taken to the goal
@@ -129,6 +153,7 @@ public class AiRobotSpawner : MonoBehaviour
         toggles = SpawnedRobot.GetComponent<AiToggleTask>();
         loader = SpawnedRobot.GetComponent<AiLoadTask>();
         blocker = SpawnedRobot.GetComponent<AiBlockTask>();
+        chooser = SpawnedRobot.GetComponent<AiChooser>();
         spawnedAt = Time.time;
     }
 
@@ -136,6 +161,12 @@ public class AiRobotSpawner : MonoBehaviour
     {
         if (driver == null || Time.time - spawnedAt < SettleSeconds) return;
 
+        if (playWholeMatch)
+        {
+            if (!begun && chooser != null) chooser.Begin();
+            begun = true;
+            return;
+        }
         if (playOnItsOwn)
         {
             if (!begun && task != null) task.Begin();
@@ -157,6 +188,17 @@ public class AiRobotSpawner : MonoBehaviour
         if (blockOpponents)
         {
             if (!begun && blocker != null) blocker.Begin();
+            begun = true;
+            return;
+        }
+        if (pinOpponent)
+        {
+            if (!begun && blocker != null)
+            {
+                blocker.pinOnPurpose = true;
+                blocker.pinSeconds = pinSeconds;
+                blocker.Begin();
+            }
             begun = true;
             return;
         }

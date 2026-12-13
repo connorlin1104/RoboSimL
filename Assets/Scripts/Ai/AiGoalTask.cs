@@ -51,7 +51,7 @@ using static MatchRules;
 // other robots are slices 3d to 3g.
 [DefaultExecutionOrder(-30)]
 [DisallowMultipleComponent]
-public class AiGoalTask : MonoBehaviour
+public class AiGoalTask : MonoBehaviour, AiChooser.ITask
 {
     public enum TaskState
     {
@@ -170,6 +170,7 @@ public class AiGoalTask : MonoBehaviour
     private Vector2 backOffFrom;
     private float backOffAsked;
     private float mouthHalfWidth = DefaultMouthHalfWidth;
+    private bool measuredMouth;
 
     // The field, read for AiGoalChoice.
     private readonly List<Rigidbody> bodies = new List<Rigidbody>();
@@ -206,27 +207,95 @@ public class AiGoalTask : MonoBehaviour
 
     // --- What a caller does ---------------------------------------------------------------------
 
-    // Start playing. False if this robot cannot: no driver, pickup or scorer, or no intakes.
-    public bool Begin()
+    // Start playing. False if this robot cannot: no driver, pickup or scorer, or no intakes. `forget`: start
+    // afresh, forgetting what it scored and what failed it; false is the chooser starting it again in a match.
+    public bool Begin(bool forget = true)
     {
-        if (driver == null) driver = GetComponent<AiDriver>();
-        if (picker == null) picker = GetComponent<AiPickup>();
-        if (scorer == null) scorer = GetComponent<AiScore>();
-        floorIntake = AiPickup.FloorIntake(gameObject);
-        scoringIntake = AiScore.ScoringIntake(gameObject);
-        if (driver == null || picker == null || scorer == null || floorIntake == null || scoringIntake == null)
+        if (!Ready())
         {
             Say("cannot play: this robot has not got a driver, a pickup, a scorer and two intakes");
             return false;
         }
-        us = RobotAlliance.Of(this);
-        mouthHalfWidth = MouthHalfWidth();
-        scored.Clear();
-        leftAlone.Clear();
-        misses.Clear();
-        emptied.Clear();
-        Say($"playing for {us}");
+        if (forget)
+        {
+            scored.Clear();
+            leftAlone.Clear();
+            misses.Clear();
+            emptied.Clear();
+        }
+        Say(forget ? $"playing for {us}" : $"playing for {us} again");
         Decide();
+        return true;
+    }
+
+    // What it would do now and what that is worth a second, with nothing done: the chooser's question
+    // (AiChooser). The same reading of the field as Decide; nothing it has decided is touched.
+    public AiChooser.Offer Price()
+    {
+        if (!Ready()) return AiChooser.Offer.Nothing("this robot cannot score");
+        if (scorer.Busy && State != TaskState.Scoring) return AiChooser.Offer.Nothing("the last score is still finishing");
+
+        // Held in the floor intake, it is read as if the scoring intake had it already: a price, not a plan.
+        held.Clear();
+        scoringIntake.HeldPieces(held);
+        if (held.Count == 0) floorIntake.HeldPieces(held);
+        AiGoalChoice.Choice choice;
+        if (held.Count > 0)
+        {
+            if (!ChooseForHeld(out choice)) return AiChooser.Offer.Nothing("what it holds is worth nothing on any goal it may use");
+            return new AiChooser.Offer
+            {
+                Rate = choice.Rate, Points = choice.Points, Seconds = choice.Seconds,
+                What = $"score the {held[0].name} it holds on {goals[choice.Goal].name}",
+            };
+        }
+        ReadField(-1);
+        if (!AiGoalChoice.Choose(pieceData, goalData, toGoal, Costs, us, -1, false, out choice))
+            return AiChooser.Offer.Nothing("nothing on the floor is worth a trip");
+        // A cup ranked with the pin that follows it is worth nothing alone (SC3): the offer is the pair's, both
+        // trips, as its rate is (the session caught a cup's 0 points throwing the offer away).
+        bool pair = choice.FollowPin >= 0;
+        return new AiChooser.Offer
+        {
+            Rate = choice.Rate,
+            Points = choice.Points + (pair ? choice.FollowPoints : 0),
+            Seconds = choice.Seconds + (pair ? choice.FollowSeconds : 0f),
+            What = $"{candidates[choice.Piece].name} onto {goals[choice.Goal].name}" + (pair ? $", then {candidates[choice.FollowPin].name} on it" : ""),
+        };
+    }
+
+    public bool Idle => State == TaskState.Off || State == TaskState.Waiting;
+
+    // Stopping it now leaves nothing half done: see MayStopIn.
+    public bool MayStop => MayStopIn(State, picker != null ? picker.State : AiPickup.PickupState.Idle,
+                                     floorIntake != null && scoringIntake != null && floorIntake.HeldCount + scoringIntake.HeldCount > 0);
+
+    // A pickup may be called off on its way, not once the piece is going into the mouth (Closing); backing
+    // off may, unless it is on its way to score what it holds; a score once AiScore has it, and emptying its
+    // intakes, may not.
+    public static bool MayStopIn(TaskState state, AiPickup.PickupState pickup, bool holding)
+    {
+        switch (state)
+        {
+            case TaskState.Off:
+            case TaskState.Waiting: return true;
+            case TaskState.BackingOff: return !holding;
+            case TaskState.Fetching: return pickup == AiPickup.PickupState.Approaching;
+            default: return false;
+        }
+    }
+
+    // The driver, the pickup, the scorer and both intakes found, and which alliance it plays for.
+    private bool Ready()
+    {
+        if (driver == null) driver = GetComponent<AiDriver>();
+        if (picker == null) picker = GetComponent<AiPickup>();
+        if (scorer == null) scorer = GetComponent<AiScore>();
+        if (floorIntake == null) floorIntake = AiPickup.FloorIntake(gameObject);
+        if (scoringIntake == null) scoringIntake = AiScore.ScoringIntake(gameObject);
+        if (driver == null || picker == null || scorer == null || floorIntake == null || scoringIntake == null) return false;
+        us = RobotAlliance.Of(this);
+        if (!measuredMouth) { mouthHalfWidth = MouthHalfWidth(); measuredMouth = true; }
         return true;
     }
 
@@ -481,6 +550,18 @@ public class AiGoalTask : MonoBehaviour
         goal = null;
         held.Clear();
         scoringIntake.HeldPieces(held);
+        if (!ChooseForHeld(out AiGoalChoice.Choice choice)) return false;
+        goal = goals[choice.Goal];
+        LandsAs = choice.LandsAs;
+        Points = choice.Points;
+        return true;
+    }
+
+    // The best goal for `held` (filled by the caller), read the way the scoring intake lands it: the end
+    // ahead lands down. Changes nothing it has decided.
+    private bool ChooseForHeld(out AiGoalChoice.Choice choice)
+    {
+        choice = default;
         if (held.Count == 0) return false;
         Vector3 down = -new Vector3(driver.Forward.x, 0f, driver.Forward.y);
         if (!PieceHalves.TryStackPiece(held[0], down, out StackPiece first)) return false;
@@ -488,10 +569,8 @@ public class AiGoalTask : MonoBehaviour
         bool hasThen = held.Count > 1 && PieceHalves.TryStackPiece(held[1], down, out then);
 
         ReadField(0, new AiGoalChoice.Piece { Read = first, Held = true, HasThen = hasThen, Then = then, SecondsAlong = 0f });
-        if (!AiGoalChoice.Choose(pieceData, goalData, toGoal, Costs, us, 0, true, out AiGoalChoice.Choice choice)) return false;
-        goal = goals[choice.Goal];
-        LandsAs = first;
-        Points = choice.Points;
+        if (!AiGoalChoice.Choose(pieceData, goalData, toGoal, Costs, us, 0, true, out choice)) return false;
+        choice.LandsAs = first;
         return true;
     }
 

@@ -1,0 +1,296 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using static MatchRules;
+using Object = UnityEngine.Object;
+using Offer = AiChooser.Offer;
+
+// Checks the arithmetic under the chooser (slice 3g of Docs/Autonomous-Opponents.md):
+//
+//   - Choice:   AiChooser.Choose: the best points a second; the task being done counts keepBonus more, so a
+//               task only a little better does not take over; a tie stays; an offer of nothing (no points,
+//               no seconds, no way there) is never chosen.
+//   - The end:  AiChooser.ShouldPark: not while the next trip and the drive to the Midfield after it both
+//               fit, nor before it is time to set off; then it parks unless that one trip still fits and is
+//               worth more ("park in the Midfield if it pays more than one more score").
+//   - Parking:  AiChooser.ParkWorth, worked examples by hand from the manual (SC6: 8 a robot in the Midfield;
+//               the Midfield goal's yellow is the alliance's with more robots there, a tie nobody's; a yellow
+//               half is 10), never by calling ScoreGoal; and AiChooser.ParkSpotFor: inside the Midfield from
+//               every side, and parkDepth from the Midfield goal.
+//   - Stopping: each task's MayStopIn, state by state: what may be called off and what must finish.
+//   - Wiring:   every AI robot gets a chooser, off; the test spawner can be told to play a whole match, and
+//               the menu sets one way of playing at a time; the buzzer turns the chooser and the tasks off;
+//               the chooser moves the robot only through AiDriver and the tasks.
+//
+// What the robot DOES with all this on a real field is AiChooserSessionValidation's (a Play session).
+//
+// Usage: Tools > RoboSim > Validate > Validate AI Chooser.
+// Batch: -executeMethod AiChooserValidation.RunBatchValidate (editor closed).
+public static class AiChooserValidation
+{
+    private const string Title = "Validate AI Chooser";
+
+    [MenuItem("Tools/RoboSim/Validate/Validate AI Chooser", false, 66)]
+    private static void RunFromMenu()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        ValidationUtil.RunInteractive(Title, Run);
+    }
+
+    public static void RunBatchValidate() => ValidationUtil.RunBatch(Title, Run);
+
+    private const FieldColour Y = FieldColour.Yellow, R = FieldColour.Red, B = FieldColour.Blue;
+    private const Alliance Red = Alliance.Red, Blue = Alliance.Blue, Nobody = Alliance.None;
+    private static StackPiece Pin(FieldColour lower, FieldColour upper) => StackPiece.Pin(lower, upper);
+    private static StackPiece OpaqueDown => StackPiece.Cup(opaqueBelow: true);
+    private static StackPiece OpaqueUp => StackPiece.Cup(opaqueBelow: false);
+
+    private static Offer O(float points, float seconds, string what = "") =>
+        new Offer { Points = points, Seconds = seconds, Rate = seconds > 0f ? points / seconds : 0f, What = what };
+
+    private static string Run()
+    {
+        var checks = new ValidationUtil.Checks();
+        var table = new StringBuilder();
+        Choice(checks, table);
+        TheEnd(checks, table);
+        Parking(checks, table);
+        Stopping(checks, table);
+        Wiring(checks, table);
+        return checks.Report(Title, table.ToString());
+    }
+
+    // ---- Choice --------------------------------------------------------------------------------
+
+    private static void Choice(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        table.Append("\nChoice (offers in points/seconds; the task being done marked *, keepBonus 0.3):");
+        Offer none = Offer.Nothing("nothing");
+        Pick(checks, table, "the best rate, nothing being done", -1, 0.3f, 1, O(10, 20), O(10, 10), O(5, 10));
+        Pick(checks, table, "rate, not points: 10 in 20 s against 6 in 10 s", -1, 0.3f, 1, O(10, 20), O(6, 10));
+        Pick(checks, table, "nothing offers anything", -1, 0.3f, -1, none, none, none, none);
+        Pick(checks, table, "the one being done offers nothing: the best of the rest", 0, 0.3f, 2, none, O(5, 10), O(8, 10));
+        Pick(checks, table, "being done, 1.0 a second, against 1.2 (inside the bonus): it stays", 0, 0.3f, 0, O(10, 10), O(12, 10));
+        Pick(checks, table, "being done, 1.0 a second, against 1.31 (past the bonus): it switches", 0, 0.3f, 1, O(10, 10), O(13.1f, 10));
+        Pick(checks, table, "the same, with no bonus: 1.2 takes over", 0, 0f, 1, O(10, 10), O(12, 10));
+        Pick(checks, table, "a tie with the one being done, no bonus: it stays", 1, 0f, 1, O(10, 10), O(10, 10));
+        Pick(checks, table, "a tie between two not being done: the first", -1, 0.3f, 0, O(10, 10), O(10, 10));
+        Pick(checks, table, "a bonus below zero counts as none: 1.2 takes over", 0, -0.5f, 1, O(10, 10), O(12, 10));
+        Pick(checks, table, "no way there (infinite seconds) is never chosen", -1, 0.3f, 1,
+             new Offer { Points = 50, Seconds = float.PositiveInfinity, Rate = 50f / float.PositiveInfinity }, O(1, 10));
+        Pick(checks, table, "a rate that is not a number is never chosen", -1, 0.3f, 1,
+             new Offer { Points = 50, Seconds = 10, Rate = float.NaN }, O(1, 10));
+        Pick(checks, table, "no points is nothing, whatever its rate says", -1, 0.3f, 1,
+             new Offer { Points = 0, Seconds = 10, Rate = 5f }, O(1, 10));
+        Pick(checks, table, "worth less than nothing is nothing", -1, 0.3f, -1, O(-5, 10));
+        checks.That(O(10, 20).Any && !Offer.Nothing("x").Any, "an offer of points in seconds is something, Nothing is nothing");
+    }
+
+    private static void Pick(ValidationUtil.Checks checks, StringBuilder table, string what, int doing, float bonus, int expected,
+                             params Offer[] offers)
+    {
+        int got = AiChooser.Choose(offers, doing, bonus);
+        checks.That(got == expected, $"choice: {what}: expected {Name(expected)}, got {Name(got)}");
+        var shown = new StringBuilder();
+        for (int i = 0; i < offers.Length; i++)
+            shown.Append(i == 0 ? "" : ", ").Append(i == doing ? "*" : "").Append(offers[i].Any ? $"{offers[i].Points:0.#}/{offers[i].Seconds:0.#}" : "-");
+        table.Append($"\n  {what}: [{shown}] -> {Name(got)}");
+    }
+
+    private static string Name(int i) => i < 0 ? "none" : $"#{i}";
+
+    // ---- The end of the match ------------------------------------------------------------------
+
+    private static void TheEnd(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        table.Append("\n\nThe end (remaining s, drive to the Midfield s, park worth, next trip; margin 3):");
+        Offer none = Offer.Nothing("nothing");
+        // remaining, park seconds, park points, next, expected
+        Park(checks, table, "a minute left, a 20 s trip: the trip", 60, 3, 8, O(10, 20), false);
+        Park(checks, table, "nothing to do, 10 s left, the Midfield 3 s away: not yet", 10, 3, 8, none, false);
+        Park(checks, table, "nothing to do, 6 s left, 3 s away: now (3 + 3)", 6, 3, 8, none, true);
+        Park(checks, table, "nothing to do, 4 s left: now", 4, 3, 8, none, true);
+        Park(checks, table, "a 20 s trip and the drive after it fit in 27 s: the trip", 27, 3, 8, O(10, 20), false);
+        Park(checks, table, "25 s left: the 20 s trip fits but not the drive after: 10 beats 8, the trip", 25, 3, 8, O(10, 20), false);
+        Park(checks, table, "the same trip worth 5: the park, 8", 25, 3, 8, O(5, 20), true);
+        Park(checks, table, "the same trip worth exactly 8: the trip (the park must pay MORE)", 25, 3, 8, O(8, 20), false);
+        Park(checks, table, "the park worth 18 against the trip's 10: the park", 25, 3, 18, O(10, 20), true);
+        Park(checks, table, "20 s left, a 20 s trip that does not fit (margin): the park", 20, 3, 8, O(30, 20), true);
+        Park(checks, table, "a park worth nothing: never", 5, 3, 0, none, false);
+        Park(checks, table, "the Midfield 10 s away with 12 s left and nothing to do: go (late is better than never)", 12, 10, 8, none, true);
+    }
+
+    private static void Park(ValidationUtil.Checks checks, StringBuilder table, string what, float remaining, float parkSeconds,
+                             float parkPoints, Offer next, bool expected)
+    {
+        bool got = AiChooser.ShouldPark(remaining, parkSeconds, parkPoints, next, 3f);
+        checks.That(got == expected, $"the end: {what}: expected {(expected ? "park" : "not")}, got {(got ? "park" : "not")}");
+        table.Append($"\n  {what}: {(got ? "PARK" : "carry on")}");
+    }
+
+    // ---- Parking --------------------------------------------------------------------------------
+
+    private static void Parking(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        table.Append("\n\nParking (what one more robot in the Midfield is worth to the alliance parking it):");
+        var yy = new[] { Pin(Y, Y) };                       // a yellow upper half shows: 1 yellow
+        var capped = new[] { Pin(Y, Y), OpaqueDown };       // the cup hides it: none
+        var ry = new[] { Pin(R, Y) };                       // 1 yellow
+        var two = new[] { Pin(Y, Y), OpaqueUp, Pin(Y, Y) }; // 2 yellow showing
+        var empty = new StackPiece[0];
+
+        Worth(checks, table, "blue, nobody there, a yellow pin on the Midfield goal: 8 and the yellow, 10", yy, 0, 0, Blue, 18);
+        Worth(checks, table, "blue, one red there (red owns the yellow): a tie takes it off red, 8 + 10", yy, 0, 1, Blue, 18);
+        Worth(checks, table, "blue, one blue there already: blue owns it already, 8", yy, 1, 0, Blue, 8);
+        Worth(checks, table, "blue, two red there: red keeps it, 8", yy, 0, 2, Blue, 8);
+        Worth(checks, table, "blue, one blue and one red there: from a tie to blue, 8 + 10", yy, 1, 1, Blue, 18);
+        Worth(checks, table, "red, nobody there: the same as blue, 18", yy, 0, 0, Red, 18);
+        Worth(checks, table, "red, one blue there: 18", yy, 0, 1, Red, 18);
+        Worth(checks, table, "the yellow hidden under an opaque cup: 8", capped, 0, 0, Blue, 8);
+        Worth(checks, table, "a red and yellow pin, yellow up: its yellow, 18", ry, 0, 0, Blue, 18);
+        Worth(checks, table, "two yellow halves showing, one red there: from red to nobody, 8 + 20", two, 0, 1, Blue, 28);
+        Worth(checks, table, "an empty Midfield goal: 8", empty, 0, 0, Blue, 8);
+        Worth(checks, table, "no Midfield goal at all: 8", null, 0, 0, Blue, 8);
+        Worth(checks, table, "no alliance: nothing", yy, 0, 0, Nobody, 0);
+
+        // Where it parks: inside the Midfield from every side, and parkDepth from the field centre.
+        var centre = new Vector2(0f, 5.905f);
+        const float depth = 3.5f;
+        float corner = FieldLayout.MidfieldInnerHalfWidth * Mathf.Sqrt(2f);
+        float worstInside = float.PositiveInfinity, worstDepth = 0f;
+        for (int a = 0; a < 360; a += 15)
+        {
+            Vector2 robot = centre + new Vector2(Mathf.Cos(a * Mathf.Deg2Rad), Mathf.Sin(a * Mathf.Deg2Rad)) * 12f;
+            Vector2 spot = AiChooser.ParkSpotFor(centre, robot, depth);
+            float l1 = Mathf.Abs(spot.x - centre.x) + Mathf.Abs(spot.y - centre.y);
+            worstInside = Mathf.Min(worstInside, (corner - l1) / Mathf.Sqrt(2f));     // to the nearest side, square to it
+            worstDepth = Mathf.Max(worstDepth, Mathf.Abs((spot - centre).magnitude - depth));
+            float toward = Vector2.Dot((spot - centre).normalized, (robot - centre).normalized);
+            if (toward < 0.999f) { checks.That(false, $"parking: from {a} degrees the spot is not on the robot's side of the centre"); break; }
+        }
+        checks.That(worstInside >= 0.5f, $"parking: from every side, the middle of the wheels stands inside the Midfield by 0.5 or more (worst {worstInside:F2})");
+        checks.That(worstDepth < 1e-3f, $"parking: from every side the spot is {depth} from the Midfield goal (worst off {worstDepth:F4})");
+        Vector2 still = AiChooser.ParkSpotFor(centre, centre, depth);
+        checks.That(Mathf.Abs((still - centre).magnitude - depth) < 1e-3f, "parking: a robot already on the centre still gets a spot parkDepth out");
+        table.Append($"\n  the spot, from 24 sides: inside the Midfield by {worstInside:F2} at worst, {depth} from its goal");
+    }
+
+    private static void Worth(ValidationUtil.Checks checks, StringBuilder table, string what, StackPiece[] stack, int oursIn, int theirsIn,
+                              Alliance us, int expected)
+    {
+        int got = AiChooser.ParkWorth(stack, oursIn, theirsIn, us);
+        checks.That(got == expected, $"parking: {what}: expected {expected}, got {got}");
+        table.Append($"\n  {what}: {got}");
+    }
+
+    // ---- Stopping -------------------------------------------------------------------------------
+
+    private static void Stopping(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        // Goal task: on its way to a piece yes, closing on it no; backing off yes, unless holding; scoring and emptying no.
+        var pick = AiPickup.PickupState.Approaching;
+        Stop(checks, "goal: off", AiGoalTask.MayStopIn(AiGoalTask.TaskState.Off, AiPickup.PickupState.Idle, false), true);
+        Stop(checks, "goal: waiting", AiGoalTask.MayStopIn(AiGoalTask.TaskState.Waiting, AiPickup.PickupState.Idle, false), true);
+        Stop(checks, "goal: fetching, on its way", AiGoalTask.MayStopIn(AiGoalTask.TaskState.Fetching, pick, false), true);
+        Stop(checks, "goal: fetching, closing on the piece", AiGoalTask.MayStopIn(AiGoalTask.TaskState.Fetching, AiPickup.PickupState.Closing, false), false);
+        Stop(checks, "goal: backing off, holding nothing", AiGoalTask.MayStopIn(AiGoalTask.TaskState.BackingOff, AiPickup.PickupState.Idle, false), true);
+        Stop(checks, "goal: backing off to score what it holds", AiGoalTask.MayStopIn(AiGoalTask.TaskState.BackingOff, AiPickup.PickupState.Idle, true), false);
+        Stop(checks, "goal: scoring", AiGoalTask.MayStopIn(AiGoalTask.TaskState.Scoring, AiPickup.PickupState.Idle, true), false);
+        Stop(checks, "goal: emptying", AiGoalTask.MayStopIn(AiGoalTask.TaskState.Emptying, AiPickup.PickupState.Idle, true), false);
+
+        foreach (AiToggleTask.TaskState s in Enum.GetValues(typeof(AiToggleTask.TaskState)))
+        {
+            bool may = s == AiToggleTask.TaskState.Off || s == AiToggleTask.TaskState.Waiting || s == AiToggleTask.TaskState.Going ||
+                       s == AiToggleTask.TaskState.Facing;
+            Stop(checks, $"Toggle: {s}", AiToggleTask.MayStopIn(s), may);
+        }
+        foreach (AiLoadTask.TaskState s in Enum.GetValues(typeof(AiLoadTask.TaskState)))
+        {
+            bool may = s == AiLoadTask.TaskState.Off || s == AiLoadTask.TaskState.Waiting || s == AiLoadTask.TaskState.Going ||
+                       s == AiLoadTask.TaskState.Facing;
+            Stop(checks, $"match load: {s}, turning", AiLoadTask.MayStopIn(s, false), may);
+        }
+        Stop(checks, "match load: Facing, turned and about to roll in", AiLoadTask.MayStopIn(AiLoadTask.TaskState.Facing, true), false);
+        foreach (AiBlockTask.TaskState s in Enum.GetValues(typeof(AiBlockTask.TaskState)))
+            Stop(checks, $"block: {s}", AiBlockTask.MayStopIn(s, false), s != AiBlockTask.TaskState.BackingOff);
+        Stop(checks, "block: guarding, touching a robot it pins (a count running)", AiBlockTask.MayStopIn(AiBlockTask.TaskState.Guarding, true), false);
+        table.Append("\n\nStopping: goal on its way to a piece or waiting; Toggle on its way or turning; match load on its way or turning; " +
+                     "block any time but pinning or backing off. Never a strike, a load, a score.");
+    }
+
+    private static void Stop(ValidationUtil.Checks checks, string what, bool got, bool expected)
+        => checks.That(got == expected, $"stopping: {what}: expected {(expected ? "may stop" : "must finish")}, got {(got ? "may stop" : "must finish")}");
+
+    // ---- Wiring ---------------------------------------------------------------------------------
+
+    private static readonly Regex WorksDirectly = new Regex(
+        @"\b(TryCapture|TakeHandoffs|EjectOneNow|ScoreDrop|SetManualInput|AddTorque|AddForce|SetInput)\s*\(|\.isKinematic\s*=[^=]|\.enabled\s*=[^=]|\.(angularVelocity|linearVelocity|rotation|position)\s*=[^=]");
+
+    private static void Wiring(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        var robot = new GameObject("AiChooserValidation robot") { hideFlags = HideFlags.HideAndDontSave };
+        try
+        {
+            AiRobot.MakeAi(robot);
+            AiChooser chooser = robot.GetComponent<AiChooser>();
+            checks.That(chooser != null && chooser.State == AiChooser.Phase.Off,
+                $"an AI robot should get a chooser, off until told to play ({(chooser == null ? "none" : chooser.State.ToString())})");
+            checks.That(robot.GetComponent<AiGoalTask>() is AiChooser.ITask && robot.GetComponent<AiToggleTask>() is AiChooser.ITask &&
+                        robot.GetComponent<AiLoadTask>() is AiChooser.ITask && robot.GetComponent<AiBlockTask>() is AiChooser.ITask,
+                "every one of the four tasks answers the chooser");
+        }
+        finally { Object.DestroyImmediate(robot); }
+
+        var host = new GameObject("AiChooserValidation spawner") { hideFlags = HideFlags.HideAndDontSave };
+        try
+        {
+            var so = new SerializedObject(host.AddComponent<AiRobotSpawner>());
+            SerializedProperty whole = so.FindProperty("playWholeMatch");
+            checks.That(whole != null && whole.propertyType == SerializedPropertyType.Boolean && !whole.boolValue,
+                "the test spawner should have a Play Whole Match switch, off unless set");
+            bool oneAtATime = true;
+            foreach (string mode in AddTestAiRobot.Modes)
+            {
+                foreach (string m in AddTestAiRobot.Modes) so.FindProperty(m).boolValue = true;
+                AddTestAiRobot.OnlyMode(so, mode);
+                foreach (string m in AddTestAiRobot.Modes) oneAtATime &= so.FindProperty(m).boolValue == (m == mode);
+            }
+            checks.That(oneAtATime && AddTestAiRobot.Modes.Length == 6,
+                "each Add Test AI Robot menu sets its own way of playing and clears the other five");
+        }
+        finally { Object.DestroyImmediate(host); }
+
+        // The buzzer: the chooser and every task go off with the rest of the game's drivers.
+        string clock = Code("Assets/Scripts/Match/MatchClock.cs");
+        int buzz = clock.IndexOf("private void Buzz()", StringComparison.Ordinal);
+        string buzzer = buzz >= 0 ? clock.Substring(buzz) : "";
+        bool allOff = true;
+        foreach (string type in new[] { "AiChooser", "AiGoalTask", "AiToggleTask", "AiLoadTask", "AiBlockTask" })
+            allOff &= Regex.IsMatch(buzzer, $@"FindObjectsByType<{type}>\(\)\)\s*\w+\.enabled\s*=\s*false");
+        checks.That(buzz >= 0 && allOff, "the buzzer (MatchClock.Buzz) switches off the chooser and all four tasks");
+
+        const string file = "Assets/Scripts/Ai/AiChooser.cs";
+        string code = Code(file);
+        checks.That(WorksDirectly.IsMatch("motor.SetManualInput(1f, 0f);") && WorksDirectly.IsMatch("body.angularVelocity = v;") &&
+                    !WorksDirectly.IsMatch("if (a.position == b) driver.Stop();"),
+            "the scan for moving things directly does not recognise what it is looking for");
+        Match works = WorksDirectly.Match(code);
+        checks.That(!works.Success, $"{file} moves something directly ('{(works.Success ? works.Value : "")}'); it should only ask AiDriver and the tasks");
+        checks.That(code.Contains("driver.DriveTo(") && code.Contains(".Begin(forget)") && code.Contains(".Stop()"),
+            $"{file} should park through AiDriver and run the tasks through Begin and Stop; the scan cannot find it doing so");
+        table.Append("\n\nWiring: an AI robot has a chooser, off; the spawner can play a whole match, one way at a time; the buzzer " +
+                     "switches the chooser and the tasks off; the chooser moves the robot only through AiDriver and the tasks.");
+    }
+
+    // The file's code with its comments taken out.
+    private static string Code(string file) => string.Join("\n", Array.ConvertAll(File.ReadAllLines(file), line =>
+    {
+        int comment = line.IndexOf("//", StringComparison.Ordinal);
+        return comment >= 0 ? line.Substring(0, comment) : line;
+    }));
+}

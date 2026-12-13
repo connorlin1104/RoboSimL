@@ -91,7 +91,7 @@ public static class AddTestAiRobot
             Scene scene = SceneManager.GetActiveScene();
             AiRobotSpawner spawner = Add(scene, out bool added, out List<string> blockers);
             var so = new SerializedObject(spawner);
-            so.FindProperty("playOnItsOwn").boolValue = true;
+            OnlyMode(so, "playOnItsOwn");
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorSceneManager.MarkSceneDirty(scene);
             Selection.activeGameObject = spawner.gameObject;
@@ -116,8 +116,7 @@ public static class AddTestAiRobot
             Scene scene = SceneManager.GetActiveScene();
             AiRobotSpawner spawner = Add(scene, out bool added, out List<string> blockers);
             var so = new SerializedObject(spawner);
-            so.FindProperty("playOnItsOwn").boolValue = false;
-            so.FindProperty("setToggles").boolValue = true;
+            OnlyMode(so, "setToggles");
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorSceneManager.MarkSceneDirty(scene);
             Selection.activeGameObject = spawner.gameObject;
@@ -142,9 +141,7 @@ public static class AddTestAiRobot
             Scene scene = SceneManager.GetActiveScene();
             AiRobotSpawner spawner = Add(scene, out bool added, out List<string> blockers);
             var so = new SerializedObject(spawner);
-            so.FindProperty("playOnItsOwn").boolValue = false;
-            so.FindProperty("setToggles").boolValue = false;
-            so.FindProperty("loadMatchLoads").boolValue = true;
+            OnlyMode(so, "loadMatchLoads");
             so.FindProperty("alliance").enumValueIndex = (int)Alliance.Red;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorSceneManager.MarkSceneDirty(scene);
@@ -170,10 +167,7 @@ public static class AddTestAiRobot
             Scene scene = SceneManager.GetActiveScene();
             AiRobotSpawner spawner = Add(scene, out bool added, out List<string> blockers);
             var so = new SerializedObject(spawner);
-            so.FindProperty("playOnItsOwn").boolValue = false;
-            so.FindProperty("setToggles").boolValue = false;
-            so.FindProperty("loadMatchLoads").boolValue = false;
-            so.FindProperty("blockOpponents").boolValue = true;
+            OnlyMode(so, "blockOpponents");
             so.FindProperty("alliance").enumValueIndex = (int)Alliance.Blue;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorSceneManager.MarkSceneDirty(scene);
@@ -189,6 +183,66 @@ public static class AddTestAiRobot
         {
             EditorUtility.DisplayDialog("Add Test AI Robot (Blocks)", e.Message, "OK");
         }
+    }
+
+    [MenuItem("Tools/RoboSim/AI/Add Test AI Robot (Whole Match)", false, 40)]
+    private static void AddWholeMatchInteractive()
+    {
+        try
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            AiRobotSpawner spawner = Add(scene, out bool added, out List<string> blockers);
+            var so = new SerializedObject(spawner);
+            OnlyMode(so, "playWholeMatch");
+            so.FindProperty("alliance").enumValueIndex = (int)Alliance.Blue;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorSceneManager.MarkSceneDirty(scene);
+            Selection.activeGameObject = spawner.gameObject;
+            string what = $"Add Test AI Robot (Whole Match): {(added ? "added" : "found")} '{SpawnerName}', blue, playing a whole " +
+                          "match. Press Play: it chooses between scoring, setting Toggles, taking match loads and blocking you, " +
+                          "and with Match Timer on (Settings) parks in the Midfield at the end. Select the AI robot to see why " +
+                          "(AiChooser, Log). The scene is NOT saved — do not save it, or run Remove Test AI Robot after.";
+            if (blockers.Count == 0) Debug.Log(what, spawner);
+            else Debug.LogWarning(what + " BUT THAT SPOT IS NOT CLEAR: " + string.Join(", ", blockers), spawner);
+        }
+        catch (InvalidOperationException e)
+        {
+            EditorUtility.DisplayDialog("Add Test AI Robot (Whole Match)", e.Message, "OK");
+        }
+    }
+
+    [MenuItem("Tools/RoboSim/AI/Add Test AI Robot (Pins You)", false, 40)]
+    private static void AddPinsInteractive()
+    {
+        try
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            AiRobotSpawner spawner = Add(scene, out bool added, out List<string> blockers);
+            var so = new SerializedObject(spawner);
+            OnlyMode(so, "pinOpponent");
+            so.FindProperty("alliance").enumValueIndex = (int)Alliance.Blue;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorSceneManager.MarkSceneDirty(scene);
+            Selection.activeGameObject = spawner.gameObject;
+            string what = $"Add Test AI Robot (Pins You): {(added ? "added" : "found")} '{SpawnerName}', blue, pinning. Press Play: " +
+                          $"it pushes your robot to the nearest wall, holds it there {so.FindProperty("pinSeconds").floatValue:F1} s (Pin Seconds " +
+                          "on the spawner), backs a tile off, waits 5 s and comes again. Select the AI robot to see why (AiBlockTask, " +
+                          "Log). The scene is NOT saved — do not save it, or run Remove Test AI Robot after.";
+            if (blockers.Count == 0) Debug.Log(what, spawner);
+            else Debug.LogWarning(what + " BUT THAT SPOT IS NOT CLEAR: " + string.Join(", ", blockers), spawner);
+        }
+        catch (InvalidOperationException e)
+        {
+            EditorUtility.DisplayDialog("Add Test AI Robot (Pins You)", e.Message, "OK");
+        }
+    }
+
+    // The spawner's ways of playing, one at a time: `mode` on, every other off (null: all off).
+    internal static readonly string[] Modes = { "playWholeMatch", "playOnItsOwn", "setToggles", "loadMatchLoads", "blockOpponents", "pinOpponent" };
+
+    internal static void OnlyMode(SerializedObject spawner, string mode)
+    {
+        foreach (string m in Modes) spawner.FindProperty(m).boolValue = m == mode;
     }
 
     [MenuItem("Tools/RoboSim/AI/Remove Test AI Robot", false, 41)]
