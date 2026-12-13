@@ -33,10 +33,12 @@ using UnityEngine;
 // it red: LiteScene's one loader is red). It parks under its alliance's loader, takes the load it
 // chose, and scores it (AiLoadTask).
 //
-// TO WATCH IT BLOCK: tick Block Opponents (Add Test AI Robot (Blocks) does; it stays blue). Pick up a pin
-// with your robot and head for a neutral goal or the Midfield goal: it gets between you and that goal,
-// nose to you, and pushes back when you push (AiBlockTask). It leaves you alone at your own alliance
-// goal, in your Load Zone, and when you carry nothing.
+// TO WATCH IT BLOCK: tick Block Opponents (Add Test AI Robot (Blocks) does; it stays blue). It follows your
+// robot everywhere, carrying or not, between you and the goal you are heading for, nose to you, and pushes
+// you away from it all the time (AiBlockTask, following on purpose; Connor 12-12). It backs off a tile when
+// you are pinned against something fixed (GG17), and follows a tile off while you are in your Load Zone
+// (SG13) or at your own alliance goal (SG9). The block a whole match uses, only against a robot carrying
+// something worth stopping, is Play Whole Match's.
 //
 // TO WATCH IT PLAY A WHOLE MATCH: tick Play Whole Match (Add Test AI Robot (Whole Match) does). It chooses
 // between all four of the above for points (AiChooser), and with Match Timer on (Settings) it parks in the
@@ -94,8 +96,11 @@ public class AiRobotSpawner : MonoBehaviour
              "is red: set Alliance to Red to watch it there.")]
     [SerializeField] private bool loadMatchLoads;
 
-    [Tooltip("Let the AI robot block the other alliance's robots on their way to a goal (AiBlockTask). Not " +
-             "with Play On Its Own, Set Toggles or Load Match Loads, which win.")]
+    [Tooltip("Let the AI robot follow the other alliance's nearest robot everywhere and push it away from the goal it " +
+             "heads for, all the time, carrying or not (AiBlockTask, following on purpose). It still backs off a robot pinned " +
+             "against something fixed (GG17) and leaves one alone in its Load Zone (SG13) or at its alliance goal (SG9). " +
+             "In a whole match it blocks only robots carrying something worth stopping. Not with Play On Its Own, Set " +
+             "Toggles or Load Match Loads, which win.")]
     [SerializeField] private bool blockOpponents;
 
     [Tooltip("Let the AI robot pin the other alliance's nearest robot against the nearest wall on purpose, again and " +
@@ -187,7 +192,11 @@ public class AiRobotSpawner : MonoBehaviour
         }
         if (blockOpponents)
         {
-            if (!begun && blocker != null) blocker.Begin();
+            if (!begun && blocker != null)
+            {
+                blocker.followOnPurpose = true;
+                blocker.Begin();
+            }
             begun = true;
             return;
         }

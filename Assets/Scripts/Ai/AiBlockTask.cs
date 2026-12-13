@@ -27,9 +27,12 @@ using static MatchRules;
 //     nearest along the way it is going (HeadingCost: the distance, stretched by how far off its heading
 //     the goal lies). A goal it is already thought to be heading for is kept until another is clearly
 //     nearer (stickWith), so a robot weaving about does not swing the guess back and forth.
-//   - Worth: what the first piece it carries would do on that goal for THEM, landed whichever way up is
-//     better for them (AiGoalValue.Best from their side): their points plus the points it takes from us.
-//     What a block saves us, if it works.
+//   - Worth: what the pieces it carries would do on that goal for THEM (WorthOfLoad), landed the bottom one
+//     first, each whichever way up is better for them: their points plus the points it takes from us. The
+//     most of landing one, two, ... as far as each nests on the one before, so a cup then a pin onto a goal
+//     topped by a pin counts the pin (Connor 12-12: pricing only the first piece, the cup, read 0, and with
+//     every neutral goal starting with a pin on it nothing was ever worth blocking). What a block saves us,
+//     if it works.
 //
 // THE RULES IT KEEPS (the public manual, v1.1; Connor's copy is v2.1):
 //   - SG9, alliance goals are protected: never the opponent's alliance goal ("strategically covering the
@@ -70,6 +73,18 @@ using static MatchRules;
 // tile and a unit off, hands off for handsOffSeconds, and again. Backing a tile off a robot against a wall took
 // 1.45 s (AiPinSessionValidation, 12-12), so pinSeconds 1.3 gets it a tile away inside the 3-count.
 //
+// FOLLOWING ON PURPOSE (followOnPurpose; Connor 12-12: "make it constant so that once it starts it always pushes
+// against me and just follows me around"). A test mode, not something the chooser picks: the nearest opponent,
+// carrying or not, is followed everywhere and pushed, nose to it, away from the goal it is heading for (the
+// nearest it may guard along its way, as above), all the time. The rules it still keeps, and nothing else stops it:
+//   - GG17: against something fixed it stands while the count runs, backs a tile off at holdLimit, and for
+//     handsOffSeconds follows a tile off (KeepAway), then closes again. Against something fixed here is wider than
+//     the Pinning reading above: anything fixed on the face the push meets, end or side (PushedIntoSomethingFixed).
+//     It pushes only from in front of the opponent on the way to the goal, so a push goes away from the goal.
+//   - SG13: the opponent in its Load Zone, or a spot that would put this robot in it: it follows a tile off.
+//   - SG9: a spot within lateWithin of the opponent's alliance goal: it follows a tile off.
+// Pushing a robot that can back away is not Holding (the Q&A), so in the open it pushes for as long as it likes.
+//
 // It moves the robot only through AiDriver. Every AI robot has one (AiRobot.MakeAi adds it). Off until
 // Begin.
 //
@@ -88,7 +103,8 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         Guarding,       // at the guard spot or closing on it, its nose to the opponent
         Pushing,        // shoved back off its spot by the opponent it touches: driving into it until back on the spot
         BackingOff,     // GG17: it held the opponent holdLimit seconds, and backs a tile away
-        HandsOff,       // GG17: it may not hold that robot again yet, so it stands still
+        HandsOff,       // GG17: it may not hold that robot again yet, so it stands still (following: a tile off)
+        KeepingOff,     // following: a rule (SG9, SG13) says leave the opponent alone, so it follows a tile off
     }
 
     [Header("Where it stands")]
@@ -156,6 +172,16 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     public float pinRunUp = 1.5f;
     [Tooltip("An opponent nearer the wall than this, in units, from its nearest side, is against it.")]
     public float againstWallWithin = 0.4f;
+
+    [Header("Following on purpose (a test mode: see the header)")]
+    [Tooltip("Follow the nearest opponent everywhere, carrying or not, and push it away from the goal it is heading for, " +
+             "all the time. It still backs off a robot pinned against something fixed (GG17) and leaves one alone in its Load " +
+             "Zone (SG13) or at its alliance goal (SG9), following a tile off. Off: it blocks.")]
+    public bool followOnPurpose;
+    [Tooltip("How fast it closes on the opponent when it is near, following, in units/s (v3's top speed is 17.4).")]
+    public float followSpeed = 12f;
+    [Tooltip("Within this of the spot in front of the opponent, in units, nose to it and on its goal's side, it drives into it.")]
+    public float pushWithin = 2.5f;
 
     public TaskState State { get; private set; } = TaskState.Off;
     // Pinning on purpose: the opponent is against the wall with this robot touching it, and since when (Time.time).
@@ -312,8 +338,32 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     public static int WorthTo(IReadOnlyList<StackPiece> stack, StackPiece piece, Alliance yellowOwner, Alliance them)
     {
         One[0] = piece;
-        return AiLoadTask.Goes(One, stack) ? AiGoalValue.Best(stack, piece, true, yellowOwner, them, out _).Net : 0;
+        return WorthOfLoad(stack, One, yellowOwner, them);
     }
+
+    // What the pieces an opponent carries would do for `them` on a goal with this stack, landed in the order
+    // given (the first lowest), each the better way up for them: the most of landing the first, the first
+    // two, and so on. A piece that does not go where it lands (a pin on a pin, a cup on the empty pocket) adds
+    // nothing, and nothing above it does: ScoreGoal stops there. Not below 0 (they would not land a piece that
+    // costs them). Its first MaxLoad pieces only.
+    public const int MaxLoad = 4;
+    private static readonly List<StackPiece> Landing = new List<StackPiece>();
+    public static int WorthOfLoad(IReadOnlyList<StackPiece> stack, IReadOnlyList<StackPiece> load, Alliance yellowOwner, Alliance them)
+    {
+        int best = 0;
+        int n = Mathf.Min(load.Count, MaxLoad);
+        for (int k = 1; k <= n; k++)
+        {
+            for (int ways = 0; ways < 1 << k; ways++)
+            {
+                Landing.Clear();
+                for (int i = 0; i < k; i++) Landing.Add(((ways >> i) & 1) != 0 ? AiGoalValue.TurnedOver(load[i]) : load[i]);
+                best = Mathf.Max(best, AiGoalValue.OfAdding(stack, Landing, yellowOwner, them).Net);
+            }
+        }
+        return best;
+    }
+
 
     // A goal it may guard against `them` (SG9): one they may score on that is not their alliance goal —
     // a neutral goal or the Midfield goal.
@@ -409,6 +459,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private readonly List<int> worth = new List<int>();
     private readonly List<bool> candidate = new List<bool>();
     private readonly List<Rigidbody> carried = new List<Rigidbody>();
+    private readonly List<StackPiece> load = new List<StackPiece>(), reversed = new List<StackPiece>();
     private readonly List<Rigidbody> scratch = new List<Rigidbody>();
     private float[] fromRobot = new float[0];
     private AiNavGrid grid;
@@ -485,7 +536,9 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         pushing = false;
         PinnedSince = -1f;
         AgainstWall = false;
-        Say(pinOnPurpose ? $"pinning on purpose for {us}, {pinSeconds:F1} s a pin" : forget ? $"blocking for {us}" : $"blocking for {us} again");
+        Say(pinOnPurpose ? $"pinning on purpose for {us}, {pinSeconds:F1} s a pin"
+            : followOnPurpose ? $"following on purpose for {us}: the nearest opponent, everywhere, pushing"
+            : forget ? $"blocking for {us}" : $"blocking for {us} again");
         Decide();
         return true;
     }
@@ -568,9 +621,13 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
             case TaskState.Waiting: if (Time.time - since >= lookEvery) Decide(); break;
             case TaskState.Going:
             case TaskState.Guarding:
-            case TaskState.Pushing: if (pinOnPurpose) Pin(); else Guard(); break;
+            case TaskState.Pushing:
+            case TaskState.KeepingOff: if (pinOnPurpose) Pin(); else if (followOnPurpose) Follow(); else Guard(); break;
             case TaskState.BackingOff: BackingOff(); break;
-            case TaskState.HandsOff: if (Time.time >= handsOffUntil) Decide(); break;
+            case TaskState.HandsOff:
+                if (Time.time >= handsOffUntil) Decide();
+                else if (followOnPurpose && seen != null && seen.Robot != null) KeepAway(false);
+                break;
         }
     }
 
@@ -581,6 +638,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         since = lookedAt = Time.time;
         move = Move.None;
         if (pinOnPurpose) { DecidePin(); return; }
+        if (followOnPurpose) { DecideFollow(); return; }
         ReadGoals();
         FloodFromRobot();
 
@@ -635,13 +693,22 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         if (carried.Count == 0) { not = "is carrying nothing"; return -1; }
         if (InZone(o.Footprint, them)) { not = "is in its Load Zone (SG13)"; return -1; }
 
-        // What the first piece it carries would do on each goal it may score on, for them.
-        Rigidbody first = carried[0];
-        Vector3 up = first.rotation * PieceUp(first);
-        bool read = PieceHalves.TryStackPiece(first, up, out StackPiece piece);
+        // What the pieces it carries would do on each goal it may score on, for them: in the order its robot lists
+        // them (each intake's bottom piece first) and the other way round, which of its intakes lets go first not
+        // being something it can read. Up to the first piece it cannot read.
+        load.Clear();
+        foreach (Rigidbody p in carried)
+        {
+            if (!PieceHalves.TryStackPiece(p, p.rotation * PieceUp(p), out StackPiece piece)) break;
+            load.Add(piece);
+        }
+        bool read = load.Count > 0;
+        reversed.Clear();
+        for (int i = load.Count - 1; i >= 0; i--) reversed.Add(load[i]);
         for (int j = 0; j < goals.Count; j++)
         {
-            int w = read && AiGoalValue.MayScoreOn(goals[j].name, them) ? WorthTo(stacks[j], piece, owners[j], them) : 0;
+            int w = read && AiGoalValue.MayScoreOn(goals[j].name, them)
+                ? Mathf.Max(WorthOfLoad(stacks[j], load, owners[j], them), WorthOfLoad(stacks[j], reversed, owners[j], them)) : 0;
             worth[j] = w;
             candidate[j] = w > 0;
         }
@@ -791,7 +858,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         Footprint theirs = seen.Footprint;
         float apart = Gap(mine, theirs);
         Touching = apart < touchingWithin;
-        Pinned = Touching && AgainstSomethingFixed(seen, mine.Middle);
+        Pinned = Touching && (AgainstSomethingFixed(seen, mine.Middle) || (followOnPurpose && PushedIntoSomethingFixed(seen, mine.Middle)));
 
         counts.TryGetValue(seen.Robot, out HoldCount count);
         bool was = count.Counting;
@@ -809,23 +876,34 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         }
     }
 
-    // A tile and a unit away from the opponent, the way that is clear of anything fixed.
+    // A tile and a unit away from the opponent, the way that is clear of anything fixed. Along its own length when
+    // that is within 45 degrees of straight away: no turning first, and the count ends once it has moved a tile,
+    // whichever way. Aimed BackOffPast beyond the point when the way there is clear, so it is not braking for the
+    // point as it crosses the tile (the session: a count of 3.21 s, 2.2 s of it backing off); the count ending
+    // stops it short of there (BackingOff).
     private void BackOff(Vector2 mine, Vector2 theirs)
     {
         State = TaskState.BackingOff;
         since = Time.time;
         Vector2 away = (mine - theirs).sqrMagnitude > 1e-6f ? (mine - theirs).normalized : -driver.Forward;
+        float along = Vector2.Dot(driver.Forward, away);
+        if (Mathf.Abs(along) >= StraightBackWithin) away = driver.Forward * Mathf.Sign(along);
         Vector2 to = BackOffTo(mine, away, tile + 1f, out float turned);
         if (turned != 0f) Say($"backing off {turned:F0} degrees off straight back: something fixed is in the way");
-        bool behind = driver.BodyPoint(new Vector3(to.x, 0f, to.y)).y < 0f;
-        driver.Reach(new Vector2(0f, behind ? -0.01f : 0.01f), new Vector3(to.x, 0f, to.y), backOffSpeed);
+        Vector2 way = to - mine;
+        Vector2 aim = way.magnitude >= tile + 1f - 0.01f ? to + way.normalized * BackOffPast : to;
+        bool behind = driver.BodyPoint(new Vector3(aim.x, 0f, aim.y)).y < 0f;
+        driver.Reach(new Vector2(0f, behind ? -0.01f : 0.01f), new Vector3(aim.x, 0f, aim.y), backOffSpeed);
         move = Move.Back;
     }
 
+    private const float StraightBackWithin = 0.7071f;  // cos 45 degrees
+    private const float BackOffPast = 3f;               // units it aims beyond the back-off point, the way there clear
+
     // --- Pinning on purpose (a test mode: see the header) -------------------------------------------------
 
-    // The nearest opponent, carrying or not.
-    private void DecidePin()
+    // The nearest opponent, carrying or not; null when there is none.
+    private Seen Nearest()
     {
         Seen best = null;
         float nearest = float.PositiveInfinity;
@@ -837,6 +915,12 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
             float d = (o.Middle - driver.Position).sqrMagnitude;
             if (d < nearest) { nearest = d; best = o; }
         }
+        return best;
+    }
+
+    private void DecidePin()
+    {
+        Seen best = Nearest();
         Goal = null;
         Worth = 0;
         if (best == null)
@@ -951,6 +1035,350 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         }
         State = TaskState.Pushing;
         move = Move.None;
+    }
+
+    // --- Following on purpose (a test mode: see the header) ---------------------------------------------
+
+    private const float FollowGap = 0.2f;       // units between its nose and the opponent at the spot it follows from
+    private const float KeepOffMargin = 0.5f;   // units past a tile it follows from, keeping off
+    private const float RoundUntil = 0.5f;      // it rounds the opponent until this far along its front reach, towards the goal
+    private const float RoundClearance = 0.6f;  // units between the two, rounding
+    private const float FollowRouteBeyond = 8f; // nearer the opponent than this it drives straight (a route goes through it)
+    private string followSaid = "";
+    private Vector2 followGoalAt;
+
+    private void DecideFollow()
+    {
+        // Once it follows a robot it stays on it (Connor: "once it starts it always pushes against me"); the nearest
+        // only to start with, or when that robot has gone.
+        Seen best = seen != null && seen.Robot != null && seen.Robot.Alliance == them ? seen : Nearest();
+        Goal = null;
+        Worth = 0;
+        if (best == null)
+        {
+            if (driver.State == AiDriver.DriveState.Driving) driver.Stop();
+            seen = null;
+            State = TaskState.Waiting;
+            if (waitingFor != "no opponent") Say($"waiting: there is no {them} robot to follow");
+            waitingFor = "no opponent";
+            return;
+        }
+        waitingFor = "";
+        if (seen != best) Say($"following {best.Robot.name}: pushing it away from the goal it heads for, wherever it goes");
+        seen = best;
+        followSaid = "";
+        lookedAt = float.NegativeInfinity;
+        State = TaskState.Going;
+    }
+
+    private void Follow()
+    {
+        if (seen == null || seen.Robot == null) { Decide(); return; }
+
+        // Which goal it is heading for: the nearest along its way of those it may guard, whatever it carries.
+        if (Time.time - lookedAt >= lookEvery)
+        {
+            lookedAt = Time.time;
+            ReadGoals();
+            for (int j = 0; j < goals.Count; j++) candidate[j] = MayGuard(goals[j].name, them);
+            int g = HeadingFor(seen.Middle, seen.Velocity, goalAt, candidate, seen.Heading, movingAbove, stickWith);
+            seen.Heading = g;
+            Goal = g >= 0 ? goals[g] : null;
+            if (g >= 0) followGoalAt = goalAt[g];
+        }
+
+        // Where it follows from: nose to the opponent, on the line from it to that goal. Something fixed there (that
+        // goal, the opponent being near it, or another goal in between): the nearest clear spot round the opponent, up
+        // to 60 degrees off the line, the side it took last time first; from there a push still takes it away from the
+        // goal. (The session caught it wedged 36 s between a robot and the goal it was near, its spot pulled in clear of
+        // the goal, unable to turn; and driving 20 s into a goal that stood in the way.)
+        Vector2 at = driver.Position, opponent = seen.Middle;
+        Footprint theirs = seen.Footprint;
+        Vector2 line = Goal != null && (followGoalAt - opponent).sqrMagnitude > 1e-8f ? (followGoalAt - opponent).normalized
+            : (at - opponent).sqrMagnitude > 1e-6f ? (at - opponent).normalized : driver.Forward;
+        Vector2 dir = line;
+        bool roomInFront = false;
+        foreach (float turn in SpotTurns(spotTurn))
+        {
+            Vector2 r = Turned(line, turn);
+            Vector2 there = opponent + r * (Extent(theirs, r) + driver.FrontReach + FollowGap);
+            if (!ClearFor(there, -r)) continue;
+            dir = r;
+            Spot = there;
+            spotTurn = turn;
+            roomInFront = true;
+            break;
+        }
+
+        // The rules that say leave it alone (SG13, SG9): it follows a tile off instead.
+        string rule = !roomInFront ? $"there is no room in front of {seen.Robot.name}{(Goal != null ? $" on its way to {Goal.name}" : "")}"
+            : InZone(theirs, them) ? $"{seen.Robot.name} is in its Load Zone (SG13)"
+            : InZone(FootprintAt(Spot, opponent), them) ? $"following {seen.Robot.name} there would take it into the Load Zone (SG13)"
+            : NearTheirGoal(Spot, out string theirGoal) ? $"{seen.Robot.name} is at its own alliance goal {theirGoal} (SG9)"
+            : null;
+        if (rule != null)
+        {
+            FollowSay(rule + ": following a tile off");
+            KeepAway(true);
+            return;
+        }
+        FollowSay(Goal != null ? $"pushing {seen.Robot.name} away from {Goal.name}" : $"pushing {seen.Robot.name}");
+
+        // Touching it while it is against something fixed: driving on into it is Pinning (GG17). It stands while
+        // the count runs, and backs off at holdLimit (WatchHolding).
+        if (Touching && Pinned)
+        {
+            State = TaskState.Guarding;
+            if (move != Move.Stand)
+            {
+                driver.Stop();
+                move = Move.Stand;
+            }
+            return;
+        }
+
+        // Near, nose to it, and in front of it on the way to that goal: drive into it, flat out, all the time. From
+        // anywhere else on that side it pushes it off to the side, into whatever is there (the session caught it
+        // shoving a robot sideways into a goal for 45 s): it goes round to the front first.
+        Vector2 toThem = opponent - at;
+        float off = (Spot - at).magnitude;
+        bool facing = Vector2.Angle(driver.Forward, toThem) <= BetweenToPush;
+        bool inFront = Vector2.Angle(toThem, -dir) <= BetweenToPush;
+        if (facing && inFront && (Touching || off <= pushWithin))
+        {
+            State = TaskState.Pushing;
+            Vector2 past = opponent + toThem.normalized * PushPast;
+            if (move != Move.Push || (past - movedFor).magnitude > ReachAgainWhenMoved)
+            {
+                driver.Reach(new Vector2(0f, driver.FrontReach), new Vector3(past.x, 0f, past.y), PushSpeed);
+                move = Move.Push;
+                movedFor = past;
+            }
+            return;
+        }
+        // Not in front of it yet: round it to the front first, beside it and clear of it, on the side this robot is on
+        // (the other if something fixed is there). Straight for the spot from behind shoves it ahead of this robot any
+        // which way (the session: 12 s and a dozen shoves to get round a parked robot).
+        Vector2 rel = at - opponent;
+        float frontOf = Extent(theirs, dir);
+        if (Vector2.Dot(rel, dir) < frontOf * RoundUntil)
+        {
+            Vector2 across = new Vector2(dir.y, -dir.x);
+            float clear = Extent(theirs, across) + Mathf.Max(driver.HalfWidth, driver.FrontReach) + RoundClearance;
+            float sideOf = Vector2.Dot(rel, across) >= 0f ? 1f : -1f;
+            Vector2 round = opponent + across * (sideOf * clear) + dir * frontOf;
+            if (!ClearFor(round, dir))
+            {
+                Vector2 other = opponent - across * (sideOf * clear) + dir * frontOf;
+                if (ClearFor(other, dir)) round = other;
+            }
+            State = TaskState.Going;
+            Approach(round, onSpotWithin, followSpeed, FollowRouteBeyond, false);
+            return;
+        }
+        // Not nose to it yet: it turns a little further out on the same line, where nothing it carries sweeps into the
+        // opponent, then drives in (the session: arriving at the spot side on, its body against the opponent, it could
+        // neither get onto the spot nor turn there, for 15 s).
+        State = off > FollowRouteBeyond ? TaskState.Going : TaskState.Guarding;
+        if (!facing)
+        {
+            Vector2 turnAt = Spot + dir * TurnRoom();
+            if (ClearFor(turnAt, -dir))
+            {
+                Approach(turnAt, onSpotWithin, followSpeed, FollowRouteBeyond, true);
+                return;
+            }
+        }
+        Approach(Spot, onSpotWithin, followSpeed, FollowRouteBeyond, true);
+    }
+
+    // How much further out than its spot this robot turns in place clear of the opponent: its farthest corner swept
+    // round its middle, less the nose it has in front of it there, and a margin.
+    private float TurnRoom()
+    {
+        float longest = Mathf.Max(driver.FrontReach, driver.RearReach);
+        float sweep = Mathf.Sqrt(longest * longest + driver.HalfWidth * driver.HalfWidth);
+        return Mathf.Max(0f, sweep - driver.FrontReach - FollowGap) + RoundClearance;
+    }
+
+    private static readonly float[] RoundAngles = { 0f, 20f, -20f, 40f, -40f, 60f, -60f };
+    private float spotTurn;             // following: how far round the opponent, in degrees, its spot was last time
+    private static readonly float[] TurnOrder = new float[7];
+
+    // The turns round the opponent to try, straight in front first, then the side of `last` before the other.
+    private static float[] SpotTurns(float last)
+    {
+        for (int i = 0; i < RoundAngles.Length; i++) TurnOrder[i] = RoundAngles[i];
+        System.Array.Sort(TurnOrder, (a, b) =>
+        {
+            int byTurn = Mathf.Abs(a).CompareTo(Mathf.Abs(b));
+            return byTurn != 0 ? byTurn : (Mathf.Sign(b) == Mathf.Sign(last) ? 1 : 0).CompareTo(Mathf.Sign(a) == Mathf.Sign(last) ? 1 : 0);
+        });
+        return TurnOrder;
+    }
+
+    private static Vector2 Turned(Vector2 v, float degrees)
+    {
+        float c = Mathf.Cos(degrees * Mathf.Deg2Rad), s = Mathf.Sin(degrees * Mathf.Deg2Rad);
+        return new Vector2(v.x * c - v.y * s, v.x * s + v.y * c);
+    }
+
+    // Whether the way from this robot to `to` is clear of anything fixed, its width wide.
+    private bool WayClear(Vector2 to)
+    {
+        Vector2 from = driver.Position, way = to - from;
+        float length = way.magnitude;
+        if (length < 0.5f) return true;
+        Band(seen, out float low, out float high);
+        return FixedIn(from + way * 0.5f, way / length, driver.HalfWidth, length * 0.5f, low, high) == null;
+    }
+
+    // Whether this robot could stand at `at`, along `along`, clear of anything fixed.
+    // Any other robot there counts too (the session caught it driving 15 s into the player's parked robot, which
+    // stood on its spot): every robot but this one and the one it follows.
+    private bool ClearFor(Vector2 at, Vector2 along)
+    {
+        Band(seen, out float low, out float high);
+        float reach = Mathf.Max(driver.FrontReach, driver.RearReach);
+        if (FixedIn(at, along, driver.HalfWidth, reach, low, high) != null) return false;
+        var there = new Footprint { Middle = at, Forward = along.normalized, Ahead = reach, Behind = reach, Side = driver.HalfWidth };
+        foreach (Seen o in Others())
+            if (o.Robot != null && Gap(there, o.Footprint) < RobotRoom) return false;
+        return true;
+    }
+
+    private const float RobotRoom = 0.3f;   // units its spot keeps from any robot but the one it follows
+    private readonly List<Seen> others = new List<Seen>();
+    private float othersAt = float.NegativeInfinity;
+    private RobotAlliance othersBesides;
+
+    // Every robot on the field but this one and the one it follows, looked for again every lookEvery.
+    private List<Seen> Others()
+    {
+        RobotAlliance following = seen != null ? seen.Robot : null;
+        if (Time.time - othersAt < lookEvery && following == othersBesides) return others;
+        othersAt = Time.time;
+        othersBesides = following;
+        others.Clear();
+        foreach (RobotAlliance robot in FindObjectsByType<RobotAlliance>(FindObjectsSortMode.None))
+        {
+            if (robot == null || robot == following || robot.transform.IsChildOf(transform) || transform.IsChildOf(robot.transform)) continue;
+            Seen o = See(robot);
+            if (o != null) others.Add(o);
+        }
+        return others;
+    }
+
+    // A tile off the opponent, following it there. Nearer, it moves off the way that is clear of anything fixed;
+    // a tile off, it follows from a tile off, unless that spot is in the opponent's Load Zone or by its alliance
+    // goal, where it waits, nose to it.
+    private void KeepAway(bool setState)
+    {
+        if (setState) State = TaskState.KeepingOff;
+        Vector2 at = driver.Position, opponent = seen.Middle;
+        Footprint theirs = seen.Footprint;
+        Vector2 away = (at - opponent).sqrMagnitude > 1e-6f ? (at - opponent).normalized : -driver.Forward;
+        if (Gap(MyFootprint(), theirs) < tile)
+        {
+            if (move != Move.Back || driver.State != AiDriver.DriveState.Driving)
+            {
+                Vector2 to = BackOffTo(at, away, tile + 1f, out _);
+                bool behind = driver.BodyPoint(new Vector3(to.x, 0f, to.y)).y < 0f;
+                driver.Reach(new Vector2(0f, behind ? -0.01f : 0.01f), new Vector3(to.x, 0f, to.y), backOffSpeed);
+                move = Move.Back;
+            }
+            return;
+        }
+        Vector2 spot = opponent + away * (Extent(theirs, away) + Mathf.Max(driver.FrontReach, driver.RearReach) + tile + KeepOffMargin);
+        Spot = spot;
+        if (InZone(FootprintAt(spot, opponent), them) || NearTheirGoal(spot, out _))
+        {
+            Face(opponent);
+            return;
+        }
+        Approach(spot, LinedUpWithin, followSpeed, routeWhenFarther, true);
+    }
+
+    // Towards `spot`: a route while farther than `routeBeyond` or with something fixed in the way, reaching straight
+    // for it nearer, and on it (within `within`), nose to the opponent if `face`.
+    private void Approach(Vector2 spot, float within, float speed, float routeBeyond, bool face)
+    {
+        float off = (spot - driver.Position).magnitude;
+        if (off > routeBeyond || (off > within && !WayClear(spot)))
+        {
+            bool driving = driver.State == AiDriver.DriveState.Driving;
+            // A route is planned at most every lookEvery: a spot the route ends short of must not be planned
+            // for again every step.
+            if ((move != Move.Route || !driving || (spot - movedFor).magnitude > replanWhenMoved) &&
+                (move != Move.Route || Time.time - movedAt >= lookEvery))
+            {
+                driver.DriveTo(new Vector3(spot.x, 0f, spot.y));
+                move = Move.Route;
+                movedFor = spot;
+                movedAt = Time.time;
+            }
+            return;
+        }
+        if (off > within)
+        {
+            bool reaching = driver.State == AiDriver.DriveState.Driving && driver.Reaching;
+            if (move != Move.Reach || !reaching || (spot - movedFor).magnitude > ReachAgainWhenMoved)
+            {
+                bool behind = driver.BodyPoint(new Vector3(spot.x, 0f, spot.y)).y < 0f;
+                driver.Reach(new Vector2(0f, behind ? -0.01f : 0.01f), new Vector3(spot.x, 0f, spot.y), speed);
+                move = Move.Reach;
+                movedFor = spot;
+            }
+            return;
+        }
+        if (face) Face(seen.Middle);
+    }
+
+    // Nose to `opponent`, turned again when it has moved, or when something has turned this robot off it since.
+    private void Face(Vector2 opponent)
+    {
+        bool swinging = driver.State == AiDriver.DriveState.Driving && driver.Swinging;
+        Vector2 seenFrom = driver.BodyPoint(new Vector3(opponent.x, 0f, opponent.y));
+        bool offIt = Mathf.Abs(Mathf.Atan2(seenFrom.x, seenFrom.y)) * 3f > 2f * faceWithin;
+        if (move != Move.Swing || (opponent - movedFor).magnitude > FaceAgainWhenMoved || (!swinging && offIt))
+        {
+            driver.Swing(new Vector2(0f, 3f), new Vector3(opponent.x, 0f, opponent.y), faceWithin, faceRate);
+            move = Move.Swing;
+            movedFor = opponent;
+        }
+    }
+
+    // Whether this robot standing at `spot` would be within lateWithin of the opponent's alliance goal (SG9).
+    private bool NearTheirGoal(Vector2 spot, out string goalName)
+    {
+        goalName = "";
+        for (int j = 0; j < goals.Count && j < goalAt.Count; j++)
+        {
+            if (goals[j] == null || AiGoalValue.AllianceGoalOf(goals[j].name) != them) continue;
+            if ((spot - goalAt[j]).magnitude >= lateWithin) continue;
+            goalName = goals[j].name;
+            return true;
+        }
+        return false;
+    }
+
+    private Footprint MyFootprint() => new Footprint
+    {
+        Middle = driver.Position, Forward = driver.Forward, Ahead = driver.FrontReach, Behind = driver.RearReach, Side = driver.HalfWidth,
+    };
+
+    // This robot standing at `spot`, nose to `facing`.
+    private Footprint FootprintAt(Vector2 spot, Vector2 facing) => new Footprint
+    {
+        Middle = spot, Forward = (facing - spot).sqrMagnitude > 1e-6f ? (facing - spot).normalized : Vector2.up,
+        Ahead = driver.FrontReach, Behind = driver.RearReach, Side = driver.HalfWidth,
+    };
+
+    private void FollowSay(string what)
+    {
+        if (what == followSaid) return;
+        followSaid = what;
+        Say(what);
     }
 
     // The perimeter wall nearest `at`: `inward` from it into the field, and its name (the field's: North is -Z, East -X).
@@ -1074,6 +1502,40 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     }
 
     // Whether `o`, touched by this robot at `from`, is Pinned (WayOutShut), and what pins it, for the log.
+    // Following on purpose: whether `o`, pushed from `from`, is against something fixed on the face the push meets
+    // (its far end or its far side; both when the push meets it near a corner). Broader than Pinning above, which
+    // counts only its far end: a robot followed and pushed all the time is pushed into goals and walls side first too,
+    // and pushing it on there would hold it however the rule is read.
+    private const float FarFace = 0.3f;     // a face is met by the push when the push is within ~72 degrees of square to it
+
+    // A robot (its middle, the way it drives, half its length and width; `low`..`high` the height band searched),
+    // pushed from `from`: something fixed against the face the push meets, its far end or its far side, and both
+    // when the push meets it near a corner. Like WayOutShut, from FaceInset inside that face to touchingWithin out.
+    public static bool PushMeetsFixed(Vector2 middle, Vector2 forward, float halfLength, float halfWidth, float low, float high,
+                                      Vector2 from, float touchingWithin, out Collider found)
+    {
+        found = null;
+        Vector2 p = middle - from;
+        if (p.sqrMagnitude < 1e-6f) return false;
+        p.Normalize();
+        Vector2 r = new Vector2(forward.y, -forward.x);
+        float thick = (touchingWithin + FaceInset) * 0.5f, shift = (touchingWithin - FaceInset) * 0.5f;
+        float end = Vector2.Dot(forward, p), side = Vector2.Dot(r, p);
+        if (Mathf.Abs(end) >= FarFace)
+            found = FixedIn(middle + forward * (Mathf.Sign(end) * (halfLength + shift)), forward, halfWidth, thick, low, high);
+        if (found == null && Mathf.Abs(side) >= FarFace)
+            found = FixedIn(middle + r * (Mathf.Sign(side) * (halfWidth + shift)), r, halfLength, thick, low, high);
+        return found != null;
+    }
+
+    private bool PushedIntoSomethingFixed(Seen o, Vector2 from)
+    {
+        Band(o, out float low, out float high);
+        bool hit = PushMeetsFixed(o.Middle, o.Forward, o.HalfLength, o.HalfWidth, low, high, from, touchingWithin, out Collider found);
+        if (hit) fixedFound = found;
+        return hit;
+    }
+
     private bool AgainstSomethingFixed(Seen o, Vector2 from)
     {
         Band(o, out float low, out float high);

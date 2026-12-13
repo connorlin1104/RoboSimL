@@ -23,15 +23,20 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Match Loads). It makes the AI red (the lite field's one loader is red). Do not save the scene.
     - The loader's gate now rises for ANY robot on its tape, an AI one too. The player's Match Load button still answers only to the player's robot.
   - ✅ 3f built (12-11, not yet driven by Connor): `AiBlockTask`, the AI stands between an opponent carrying a piece and the goal it is heading for, and keeps the rules on Holding and protected zones. See "Slice 3f" in BUILT.
-    - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Blocks). It makes the AI blue, so it blocks red robots carrying something. Do not save the scene.
+    - The Blocks menu item now starts "following on purpose" (below), not this. A whole match (3g) still blocks this way.
+    - 12-12, Connor: "doesn't seem to be blocking me or even moving". On the stock field it never could: both lite neutral goals start with a yellow pin, and it priced only the first piece the opponent carried (a pin on a pin, or a cup on a yellow pin nobody owns, is 0). It now prices the whole load (see "Slice 3f").
     - The rules come from the PUBLIC manual v1.1 (Connor's copy is v2.1). Two readings, what counts as Pinning and that the Holding count runs until a tile apart (see "Slice 3f"): Connor 12-12, "deal with pinning and holding later".
   - ✅ 3g built (12-12, not yet driven by Connor): `AiChooser`, one AI robot plays a whole match: it asks the four tasks what each is worth a second, runs the best, and parks in the Midfield at the end when that pays more. See "Slice 3g" in BUILT.
     - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Whole Match). It makes the AI blue. Start the Match Timer to see it park at the end. Do not save the scene.
   - ✅ Pinning on purpose (12-12, a test mode Connor asked for, to record it): the AI pushes your robot against the nearest wall, holds it 1.3 s, backs a tile off, waits 5 s and comes again. See "Pinning on purpose" in BUILT.
     - To record it: Tools > RoboSim > AI > Add Test AI Robot (Pins You). Pin Seconds is on the spawner. Do not save the scene.
+  - ✅ Following on purpose (12-12, a test mode Connor asked for: "make it constant so that once it starts it always pushes against me and just follows me around"): the AI follows your robot everywhere, carrying or not, and pushes you away from the goal you are heading for, all the time. See "Following on purpose" in BUILT.
+    - To try it: open SampleScene (or LiteScene), Tools > RoboSim > AI > Add Test AI Robot (Blocks), Play. Do not save the scene.
+    - It lets go only for the rules: pinned against anything fixed (it backs a tile off after 1 s), your Load Zone, your own alliance goal. Then it follows a tile off.
+  - ✅ What the AI is thinking, in the Inspector (12-12): keep the AI Robot Spawner selected while playing. It lists each task's newest lines (why it waits, what it chose). Each task's own Inspector on the AI robot shows its own.
   - ✅ Full suite at the end of slice 3 (12-12, on `e7a2a84`): 67 passed, 8 failed, and the 8 are the known reds with the same text (GoalEntrapment, MeshRobot, ModelStore 13/50, MovingTurn 1/4, PaintedTape 92, RobotPhysics turn 0.1°, TipOver v3 0.43 g, WheelTyre v1 RS1). All 13 Play sessions green, the chooser (19) and the pin session (8) included.
     - It ran in two parts: Claude Code stopped the first for low memory after 45 checks, and the other 30 ran by name.
-  - Next: Connor records the pin, then drives 3c-3g.
+  - Next: Connor drives following on purpose on the full field, then 3c-3g.
 - **Goals are physical now: the magnets are gone** (12-05 to 12-08, on `main`). See "Physical scoring" in BUILT.
   - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
@@ -808,16 +813,18 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - What it does:
     1. Looks every 0.5 s for a robot of the other alliance carrying a piece.
     2. Guesses the goal it is heading for: the goals that piece is worth something on, the nearest along its way (`HeadingCost`). A goal already guessed is kept until another is clearly nearer.
-    3. Worth: what the piece would do on that goal for THEM, the better way up (`AiGoalValue.Best`, their side). Points a second: `Option.Rate`, for 3g.
+    3. Worth: what the pieces it carries would do on that goal for THEM (`WorthOfLoad`), the bottom one first, each the better way up: the best of landing the first, the first two, and so on (a piece that does not nest adds nothing, and nothing above it does). Points a second: `Option.Rate`, for 3g.
+       - 12-12: it priced only the first piece. Every neutral goal starts with a yellow pin, so a cup then a pin read 0 (the cup) and nothing was ever worth blocking. Both orders are tried, since which intake lets go first is not known.
     4. Stands 4.5 out from the goal's axis on the line to the opponent, tail to the goal, nose to the opponent (`GuardSpot`).
     5. Drives there (A* while far, `Reach` close in), then turns its nose to the opponent.
     6. Shoved 0.3 back off its spot towards the goal, it drives into the opponent flat out until back on the spot. Never further on purpose.
     - A block ends when the opponent puts its piece down, goes into its Load Zone, turns for its own alliance goal, or is too near its goal to get between.
   - It moves the robot only through `AiDriver`. Game changes: read-only `ClawGrab.HeldPieces`, `MatchLoadTrigger.Loader`; `AiDriver.TryGetLocalBounds` made internal.
-  - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Blocks). The spawner's `blockOpponents` box. Do not save the scene.
-    - It blocks only a red robot carrying something worth points. The player's robot is red: carry a pin with a red half towards a neutral goal.
-  - Checked by `AiBlockTaskValidation` (edit mode, in `validate-all.sh`): 77 checks, 16 mutants all caught.
-    - Heading guesses (13), guard spot (4), touching (6 gaps), the Holding count (11 steps), worth (8, by hand), points a second, both scenes' guarded goals and Load Zones, wiring.
+  - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Whole Match). The Blocks item now starts following on purpose (below).
+  - Checked by `AiBlockTaskValidation` (edit mode, in `validate-all.sh`): 88 checks. 16 mutants all caught (12-11); 12-13's 6 all caught (2 on the whole load, 4 on `PushMeetsFixed`).
+    - A third whole-load mutant (no nesting check) survived: `ScoreGoal` already stops at a piece that does not nest, so the check was taken out.
+    - Heading guesses (13), guard spot (4), touching (6 gaps), the Holding count (11 steps), worth (8 single pieces and 5 loads, by hand), points a second, both scenes' guarded goals and Load Zones, wiring.
+    - The whole load in `Assess` (both orders, up to the first piece it cannot read) is not run by a session: no session gives an opponent two pieces.
     - Touching includes a square turned 45 degrees off another's corner: only its own sides show the 0.70 gap.
     - Pinning against the lite field's real walls:
 
@@ -891,6 +898,41 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - To record it: Tools > RoboSim > AI > Add Test AI Robot (Pins You). Pin Seconds is on the spawner. Do not save the scene.
   - Checked by `AiPinSessionValidation` (in `validate-all.sh`, 8 claims): a red robot parked broadside 2.5 off the north wall. Pushed there in 2.6 s, held 1.31 s, a tile away 2.80 s after it was first against the wall, hands off, pinned again. All 7 of its mutants caught.
   - Connor deferred the two 3f rule readings (Pinning, the strict count): "deal with pinning and holding later".
+
+- **Following on purpose: a test mode** (12-12, Connor: "make it constant so that once it starts it always pushes against me and just follows me around. Also i want to do it on main field").
+  - `AiBlockTask.followOnPurpose`, set by the spawner's Block Opponents box (Add Test AI Robot (Blocks)). Not something the chooser picks.
+  - The nearest opponent at the start, then that one for good, carrying or not.
+  - Where it stands: nose to the opponent, on the line to the goal it is heading for (the nearest it may guard, along its way).
+    - That spot blocked by something fixed (the goal itself, or another goal in between): the nearest clear spot round the opponent, up to 60 degrees either way, the side it took last time first. A push from there still takes the opponent away from the goal.
+    - Any other robot there (a partner, the player's parked robot) counts as in the way too, every robot but the one it follows.
+    - No clear spot at all: it follows a tile off and says so.
+    - Behind the opponent: it goes round to the front first, clear of it, on its own side.
+    - Not nose to it yet: it turns a little further out on the same line, where nothing it carries sweeps into the opponent (its farthest corner, 3.36 on v3, less its nose, plus 0.6), then drives in.
+    - Near the opponent it drives straight, unless something fixed is in the way; then it plans a route.
+  - In front of the opponent and nose to it: drives into it flat out, all the time. In the open it never stops (pushing a robot that can back away is not Holding).
+  - The rules it keeps, and nothing else stops it:
+    - GG17: anything fixed on the face the push meets, end or side, counts here (`PushMeetsFixed`, wider than the Pinning reading, which counts only the far end). It stands, backs a tile off after 1 s, follows a tile off for 5 s, then comes again.
+    - The back-off (every block mode, not only this one): straight back along its own length when that is within 45 degrees of away, aimed 3 past the point so it is not braking as it crosses the tile. The count ends once it has moved a tile, which stops it. The old back-off braked for a point a tile and a unit off, and a count reached 3.21 s; now 2.07 s on the same push.
+    - SG13: the opponent in its Load Zone, or a spot inside one: it follows a tile off.
+    - SG9: a spot within 6.5 of the opponent's alliance goal: it follows a tile off.
+  - What the session caught, in order:
+    - Pushing from anywhere on the goal's side shoved a robot sideways into a goal for 45 s, and the Pinning reading (far end only) never counted it. Now it pushes only from in front, and any face counts.
+    - Starting behind the robot it took 12 s of shoves to get round. Now it rounds it first.
+    - After the 5 s it picked the nearest red robot, which was the parked player's. Now it keeps the one it started on.
+    - With a goal between the robot and the goal it was heading for, its spot was inside that goal and it drove at it for 20 s. Now it takes the nearest clear spot round, and routes when the way is blocked.
+    - With the robot close to the goal, its spot was pulled in clear of the goal: it sat wedged between them for 36 s, unable to turn to push. Now the spot is always nose to the robot, and a goal in it counts as blocked (above).
+    - Arriving at its spot side on, its body against the robot, it could neither get onto the spot nor turn there, for 15 s. Now it turns further out first.
+    - Its spot was inside the player's parked robot: it drove into it for 15 s. Now other robots count as in the way.
+    - A GG17 count of 3.21 s, 2.2 s of it backing off (see the back-off above).
+  - Checked by `AiFollowSessionValidation` (Play, SampleScene, in `validate-all.sh`, 16 claims, about 2 minutes). A red AI robot stands in for the player, carrying nothing; the player's robot stays parked. Numbers from the last two runs (12-13), which agree:
+    - It comes for red and touches it. It pushes red, parked, 3.85 units in 4.8 s, 3.79 of them away from the goal.
+    - Red pushed into the blue goal: a count, backed off, the longest count 2.07 s. For the 5 s it stays clear (nearest 6.00) and follows (12.5 units) while red drives 9.9 off, then is back on red in 0.8 s.
+    - Red put down twice across the field: in front of it and pushing in 6.6-6.9 s and 2.2 s.
+    - Red parked side on to a wall, pushed square into it (ends open, so only the wider reading sees it): a count, and it backs off 1.0 s later. The 4 pieces lying on that spot are taken off first.
+    - Red in its Load Zone, and red by its own alliance goal: never touched in 10 s, and the task says why.
+    - 17 mutants against the session, 15 caught: no follow mode, never pushes, no GG17, touches while keeping off, stands still in hands-off, gives up far away, no SG13, no SG9, the farthest robot, straight through without a route, the narrow pin reading, no turn round anything fixed, no turning further out, other robots ignored, the old back-off.
+    - 2 survive, both about getting to the opponent's front: pushing from anywhere on the goal's side (not only within 45 degrees of in front), and no going round first. Blue gets in front and pushes in time either way. Both fixed real failures in the first runs, before the other fixes. On a long approach its route does not steer round robots, so it can bump the opponent before it lines up (the session saw red shoved 3.4 units that way).
+  - Known: it pushes the opponent away from one goal, which can be into another (the session pushed red into the blue goal). Against a goal it stops within about a second (GG17 above); pieces on that goal can still be knocked.
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:

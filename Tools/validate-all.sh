@@ -53,7 +53,8 @@ PLAY="AiPlaySessionValidation.RunBatch AiDriveSessionValidation.RunBatch
 AiDriveSessionValidation.RunBatchStuck AiPickupSessionValidation.RunBatch
 AiScoreSessionValidation.RunBatch MatchPlaySessionValidation.RunBatch
 MatchClockSessionValidation.RunBatch AiGoalTaskSessionValidation.RunBatch AiToggleTaskSessionValidation.RunBatch AiLoadTaskSessionValidation.RunBatch
-AiBlockTaskSessionValidation.RunBatch AiChooserSessionValidation.RunBatch AiPinSessionValidation.RunBatch"
+AiBlockTaskSessionValidation.RunBatch AiChooserSessionValidation.RunBatch AiPinSessionValidation.RunBatch
+AiFollowSessionValidation.RunBatch"
 
 free_pct() { memory_pressure 2>/dev/null | awk -F': ' '/free percentage/ {print int($2)}'; }
 wait_for_memory() {   # up to 10 minutes for 15% free memory; give up rather than swap the Mac to death

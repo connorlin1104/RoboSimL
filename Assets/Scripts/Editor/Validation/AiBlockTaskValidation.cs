@@ -24,7 +24,8 @@ using HoldCount = AiBlockTask.HoldCount;
 //   - Holding:   AiBlockTask.HoldCount, GG17 as a timeline: a count starts only on a hold, runs on through
 //                a bump, ends a tile apart or a tile moved, and a hold inside the 5-count after it carries
 //                the old count on; after the 5-count a hold starts a new one.
-//   - Worth:     AiBlockTask.WorthTo, what a piece an opponent carries would do for THEM on a goal, the
+//   - Worth:     AiBlockTask.WorthTo and WorthOfLoad, what a piece (or the pieces, the bottom one first, as far
+//                as each nests on the one before) an opponent carries would do for THEM on a goal, the
 //                better way up for them; each value by hand from the manual's rules (a pin half 5 to its
 //                colour, a yellow half 10 to its owner; the bottom pin's lower half hidden in the pocket; a
 //                cup's opaque half hides the pin half inside it), never by calling ScoreGoal.
@@ -35,6 +36,8 @@ using HoldCount = AiBlockTask.HoldCount;
 //   - Pinning:   AiBlockTask.WayOutShut (GG17) against the lite field's real walls: a v3 with its tail on a
 //                wall and the blocker at its nose is pinned, and nosed into one with the blocker behind
 //                it; with a wall along its side, in the open, or a third of a unit off the wall, it is not.
+//   - Pushed:    AiBlockTask.PushMeetsFixed (following on purpose) against the same walls: side first into a wall,
+//                square or 45 degrees off, counts; pushed along it, or a third of a unit off it, does not.
 //   - Choice:    Option.Rate, worth times odds over seconds.
 //   - Wiring:    every AI robot gets a block task, off; the test spawner can be told to block; the task
 //                moves the robot only through AiDriver.
@@ -232,6 +235,32 @@ public static class AiBlockTaskValidation
         WorthIs(checks, table, "red holds a cup, onto a pin showing blue: opaque down takes blue's 5", new[] { Pin(Y, B) }, ClearDown, Nobody, Red, 5);
         // A pin into a cup whose upper half is opaque (clear down): its lower half hidden there, its upper half shows.
         WorthIs(checks, table, "blue holds a blue/yellow pin, into a cup over a red pin: blue up", new[] { Pin(Y, R), ClearDown }, Pin(B, Y), Nobody, Blue, 5);
+
+        // The whole load (Connor 12-12): every neutral goal starts with a yellow pin on it, so the first piece alone was
+        // never worth anything. A cup onto the yellow pin hides nothing anybody owns; the pin onto the cup shows its red
+        // half (into a cup whose opaque half is up, its lower half hidden; into one whose clear half is up, its red half
+        // lower and seen through it): 5 either way, never 10 (one red half).
+        var yellowPin = new[] { Pin(Y, Y) };
+        LoadIs(checks, table, "red carries a cup then a red/yellow pin, onto a yellow pin, nobody's yellow: the pin counts", yellowPin,
+            new[] { ClearDown, Pin(R, Y) }, Nobody, Red, 5);
+        LoadIs(checks, table, "...the same two the other way round: the pin first does not go, so nothing", yellowPin,
+            new[] { Pin(R, Y), ClearDown }, Nobody, Red, 0);
+        // Two pins into a cup: the first goes in (red up, 5); the second would land on a pin, which does not go.
+        LoadIs(checks, table, "red carries two red/yellow pins, onto a cup over a yellow pin: only the first lands", new[] { Pin(Y, Y), ClearDown },
+            new[] { Pin(R, Y), Pin(R, Y) }, Nobody, Red, 5);
+        // Pin, cup, pin into the empty pocket: the first pin red up 5; the cup opaque down over it would hide that red, so
+        // clear down (its opaque half up); the second pin into it, red up, 5 more.
+        LoadIs(checks, table, "red carries pin, cup, pin, into the empty pocket: both pins count", empty,
+            new[] { Pin(R, Y), ClearDown, Pin(R, Y) }, Nobody, Red, 10);
+        LoadIs(checks, table, "...the same one piece only: the first pin", empty, new[] { Pin(R, Y) }, Nobody, Red, 5);
+    }
+
+    private static void LoadIs(ValidationUtil.Checks checks, StringBuilder table, string what, StackPiece[] stack, StackPiece[] load,
+        Alliance owner, Alliance them, int expected)
+    {
+        int got = AiBlockTask.WorthOfLoad(stack, load, owner, them);
+        checks.That(got == expected, $"Worth: {what} should be {expected} (got {got})");
+        table.Append($"\n  {what,-84} {got,3}");
     }
 
     private static void WorthIs(ValidationUtil.Checks checks, StringBuilder table, string what, StackPiece[] stack, StackPiece piece,
@@ -341,6 +370,25 @@ public static class AiBlockTaskValidation
         Case("nosed into the south wall, the blocker behind it", noseOnSouth, Vector2.down, noseOnSouth + Vector2.up * 6f, true);
         var open = new Vector2(-4f, -1f);
         Case("in the open, the blocker at its nose", open, Vector2.right, open + Vector2.right * 6f, false);
+
+        // Following on purpose counts more (AiBlockTask.PushMeetsFixed): anything fixed on the face the push meets, end or
+        // side, so a robot pushed side first into a goal or a wall is not pushed on there. Pushed along a wall, it is not.
+        table.Append("\n\nPushed into something fixed (following on purpose: the face the push meets, end or side):");
+        void Push(string what, Vector2 middle, Vector2 forward, Vector2 pusher, bool pinned)
+        {
+            float floor = BlockPlay.FloorUnder(middle);
+            bool got = AiBlockTask.PushMeetsFixed(middle, forward, along, across, floor + 0.3f, floor + 2.5f, pusher, touching, out Collider by);
+            checks.That(got == pinned, $"Pushed: {what}: should be {(pinned ? "against something fixed" : "free")} (got {got}{(by != null ? ", by " + by.name : "")})");
+            table.Append($"\n  {what,-66} {(got ? "against " + by.name : "free")}");
+        }
+        Push("its side on the south wall, pushed square into it", sideOnSouth, Vector2.right, sideOnSouth + Vector2.up * 6f, true);
+        Push("its side on the south wall, pushed into it 45 degrees off square", sideOnSouth, Vector2.right,
+            sideOnSouth + new Vector2(1f, 1f).normalized * 6f, true);
+        Push("its side on the south wall, pushed along it from its tail", sideOnSouth, Vector2.right, sideOnSouth + Vector2.left * 6f, false);
+        var sideOffSouth = new Vector2(-4f, minZ + across + 0.35f);
+        Push("its side a third of a unit off the south wall, pushed square into it", sideOffSouth, Vector2.right, sideOffSouth + Vector2.up * 6f, false);
+        Push("tail on the east wall, pushed from its nose", tailOnEast, Vector2.left, tailOnEast + Vector2.left * 6f, true);
+        Push("in the open, pushed from its side", open, Vector2.right, open + Vector2.up * 6f, false);
     }
 
     // ---- Wiring --------------------------------------------------------------------------------

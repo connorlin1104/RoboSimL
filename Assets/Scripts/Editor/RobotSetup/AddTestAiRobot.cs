@@ -97,7 +97,7 @@ public static class AddTestAiRobot
             Selection.activeGameObject = spawner.gameObject;
             string what = $"Add Test AI Robot (On Its Own): {(added ? "added" : "found")} '{SpawnerName}', playing for " +
                           $"{(Alliance)so.FindProperty("alliance").enumValueIndex} on its own. Press Play: it chooses what to fetch and " +
-                          "where to score it. Select the AI robot to see its choices (AiGoalTask, Log). The scene is NOT saved — " +
+                          "where to score it. Keep this spawner selected while playing (or select the AI robot) to see its choices (AiGoalTask, Log). The scene is NOT saved — " +
                           "do not save it, or run Remove Test AI Robot after.";
             if (blockers.Count == 0) Debug.Log(what, spawner);
             else Debug.LogWarning(what + " BUT THAT SPOT IS NOT CLEAR: " + string.Join(", ", blockers), spawner);
@@ -122,7 +122,7 @@ public static class AddTestAiRobot
             Selection.activeGameObject = spawner.gameObject;
             string what = $"Add Test AI Robot (Toggles): {(added ? "added" : "found")} '{SpawnerName}', setting the Toggles for " +
                           $"{(Alliance)so.FindProperty("alliance").enumValueIndex}. Press Play: it strikes each Toggle worth a trip " +
-                          "until it shows its colour. Select the AI robot to see why (AiToggleTask, Log). The scene is NOT saved — " +
+                          "until it shows its colour. Keep this spawner selected while playing (or select the AI robot) to see why (AiToggleTask, Log). The scene is NOT saved — " +
                           "do not save it, or run Remove Test AI Robot after.";
             if (blockers.Count == 0) Debug.Log(what, spawner);
             else Debug.LogWarning(what + " BUT THAT SPOT IS NOT CLEAR: " + string.Join(", ", blockers), spawner);
@@ -148,7 +148,7 @@ public static class AddTestAiRobot
             Selection.activeGameObject = spawner.gameObject;
             string what = $"Add Test AI Robot (Match Loads): {(added ? "added" : "found")} '{SpawnerName}', red, taking match loads. " +
                           "Press Play: it parks under the red loader, takes the load it chose and scores it, again and again. " +
-                          "Select the AI robot to see why (AiLoadTask, Log). The scene is NOT saved — do not save it, or run " +
+                          "Keep this spawner selected while playing (or select the AI robot) to see why (AiLoadTask, Log). The scene is NOT saved — do not save it, or run " +
                           "Remove Test AI Robot after.";
             if (blockers.Count == 0) Debug.Log(what, spawner);
             else Debug.LogWarning(what + " BUT THAT SPOT IS NOT CLEAR: " + string.Join(", ", blockers), spawner);
@@ -172,10 +172,12 @@ public static class AddTestAiRobot
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorSceneManager.MarkSceneDirty(scene);
             Selection.activeGameObject = spawner.gameObject;
-            string what = $"Add Test AI Robot (Blocks): {(added ? "added" : "found")} '{SpawnerName}', blue, blocking. " +
-                          "Press Play, pick up a pin and head for a neutral goal or the Midfield goal: it gets between you and " +
-                          "the goal and pushes back. Select the AI robot to see why (AiBlockTask, Log). The scene is NOT saved — " +
-                          "do not save it, or run Remove Test AI Robot after.";
+            string what = $"Add Test AI Robot (Blocks): {(added ? "added" : "found")} '{SpawnerName}', blue, following you. " +
+                          "Press Play: it follows your robot everywhere, carrying or not, nose to you between you and the goal " +
+                          "you are heading for, and pushes you away from it all the time. It backs a tile off when you are " +
+                          "pinned against something fixed (GG17), and follows a tile off in your Load Zone (SG13) or at your own " +
+                          "alliance goal (SG9). Keep this spawner selected while playing to see what it is doing and why. The " +
+                          "scene is NOT saved — do not save it, or run Remove Test AI Robot after.";
             if (blockers.Count == 0) Debug.Log(what, spawner);
             else Debug.LogWarning(what + " BUT THAT SPOT IS NOT CLEAR: " + string.Join(", ", blockers), spawner);
         }
@@ -200,7 +202,7 @@ public static class AddTestAiRobot
             Selection.activeGameObject = spawner.gameObject;
             string what = $"Add Test AI Robot (Whole Match): {(added ? "added" : "found")} '{SpawnerName}', blue, playing a whole " +
                           "match. Press Play: it chooses between scoring, setting Toggles, taking match loads and blocking you, " +
-                          "and with Match Timer on (Settings) parks in the Midfield at the end. Select the AI robot to see why " +
+                          "and with Match Timer on (Settings) parks in the Midfield at the end. Keep this spawner selected while playing (or select the AI robot) to see why " +
                           "(AiChooser, Log). The scene is NOT saved — do not save it, or run Remove Test AI Robot after.";
             if (blockers.Count == 0) Debug.Log(what, spawner);
             else Debug.LogWarning(what + " BUT THAT SPOT IS NOT CLEAR: " + string.Join(", ", blockers), spawner);
@@ -226,7 +228,7 @@ public static class AddTestAiRobot
             Selection.activeGameObject = spawner.gameObject;
             string what = $"Add Test AI Robot (Pins You): {(added ? "added" : "found")} '{SpawnerName}', blue, pinning. Press Play: " +
                           $"it pushes your robot to the nearest wall, holds it there {so.FindProperty("pinSeconds").floatValue:F1} s (Pin Seconds " +
-                          "on the spawner), backs a tile off, waits 5 s and comes again. Select the AI robot to see why (AiBlockTask, " +
+                          "on the spawner), backs a tile off, waits 5 s and comes again. Keep this spawner selected while playing (or select the AI robot) to see why (AiBlockTask, " +
                           "Log). The scene is NOT saved — do not save it, or run Remove Test AI Robot after.";
             if (blockers.Count == 0) Debug.Log(what, spawner);
             else Debug.LogWarning(what + " BUT THAT SPOT IS NOT CLEAR: " + string.Join(", ", blockers), spawner);
