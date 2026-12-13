@@ -29,7 +29,9 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Whole Match). It makes the AI blue. Start the Match Timer to see it park at the end. Do not save the scene.
   - ✅ Pinning on purpose (12-12, a test mode Connor asked for, to record it): the AI pushes your robot against the nearest wall, holds it 1.3 s, backs a tile off, waits 5 s and comes again. See "Pinning on purpose" in BUILT.
     - To record it: Tools > RoboSim > AI > Add Test AI Robot (Pins You). Pin Seconds is on the spawner. Do not save the scene.
-  - Next: the full suite (end of slice 3), then Connor drives 3c-3g.
+  - ✅ Full suite at the end of slice 3 (12-12, on `e7a2a84`): 67 passed, 8 failed, and the 8 are the known reds with the same text (GoalEntrapment, MeshRobot, ModelStore 13/50, MovingTurn 1/4, PaintedTape 92, RobotPhysics turn 0.1°, TipOver v3 0.43 g, WheelTyre v1 RS1). All 13 Play sessions green, the chooser (19) and the pin session (8) included.
+    - It ran in two parts: Claude Code stopped the first for low memory after 45 checks, and the other 30 ran by name.
+  - Next: Connor records the pin, then drives 3c-3g.
 - **Goals are physical now: the magnets are gone** (12-05 to 12-08, on `main`). See "Physical scoring" in BUILT.
   - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
