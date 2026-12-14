@@ -17,7 +17,8 @@ using Object = UnityEngine.Object;
 //   1. Control. The blocker's task off and out of the way: the attacker (AiScore) lowers its pin over the
 //      north goal.
 //   2. Block. The task on: it names the attacker and the north goal, and gets between, nose to it, before
-//      the attacker is sent. The attacker never gets to lower its pin there.
+//      the attacker is sent. The attacker never gets to lower its pin there. In open floor, nothing fixed
+//      behind the attacker, so this is getting between and holding ground, not the wall rule (part 4).
 //   3. Shove. The attacker driven straight at it, flat out, for 3 s: it pushes back (it measured shoved
 //      4.6 and spun 105 degrees braked), and keeps its ground and its heading. The attacker is in the
 //      open, free to back away, so no Holding count starts (GG17 counts pinning, not pushing).
@@ -42,13 +43,23 @@ public static class AiBlockTaskSessionValidation
     private static readonly Vector2 OutOfTheWay = new Vector2(-12f, 3f);
     // Where the attacker is handed its pin: clear of every guard spot below.
     private static readonly Vector2 PickUpAt = new Vector2(-10f, -6f);
-    // Where it is sent to the north goal from: the north goal clearly the nearest (10.2; the central 14.5),
-    // so a goal guessed from where it stands is the one it is sent to.
-    private static readonly Vector2 ScoreFrom = new Vector2(-4f, -8f);
+    // Where it is sent to the north goal from: open floor, its side 6.6 off the north wall (z = -11.94) and
+    // 9.6 of floor behind it towards -X, so a blocker pushing it away from the goal does not press it onto
+    // anything fixed. Part 2 tests getting between; the wall rule is part 4's. 11.8 from the goal, so on the
+    // guard spot (4.5 out) the two noses are about 1.8 apart: a v3 reaches 2.71 ahead, and from 10.0 they
+    // touched (0.11 apart, touching within 0.15) and the blocker never settled. Of the goals its pin is worth
+    // anything on, the north goal is the nearest by far (its own alliance goal is across the field; the central
+    // goal, 10.9, is topped by a pin, where a pin is worth nothing), so a goal guessed from where it stands is
+    // the one it is sent to.
+    // It was (-4, -8), its side 2.15 off the north wall, until 12-13: a blocker 15 s late pushed the attacker
+    // back onto that wall, the GG17 count started, it backed off and kept its hands off 5 s, and the attacker
+    // scored. From here the blocker, coming from BlockerWaits, has a 130-degree turn left on the spot: that
+    // found it shaking between reaching the spot and facing (AiBlockTask.OnSpotSlack).
+    private static readonly Vector2 ScoreFrom = new Vector2(-5.5f, -3.5f);
     private static readonly Vector2 BlockerWaits = new Vector2(-2f, 2f);
-    // The shove: head-on, in open floor. From ScoreFrom, 3.9 off the south wall, a flat-out shove glanced
-    // off the blocker's nose every time (6 runs): the attacker slid along the wall, or veered off north
-    // with the blocker pushing after it. Kept for the doc; this checks holding ground.
+    // The shove: head-on, in open floor. From the old ScoreFrom, 3.9 off the north wall, a flat-out shove glanced
+    // off the blocker's nose every time (6 runs): the attacker slid along the wall, or veered off with the blocker
+    // pushing after it. Kept for the doc; this checks holding ground.
     private static readonly Vector2 ShoveFrom = new Vector2(-4f, -3.5f);
     private static readonly Vector2 PinBlockerWaits = new Vector2(9f, 3f);
     // The red alliance goal the nearest from here (7.1; the central 11.7).

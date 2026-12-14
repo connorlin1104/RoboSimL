@@ -65,9 +65,15 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - The suite caught `AiDriveSessionValidation.RunBatchStuck` (Cup1's pin, above). Fixed, 15/15.
     - **New red: `AiBlockTaskSessionValidation`**, "with it between, the attacker never got to lower its pin". It fails every run on this code. Green twice that morning, before batch 2.
       - The gentle pull touched the attacker's pin for 0.13 s as it dropped into the north goal in the unblocked practice score, 25 s before the block part. That small change sends the run down another path.
-      - In that path, the blocker takes 14.9 s to get between (3.5 s before). It pushes the attacker back until the attacker's tail is on the south wall. The attacker starts 3.1 from that wall. The hold count (GG17) starts, the blocker backs off a tile and keeps hands off for 5 s, and the attacker scores. Before, the attacker's stuck watchdog gave up first.
+      - In that path, the blocker takes 14.9 s to get between (3.5 s before). It pushes the attacker back until the attacker's tail is on the north wall (z = -11.94; this entry said south before). The attacker's side starts 2.15 from that wall. The hold count (GG17) starts, the blocker backs off a tile and keeps hands off for 5 s, and the attacker scores. Before, the attacker's stuck watchdog gave up first.
       - With the pull switched off, the block claim passed (between in 3.4 s), but the run failed a later claim: the attacker read as heading for its own goal before the shove. So the session is sensitive to small changes at the start.
-      - Connor's call: start the attacker away from the wall so the block part tests getting between, not the wall rule; or look at the 5 s hands-off (part of the pinning readings he deferred 12-12); or leave it red.
+      - Connor picked "start the attacker away from the wall" (12-13). Moving it found two real block-task weaknesses:
+        - **Shaking on the spot: FIXED (uncommitted).** On the guard spot, turning to face the attacker moves the middle of its wheels 0.44 to 0.6 off the spot. At 0.6 (`onSpotWithin`) it went back to reaching the spot, which turned it the other way. It shook between the two, turn +1 then -1, 36-53 degrees short of facing, for the whole 25 s. 5 runs of 5, from three starts. Very likely what made the 14.9 s above.
+          - Fix: `AiBlockTask.OnSpotSlack` (0.3). Once turning on the spot, it reaches again only past 0.9. Only plain blocking (`Guard`) uses it, so the chooser's blocks change; pin and follow modes don't.
+          - With it: between in 3.5 s from the same start (nose 7 degrees off). `AiBlockTaskValidation` 88/88.
+        - **Going round the blocker: NOT fixed, Connor's call.** In open floor the attacker (AiScore) drives round the blocker. While it does, its velocity points at red's own alliance goal, so the heading guess (`HeadingFor`) reads it as going there. The task leaves it alone (SG9) and drops the block. Reading the north goal again, the attacker is too near to get between ("block over"), and it scores. Against the wall it had no room to go round. The pull-off run above failed on the same misread.
+        - Starts tried: (-4, -3.5) touched nose to nose on the spot (11.8 from the goal is needed; a v3 reaches 2.71 ahead); (-5.8, -6.06) stalled like the others. The session now starts it at (-5.5, -3.5): its side 6.6 off the north wall.
+        - Also seen once with the fix: the shove glanced off (the blocker slid past the attacker, 7.2, turned 154). After part 2 failed, so not yet known whether it is linked to the fix.
   - ✅ What the AI is thinking, in the Inspector (12-12): keep the AI Robot Spawner selected while playing. It lists each task's newest lines (why it waits, what it chose). Each task's own Inspector on the AI robot shows its own.
   - ✅ Full suite at the end of slice 3 (12-12, on `e7a2a84`): 67 passed, 8 failed, and the 8 are the known reds with the same text (GoalEntrapment, MeshRobot, ModelStore 13/50, MovingTurn 1/4, PaintedTape 92, RobotPhysics turn 0.1°, TipOver v3 0.43 g, WheelTyre v1 RS1). All 13 Play sessions green, the chooser (19) and the pin session (8) included.
     - It ran in two parts: Claude Code stopped the first for low memory after 45 checks, and the other 30 ran by name.
@@ -876,8 +882,8 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       |---|---|
       | Tail on the east wall, the blocker at its nose | yes |
       | Tail a third of a unit off the wall | no |
-      | Its side along the south wall, driving into the blocker | no |
-      | Nosed into the south wall, the blocker behind it | yes |
+      | Its side along the north wall, driving into the blocker | no |
+      | Nosed into the north wall, the blocker behind it | yes |
       | In the open | no |
 
   - Checked by `AiBlockTaskSessionValidation` (a real Play session on the lite field, in `validate-all.sh`): 23 claims, 14 mutants all caught. About 220 s. Passed its last 4 runs (12-11).
@@ -895,7 +901,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - A wall along the attacker's side read as pinning it. The footprint came from axis-aligned world bounds: 2.34 a side at 11 degrees instead of 1.80.
   - Not done or not seen:
     - The points a second uses `blockSeconds` (10) and `blockOdds` (0.5), still placeholders: 3g's chooser uses them as they are. Against an AI attacker a block lasted about 10 s and stopped 1 of 1; against a person, not measured.
-    - A shove that glances off its nose. From near the south wall, every time (6 runs): the attacker slid along the wall (it gave 2.0), or veered off with the blocker pushing after it (6.8, spun 138 degrees) until SG9 ended the block.
+    - A shove that glances off its nose. From near the north wall, every time (6 runs): the attacker slid along the wall (it gave 2.0), or veered off with the blocker pushing after it (6.8, spun 138 degrees) until SG9 ended the block.
     - Two opponents at once. A person driving (only an AI attacker was tried). Trapping (only Pinning is counted). The full field.
 
 - **Slice 3g: the chooser** (12-12, `AI/AiChooser.cs`). Off until `Begin()`. `AiRobot.MakeAi` adds it.
@@ -939,7 +945,16 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - Held there `pinSeconds` (1.3) from when its nearest side is within 0.4 of the wall, whichever side. 3f's Pinning reading would never fire on a robot pushed broadside.
   - Then backed a tile and a unit off, hands off 5 s, and again.
   - Measured: backing a tile off a robot against a wall takes 1.45 s, so 1.3 s gets a tile away inside the 3-count. Past about 1.5 s it would be a Holding violation in a match.
-  - To record it: Tools > RoboSim > AI > Add Test AI Robot (Pins You). Pin Seconds is on the spawner. Do not save the scene.
+  - To record it (12-13):
+    - Open SampleScene (the full field) or LiteScene (lighter on an 8 GB Mac).
+    - Tools > RoboSim > AI > Add Test AI Robot (Pins You). It adds a blue AI robot and selects its spawner.
+    - Pin Seconds on the spawner is how long it holds you (1.3). Set it before Play. Past 1.5 would be a Holding violation in a match.
+      - During Play: the AI robot's `AiBlockTask` > Pin Seconds. It counts from the next pin.
+    - Game view: Gizmos off, a 16:9 size, Play Maximized.
+    - Record with macOS: Cmd+Shift+5, Record Selected Portion, drag the box over the Game view, Record. Stop with the stop button in the menu bar. The .mov goes to the Desktop.
+    - Press Play and drive near a wall. It pushes you to the nearest wall, holds, backs a tile off, waits 5 s and comes again: a pin about every 10 s.
+    - The Camera button switches to the field camera, which shows both robots and the wall.
+    - After: stop Play. Do not save the scene, or run Tools > RoboSim > AI > Remove Test AI Robot.
   - Checked by `AiPinSessionValidation` (in `validate-all.sh`, 8 claims): a red robot parked broadside 2.5 off the north wall. Pushed there in 2.6 s, held 1.31 s, a tile away 2.80 s after it was first against the wall, hands off, pinned again. All 7 of its mutants caught.
   - Connor deferred the two 3f rule readings (Pinning, the strict count): "deal with pinning and holding later".
 

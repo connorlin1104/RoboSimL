@@ -410,6 +410,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
 
     private const int LogLength = 200;
     private const float BetweenToPush = 45f;    // degrees its nose may be off the opponent for it to push
+    private const float OnSpotSlack = 0.3f;     // units further off the spot it may be turned, once turning on it
     // It pushes back only to win back ground: once shoved this far off its spot towards the goal, and
     // until it is back on the spot. Never to shove a robot further than that. (The spot leaves the noses
     // 0.54 apart with the opponent 10 from the goal, so a corner swung round on the spot can touch it:
@@ -815,7 +816,11 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         }
 
         State = TaskState.Guarding;
-        if (off > onSpotWithin)
+        // Once turning on the spot to face the opponent, it stays on it until it is OnSpotSlack further off.
+        // Turning on the spot moves the middle of its wheels a little (0.44 to 0.6 off in a 130-degree turn), and
+        // reaching back at exactly onSpotWithin turned it the other way: it shook between the two for 23 s,
+        // 36-53 degrees short of facing (AiBlockTaskSessionValidation, 12-13, 5 runs of 5).
+        if (off > (move == Move.Swing ? onSpotWithin + OnSpotSlack : onSpotWithin))
         {
             bool reaching = driver.State == AiDriver.DriveState.Driving && driver.Reaching;
             if (move != Move.Reach || !reaching || (Spot - movedFor).magnitude > ReachAgainWhenMoved)
