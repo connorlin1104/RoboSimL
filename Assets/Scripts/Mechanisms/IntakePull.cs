@@ -276,6 +276,11 @@ public class IntakePull : MonoBehaviour
 
     // Slot world position: the slot's anchor if set, else hold point + a rotation-only offset along the
     // stack axis (spacing is real WORLD units, NOT multiplied by the robot's ~10x scale). Live, rides the bot.
+    // Where slot `slot` holds a piece's centre, and which way its up points (the way the stack in it grows):
+    // for a piece put there before it is caught (MatchPreload).
+    public Vector3 SlotPosition(int slot) => SlotWorldPos(slot);
+    public Vector3 SlotUp(int slot) => SlotAnchorRot(slot) * Vector3.up;
+
     private Vector3 SlotWorldPos(int slot)
     {
         Transform a = SlotAnchor(slot);
@@ -442,7 +447,12 @@ public class IntakePull : MonoBehaviour
             foreach (Rigidbody rb in scratch)
             {
                 if (held.Count >= maxHeld) break;
-                if (InReach(rb)) Capture(rb);
+                if (!InReach(rb) || IsHeld(rb)) continue;
+                NestedOn(rb, nestedScratch);   // read before the capture ghosts it
+                Capture(rb);
+                if (!IsHeld(rb)) continue;
+                foreach (Rigidbody n in nestedScratch)
+                    if (held.Count < maxHeld && !IsHeld(n) && IntakePull.CarrierOf(n) == null) Capture(n);
             }
 
             // Loose pieces come in through the trigger above; a piece another intake is already carrying
@@ -573,6 +583,34 @@ public class IntakePull : MonoBehaviour
     //
     // Public so the headless validator can drive the real capture instead of a copy of it.
     public bool TryCapture(Rigidbody rb) { int before = held.Count; Capture(rb); return held.Count > before; }
+
+    // The pieces standing nested on `piece` (a pin in a cup, a cup over a pin), then on those, bottom up. Caught at
+    // the mouth, a piece brings them in with it while there is room: a stack comes in whole (Connor 12-13: "irl its
+    // better to grab a stack"). Read BEFORE the capture ghosts `piece`: with its colliders off, what stood in it has
+    // nothing under it, and the robot rolling on shoved it off (AiPieceProbe 12-13: the pin flew 1.8 ahead at 5.8 u/s).
+    // Moving WITH it is enough (GoalStack.RidesOn): the robot is tipping the whole stack by the time it catches it.
+    private static void NestedOn(Rigidbody piece, List<Rigidbody> into)
+    {
+        into.Clear();
+        Rigidbody below = piece;
+        for (int guard = 0; guard < 4 && below != null; guard++)
+        {
+            Rigidbody next = null;
+            int n = Physics.OverlapSphereNonAlloc(below.worldCenterOfMass, NestedReach, nestedOverlap, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n && next == null; i++)
+            {
+                Rigidbody o = nestedOverlap[i].attachedRigidbody;
+                if (o == null || o == below || o == piece || into.Contains(o) || o.isKinematic || !GamePiece.IsPiece(o.gameObject)) continue;
+                if (GoalStack.RidesOn(o, below)) next = o;
+            }
+            if (next != null) into.Add(next);
+            below = next;
+        }
+    }
+
+    private const float NestedReach = 1.2f;   // round a piece's centre: the one nested on it sits 0.84 above, its walls nearer
+    private static readonly Collider[] nestedOverlap = new Collider[256];   // the robot's own colliders are in reach too; 64 truncates on the full field
+    private readonly List<Rigidbody> nestedScratch = new List<Rigidbody>();
 
     private void Capture(Rigidbody rb, Held from = null)
     {

@@ -33,6 +33,12 @@ using Object = UnityEngine.Object;
 //   - with a piece set down inside the circle its corners sweep, it backs straight off before it
 //     turns, and the piece is not knocked. CONTROL: with no room asked for, the turn knocks it.
 //
+// And A FIELD STACK (Connor 12-13: "irl its better to grab a stack"): a cup standing on the floor with a pin in it,
+// everything else loose out of play and the goals it may use emptied. It chooses the stack, priced as both pieces;
+// its floor intake takes the pin in the same physics step as the cup, the pin never fetched on its own; and one trip
+// to a goal puts both in their places, the pin the way up the flip map said, and the scoreboard counts it.
+// (-executeMethod AiGoalTaskSessionValidation.RunBatchStack runs this part alone.)
+//
 // HOW IT RUNS. In batch mode, WITHOUT -quit (see HeadlessPlaySession):
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiGoalTaskSessionValidation.RunBatch
@@ -48,10 +54,18 @@ public static class AiGoalTaskSessionValidation
     private const float PlaySeconds = 150f;     // game time it is given to play on its own
     private const float DoneWaiting = 3f;       // ...or until it has scored and waited this long with nothing worth a trip
 
+    private const string StackOnlyKey = Name + ".StackOnly";
+
     static AiGoalTaskSessionValidation() => Register(Name, Session, Restore, 1500);
 
-    public static void RunBatch()
+    public static void RunBatch() => Run(false);
+
+    // The field stack part alone.
+    public static void RunBatchStack() => Run(true);
+
+    private static void Run(bool stackOnly)
     {
+        SessionState.SetBool(StackOnlyKey, stackOnly);
         AiRobotSpawner spawner = StartAiSession(Name);
         var so = new SerializedObject(spawner);
         so.FindProperty("playOnItsOwn").boolValue = true;
@@ -114,6 +128,12 @@ public static class AiGoalTaskSessionValidation
         OnFloor(cupPin, new Vector2(16.6f, -10.7f), pinStood);
         foreach (object _ in Hold(1.5f)) yield return null;
         var playerWas = new Snapshot(player);
+        if (SessionState.GetBool(StackOnlyKey, false))
+        {
+            foreach (object _ in FieldStack(ringCup, cupPin, goals, red, board)) yield return null;
+            Claim(playerWas.DriveStayedPut(out string stayed), $"and through all of it the player's robot did not move ({stayed})");
+            yield break;
+        }
 
         // --- On its own -----------------------------------------------------------------------------
         Doing = "playing on its own";
@@ -252,6 +272,8 @@ public static class AiGoalTaskSessionValidation
         Claim(next != null && next.piece != pin && task.IsLeftAlone(pin, AiPickup.Where(pin)),
             $"...and then went for another piece ({(next != null && next.piece != null ? next.piece.name : "none")}), leaving {pin.name} alone");
 
+        foreach (object _ in FieldStack(ringCup, cupPin, goals, red, board)) yield return null;
+
         Claim(playerWas.DriveStayedPut(out string detail), $"and through all of it the player's robot did not move ({detail})");
     }
 
@@ -363,6 +385,101 @@ public static class AiGoalTaskSessionValidation
              $"pushed {c.knocked:F2} before the intake had it; got it: {c.got}{(c.got ? $" after {gotAt:F1} s" : "")}; on a goal: {OnAGoal(cup)}");
     }
 
+    // --- A field stack -------------------------------------------------------------------------------
+    // Cup8 stood opaque DOWN on open floor with the red and blue pin in it, red up; everything else loose out of play,
+    // the goals it may use emptied, the robot holding nothing: the test arranging the field. A stack lands turned over,
+    // the pin first (AiPieceProbe 12-13): the pin blue up, the red half in the pocket, then the cup opaque up over it,
+    // its clear half round the blue: 5 for blue.
+    private const float StackSeconds = 60f;    // game time it is given to score the stack
+
+    private static IEnumerable FieldStack(Rigidbody cup, Rigidbody pin, GoalStack[] goals, GoalStack red, MatchScoreboard board)
+    {
+        Doing = "a field stack";
+        task.Stop();
+        IntakePull ground = AiPickup.FloorIntake(task.gameObject), scoring = AiScore.ScoringIntake(task.gameObject);
+        for (int i = 0; i < 4 && (ground.HeldCount > 0 || scoring.HeldCount > 0); i++)
+        {
+            ground.EjectOneNow();
+            scoring.EjectOneNow();
+            foreach (object _ in Hold(0.5f)) yield return null;
+        }
+        foreach (object _ in Hold(1f)) yield return null;
+        var mayUse = new HashSet<GoalStack>(goals.Where(g => g != red));
+        int parked = 0;
+        foreach (Rigidbody rb in Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None))
+        {
+            if (rb == cup || rb == pin || !GamePiece.IsPiece(rb.gameObject) || IntakePull.CarrierOf(rb) != null) continue;
+            if (rb.isKinematic && rb != cup) continue;
+            if (goals.Any(g => g.IsSeated(rb)) && !mayUse.Any(g => g.IsSeated(rb))) continue;
+            rb.isKinematic = true;
+            rb.position = new Vector3(40f + 3f * parked++, floor + 1f, 40f);
+        }
+        cup.isKinematic = false;
+        Vector2 spot = OpenSpot(Flat(WheelMiddle(ai)));
+        OnFloor(cup, spot, Quaternion.FromToRotation(EndOf(cup, PieceHalves.Look.Opaque), Vector3.down) * cup.rotation);
+        foreach (object _ in Hold(1f)) yield return null;
+        Vector3 seat = cup.worldCenterOfMass + GoalStack.StandingAxis(cup, Vector3.up) * GoalStack.Nested;
+        PutAtRest(pin, Flat(seat), seat.y + 0.03f, Quaternion.FromToRotation(EndOf(pin, PieceHalves.Look.Red), Vector3.up) * pin.rotation);
+        foreach (object _ in Hold(1.5f)) yield return null;
+        string goalsThen = string.Join("; ", mayUse.Select(g => $"{g.name} {g.DescribeStack()}"));
+        Note($"the stack at {spot}, {(spot - Flat(WheelMiddle(ai))).magnitude:F1} units off; {parked} pieces out of play; {goalsThen}");
+        Claim(GoalStack.InPlaceOn(pin, cup) && mayUse.All(g => g.SeatedCount == 0),
+            $"the test stood {pin.name} in {cup.name} on the floor, in its place ({(GoalStack.InPlaceOn(pin, cup) ? "in place" : "NOT in place")}), and emptied the goals it may use ({goalsThen})");
+
+        int halvesBefore = board.TallyFor(Alliance.Blue).PinHalves;
+        float cupIn = float.NaN, pinIn = float.NaN;
+        bool pinFetched = false;
+        int trips = 0;
+        bool busy = false;
+        var inGround = new List<Rigidbody>();
+        EachStep(() =>
+        {
+            if (picker.Target == pin) pinFetched = true;
+            inGround.Clear();
+            ground.HeldPieces(inGround);
+            if (float.IsNaN(cupIn) && inGround.Contains(cup)) cupIn = Time.fixedTime;
+            if (float.IsNaN(pinIn) && inGround.Contains(pin)) pinIn = Time.fixedTime;
+            if (scorer.Busy && !busy) trips++;
+            busy = scorer.Busy;
+        });
+        task.Begin();
+        float since = Time.time, waitingSince = float.NaN;
+        while (Time.time - since < StackSeconds)
+        {
+            NoteLog();
+            if (task.State == AiGoalTask.TaskState.Waiting) { if (float.IsNaN(waitingSince)) waitingSince = Time.time; }
+            else waitingSince = float.NaN;
+            if (task.Scores > 0 && !float.IsNaN(waitingSince) && Time.time - waitingSince > DoneWaiting) break;
+            yield return null;
+        }
+        StopEachStep();
+        NoteLog();
+        task.Stop();
+        board.Look();
+        int halves = board.TallyFor(Alliance.Blue).PinHalves;
+
+        string chose = task.Log.LastOrDefault(l => l.Contains("chose ")) ?? "nothing";   // only this part's can name the cup with a pin in it
+        Claim(chose.Contains($"chose {cup.name} with {pin.name} in it") && task.Plan.Points == 5,
+            $"it chose the stack, priced as both pieces, 5 for blue: \"{chose}\"");
+        Claim(!float.IsNaN(cupIn) && pinIn == cupIn && !pinFetched,
+            $"its floor intake took {pin.name} in the same physics step as {cup.name}, the pin never fetched on its own " +
+            $"({cup.name} {(float.IsNaN(cupIn) ? "never" : $"at {cupIn:F2} s")}, {pin.name} {(float.IsNaN(pinIn) ? "never" : $"at {pinIn:F2} s")}{(pinFetched ? "; the pin WAS fetched alone" : "")})");
+        AiGoalTask.Record r = task.Scored.FirstOrDefault();
+        GoalStack on = r.Goal;
+        foreach (GoalStack g in mayUse) Note($"goal {g.name}: {g.DescribeStack()}");
+        GoalStack near = goals.OrderBy(g => (Flat(g.stackAnchor.position) - Flat(cup.worldCenterOfMass)).sqrMagnitude).First();
+        Vector3 fromAxis = cup.worldCenterOfMass - near.stackAnchor.position;
+        Note($"{cup.name} ended {(IntakePull.CarrierOf(cup) != null ? "held by " + IntakePull.CarrierOf(cup).name : "loose")}, " +
+             $"{Vector3.ProjectOnPlane(fromAxis, near.stackAnchor.up).magnitude:F2} off {near.name}'s axis, {Vector3.Dot(fromAxis, near.stackAnchor.up):F2} up it, " +
+             $"leaning {GoalStack.TiltFrom(cup, near.stackAnchor.up):F0}, moving {cup.linearVelocity.magnitude:F2}; on {pin.name}: {(GoalStack.InPlaceOn(cup, pin) ? "in place" : "NOT in place")}");
+        string reads = on != null && PieceHalves.TryStackPiece(pin, on.stackAnchor.up, out MatchRules.StackPiece read) ? AiGoalTask.Describe(read) : "unreadable";
+        bool both = on != null && on.IsSeated(pin) && on.IsSeated(cup);
+        Claim(trips == 1 && task.Scores == 1 && r.Piece == pin && r.WasPredicted && both && reads == AiGoalTask.Describe(r.Predicted) && halves == halvesBefore + 1,
+            $"one trip to a goal put both in their places, {pin.name} the way up the flip map said, and the scoreboard counts it: {trips} trips, " +
+            $"{task.Scores} scored ({(r.Piece != null ? r.Piece.name : "none")}{(r.WasPredicted ? $", chosen to land {AiGoalTask.Describe(r.Predicted)}" : ", NOT the piece chosen")}); " +
+            $"{(on != null ? on.name + ": " + on.DescribeStack() : "no goal")}, the pin reads {reads}; blue pin halves {halvesBefore} -> {halves}");
+    }
+
     private static bool OnAGoal(Rigidbody piece) => Object.FindObjectsByType<GoalStack>(FindObjectsSortMode.None).Any(g => g.IsSeated(piece));
 
     private static bool HoldingNothing() => ai.GetComponentInParent<AiRobot>().GetComponentsInChildren<IntakePull>().All(i => i.HeldCount == 0);
@@ -392,14 +509,17 @@ public static class AiGoalTaskSessionValidation
         && Physics.OverlapSphere(new Vector3(s.x, floor + 0.6f, s.y), radius, ~0, QueryTriggerInteraction.Ignore).All(k => k.bounds.max.y < floor + 0.05f);
 
     // A pin's yellow half's direction from its other half.
-    private static Vector3 MarkedEnd(Rigidbody piece)
+    private static Vector3 MarkedEnd(Rigidbody piece) => EndOf(piece, PieceHalves.Look.Yellow);
+
+    // The direction of `piece`'s half that looks `mark` from its other half.
+    private static Vector3 EndOf(Rigidbody piece, PieceHalves.Look mark)
     {
         Vector3 marked = Vector3.zero, other = Vector3.zero;
         foreach (MeshRenderer r in piece.GetComponentsInChildren<MeshRenderer>())
         {
             PieceHalves.Look look = PieceHalves.Classify(r.sharedMaterial);
             if (look == PieceHalves.Look.Unknown) continue;
-            if (look == PieceHalves.Look.Yellow) marked = r.bounds.center;
+            if (look == mark) marked = r.bounds.center;
             else other = r.bounds.center;
         }
         return (marked - other).normalized;

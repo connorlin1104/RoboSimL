@@ -30,6 +30,7 @@ public static class AiGoalChoice
         public StackPiece Read;         // upward if standing; along Axis if lying (the near end, coming in along Axis, is Lower)
         public bool Lying;
         public bool Held;               // already in the scoring intake: lands exactly as Read (then Then, if HasThen)
+        public bool Whole;              // a field stack on the floor, taken whole: lands exactly as Read, then Then
         public bool HasThen;
         public StackPiece Then;
         public float SecondsAlong;      // to get to it and come in along Axis (lying), or any way (standing). +inf: it cannot
@@ -110,13 +111,13 @@ public static class AiGoalChoice
                     if (float.IsInfinity(to) || float.IsInfinity(drive) || !Fits(lands, goal.Stack)) continue;
 
                     int points = AiGoalValue.OfAdding(goal.Stack, lands, goal.YellowOwner, us).Net;
-                    if (p.Held && p.HasThen) points += OfThen(goal, lands, p.Then, us);
+                    if (p.HasThen) points += OfThen(goal, lands, p.Then, us);
                     float seconds = to + (p.Held ? 0f : costs.Pickup) + drive + costs.Score;
                     float rate = points / seconds;
 
                     Follow follow = default;
                     bool paired = false;
-                    if (!lands.IsPin && !(p.Held && p.HasThen) && FollowFor(pieces, goals, toGoal, costs, us, j, lands, out follow))
+                    if (!lands.IsPin && !p.HasThen && FollowFor(pieces, goals, toGoal, costs, us, j, lands, out follow))
                     {
                         float pairRate = (points + follow.Points) / (seconds + follow.Seconds);
                         if (pairRate > rate) { rate = pairRate; paired = true; }
@@ -146,14 +147,14 @@ public static class AiGoalChoice
 
     // How many ways up a piece can be brought: a lying one either way, by which end the robot comes
     // in from; a standing one only turned over; a held one only as it is.
-    public static int Ways(Piece p) => p.Held || !p.Lying ? 1 : 2;
+    public static int Ways(Piece p) => p.Held || p.Whole || !p.Lying ? 1 : 2;
 
     // Way `way` of bringing `p`: how it lands, the seconds to get to it that way, and whether that is
     // coming in against its Axis.
     public static void Landing(Piece p, int way, out StackPiece lands, out float seconds, out bool against)
     {
         against = way == 1;
-        if (p.Held) { lands = p.Read; seconds = p.SecondsAlong; return; }
+        if (p.Held || p.Whole) { lands = p.Read; seconds = p.SecondsAlong; return; }
         lands = against ? p.Read : AiGoalValue.TurnedOver(p.Read);
         seconds = against ? p.SecondsAgainst : p.SecondsAlong;
     }
@@ -193,7 +194,7 @@ public static class AiGoalChoice
         for (int q = 0; q < pieces.Count; q++)
         {
             Piece pin = pieces[q];
-            if (pin.Held || !pin.Read.IsPin || float.IsInfinity(toGoal[q, j])) continue;
+            if (pin.Held || pin.Whole || !pin.Read.IsPin || float.IsInfinity(toGoal[q, j])) continue;
             float seconds = 2f * toGoal[q, j] + costs.Pickup + costs.Score;
             for (int way = 0; way < Ways(pin); way++)
             {

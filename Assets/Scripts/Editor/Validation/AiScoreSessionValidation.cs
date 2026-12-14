@@ -21,6 +21,7 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //
 // A cup goes over a pin, never on a cup or an empty goal, so the test stands a pin on a goal
 // between two of the AI's cups, and takes pieces back off: that is the test arranging the field.
+// It also takes the pin out of a cup that has one (Cup1): a cup with a pin in it comes in with it.
 //
 //   - a cup onto the central goal's pin, from close by: handed to the scoring intake, the robot
 //     drives OUT to where it stands back, lines up, raises, backs in, lowers the cup into the goal,
@@ -587,6 +588,20 @@ public static class AiScoreSessionValidation
         if (sparePin == null) yield break;
         var spare = new Stood { piece = sparePin, height = sparePin.worldCenterOfMass.y, standing = sparePin.rotation };
         Vector2 spareFrom = Flat(sparePin.worldCenterOfMass);
+        // A cup with a pin standing in it comes in WITH the pin (IntakePull, 12-13: what rides in place on the piece
+        // it catches comes too), and the lite field's Cup1 has one. These are cups to score on their own, so each one's
+        // pin is taken out of play first.
+        var pinsOut = new List<string>();
+        foreach (Rigidbody p in Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None))
+        {
+            if (p.isKinematic || p == sparePin || !GamePiece.IsPiece(p.gameObject)) continue;
+            Stood holder = cups.FirstOrDefault(c => GoalStack.InPlaceOn(p, c.piece));
+            if (holder == null) continue;
+            pinsOut.Add($"{p.name} out of {holder.piece.name}");
+            p.isKinematic = true;
+            p.position = new Vector3(40f + 3f * pinsOut.Count, floor + 1f, 40f);
+        }
+        if (pinsOut.Count > 0) Note("taken out of play: " + string.Join(", ", pinsOut));
         Note($"AI robot at ({Where().x:F2}, {Where().y:F2}); central goal '{central.name}' at ({central.stackAnchor.position.x:F2}, {central.stackAnchor.position.z:F2}), other goal '{other.name}' at ({other.stackAnchor.position.x:F2}, {other.stackAnchor.position.z:F2}); " +
              $"a goal's side is {goalSide:F2} from its middle; cups {string.Join(", ", cups.Take(4).Select(c => c.piece.name))}, spare pin {sparePin.name} at ({spareFrom.x:F2}, {spareFrom.y:F2}); " +
              $"it raises its lift {scorer.raiseAt} from a goal, backs in with the piece {scorer.overHeight} above its place and lowers it in");

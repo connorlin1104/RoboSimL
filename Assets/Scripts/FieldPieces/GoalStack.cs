@@ -2,9 +2,26 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
-// What is stacked on a goal, read off where the pieces physically are. It holds nothing and moves
-// nothing: the goal's colliders and the pieces' own colliders do the stacking, as in real life
-// (Connor, 12-05: "remove the ghost objects stuff and actually just use the colliders").
+// What is stacked on a goal, read off where the pieces physically are. The goal's colliders and the
+// pieces' own colliders do the stacking, as in real life (Connor, 12-05: "remove the ghost objects
+// stuff and actually just use the colliders"). It holds nothing; it only eases a piece that is nearly
+// in its place the rest of the way (THE PULL, below).
+//
+// THE PULL (Connor 12-13: "remember the magnet thing for scoring objects? can you add that back just a
+// little bit so that pieces that are close enough are still scored instead of needing to be perfect";
+// he chose a gentle pull over counting pieces where they lie). Nothing like the old magnets: collisions
+// stay on, nothing is held or muted, and a piece in its place is never touched, so a robot can still
+// knock a stack apart. Each goal pulls ONE piece at a time: a loose piece that nests on the stack's top
+// piece (or a pin over the empty pocket), close to its place (PullAcross across, up to PullAbove above,
+// leaning at most PullTilt), not flying across the axis (PullMaxDrift: a knocked piece is let go) nor
+// faster along it than a dropped piece falls (PullMaxFall). Its lower end, the end going in, is eased onto
+// the axis of what it nests on, a damped spring: firm while it falls (PullAccel), a nudge once it has
+// landed (PullLandedAccel), and only then is it stood up along the axis (PullLandedSpin); until it is in
+// its place, leaves that zone, or PullGiveUp passes (then it is left until it moves). Measured
+// (GoalPullProbe sweep, 12-13): of 48 drops from 1.5 above, 0.15-0.3 off the axis, the colliders alone
+// count 19, with the pull 42; lowered onto the rim within AiScore's line-up and let go, 79 of 96 against
+// 80; from 3.2 up, 1 of 120 ends inside something against 2. Every firmer version measured clipped more. StepPull does it; FixedUpdate calls it
+// in Play, and a validator stepping physics by hand calls it before each step.
 //
 // A goal is a hex POCKET that widens upward (no post). A pin's tip goes into the pocket, a cup goes
 // over a pin, and a pin goes into a cup, so a stack always runs pin, cup, pin, cup... A cup cannot
@@ -31,7 +48,7 @@ using UnityEngine;
 // nest sit 1.57-1.62 up (a cup on the empty pocket, a pin on a pin), well outside the window.
 //
 // Every read runs one overlap query, so it is done only when asked: the scoreboard asks 4 times a
-// second, the AI while it is confirming.
+// second, the AI while it is confirming, and the pull every PullScanEvery (every step while it pulls).
 //
 // One on every goal, with its GoalStackAnchor child: Tools > RoboSim > Field & Pieces > Add Goal Stacks.
 public class GoalStack : MonoBehaviour
@@ -52,6 +69,24 @@ public class GoalStack : MonoBehaviour
 
     private const float ScanRadius = 0.6f;      // a piece's centre is never further out than this and still in place
     private const float ScanHeight = 12f;       // up the axis from the pocket floor: 14 pieces
+
+    // The pull. Distances from the place the piece would be in (the nested height on the axis of what is below).
+    public const float PullAcross = 0.4f;       // across that axis: past it, the piece is beside the goal, not on it
+    public const float PullAbove = 2f;          // above it: falling from there it has 0.2 s to be steered in
+    public const float PullTilt = 40f;          // degrees from that axis
+    public const float PullMaxDrift = 4f;       // u/s across the axis: a piece knocked off flies through
+    public const float PullMaxFall = 25f;       // u/s along it: let go 3.2 above its place, it arrives at 25
+    public const float PullAccel = 80f;         // u/s^2 across the axis at most while it falls (gravity is 98)
+    public const float PullFalling = 2f;        // u/s down the axis: slower than this it has landed
+    public const float PullLandedAccel = 10f;   // u/s^2 once landed: a firmer shove pushed a resting pin's tip through
+                                                // a cup's 0.01 wall (GoalPullProbe sweep, 12-13)
+    public const float PullLandedSpin = 15f;    // rad/s^2 standing it up, ONLY once landed: stood up while it fell, it
+                                                // landed turning and an edge cut into a wall (from 3.2 up, 7 of 120
+                                                // ended inside something; 1 of 120 so, 2 of 120 with no pull)
+    public const float PullGiveUp = 2f;         // seconds on one piece that will not go in
+    private const float PullFrequency = 20f;    // rad/s, critically damped
+    private const float PullRetryMoved = 0.2f;  // units a piece given up on must move to be pulled again
+    private const float PullScanEvery = 0.05f;  // seconds between looks for a piece to pull, while pulling none
 
     public enum Kind { None, Pin, Cup }
 
@@ -74,6 +109,123 @@ public class GoalStack : MonoBehaviour
     private readonly List<Rigidbody> read = new List<Rigidbody>();
     // A piece's standing axis in its own frame does not change, so it is measured once per piece.
     private static readonly Dictionary<Rigidbody, Vector3> LocalAxis = new Dictionary<Rigidbody, Vector3>();
+    private readonly List<Rigidbody> pullRead = new List<Rigidbody>();
+    private float pullScanIn;
+    private float pullingFor;
+    private Rigidbody gaveUpOn;
+    private Vector3 gaveUpAt;
+
+    // The piece the goal is pulling now, or null.
+    public Rigidbody Pulling { get; private set; }
+
+    void FixedUpdate() => StepPull(Time.fixedDeltaTime);
+
+    // One physics step of the pull (see the header): call it just before the step.
+    public void StepPull(float dt)
+    {
+        if (stackAnchor == null) return;
+        pullScanIn -= dt;
+        if (Pulling == null && pullScanIn > 0f) return;
+        pullScanIn = PullScanEvery;
+
+        // The next place up, and every loose piece near the axis (SeatedPieces leaves them in `found`).
+        SeatedPieces(pullRead);
+        Rigidbody top = pullRead.Count > 0 ? pullRead[pullRead.Count - 1] : null;
+        Kind topKind = KindOf(top);
+        Vector3 below = top != null ? top.worldCenterOfMass : stackAnchor.position;
+        Vector3 axis = top != null ? StandingAxis(top, stackAnchor.up) : stackAnchor.up;
+
+        if (Pulling != null && (pullRead.Contains(Pulling) || !InPullZone(Pulling, topKind, below, axis, out _))) Pulling = null;
+        if (Pulling != null && (pullingFor += dt) > PullGiveUp)
+        {
+            gaveUpOn = Pulling;
+            gaveUpAt = Pulling.worldCenterOfMass;
+            Pulling = null;
+        }
+        if (Pulling == null)
+        {
+            pullingFor = 0f;
+            float nearest = float.MaxValue;
+            foreach (Rigidbody rb in found)
+            {
+                if (pullRead.Contains(rb) || !InPullZone(rb, topKind, below, axis, out float off) || off >= nearest) continue;
+                if (rb == gaveUpOn && (rb.worldCenterOfMass - gaveUpAt).magnitude < PullRetryMoved) continue;
+                Pulling = rb;
+                nearest = off;
+            }
+        }
+        if (Pulling != null) Pull(Pulling, below + axis * NestedHeight(topKind), axis);
+    }
+
+    // Close enough to its place on what is below it to be pulled in: see the header.
+    public static bool InPullZone(Rigidbody piece, Kind belowKind, Vector3 below, Vector3 axis, out float across)
+    {
+        across = float.MaxValue;
+        if (piece == null || piece.isKinematic || !Nests(KindOf(piece), belowKind)) return false;
+        Vector3 rel = piece.worldCenterOfMass - below;
+        float height = Vector3.Dot(rel, axis) - NestedHeight(belowKind);
+        across = Vector3.ProjectOnPlane(rel, axis).magnitude;
+        Vector3 v = piece.linearVelocity;
+        return height <= PullAbove && height >= -DeeperWithin && across <= PullAcross && TiltFrom(piece, axis) <= PullTilt
+            && Vector3.ProjectOnPlane(v, axis).sqrMagnitude <= PullMaxDrift * PullMaxDrift && Mathf.Abs(Vector3.Dot(v, axis)) <= PullMaxFall;
+    }
+
+    // Eases `piece` towards the axis through `place` and stands it up along `axis`: a critically damped
+    // spring on what is across the axis (along it, gravity and the shapes do the rest), and on its lean.
+    //
+    // The spring across the axis pulls the piece's LOWER END, the end going in, not its middle: pulled by its
+    // middle, a pin whose tip rested on a cup's rim pivoted on the tip and fell off the goal, where on its
+    // own it slid in (PhysicalScoringValidation 4, 12-13). A magnet draws the tip into the socket.
+    private static void Pull(Rigidbody piece, Vector3 place, Vector3 axis)
+    {
+        const float w = PullFrequency;
+        bool falling = -Vector3.Dot(piece.linearVelocity, axis) >= PullFalling;
+        float cap = falling ? PullAccel : PullLandedAccel;
+        Vector3 standing = StandingAxis(piece, axis);
+        Vector3 tip = piece.worldCenterOfMass - standing * HalfLengthOf(piece, standing);
+        Vector3 across = Vector3.ProjectOnPlane(tip - place, axis);
+        Vector3 drift = Vector3.ProjectOnPlane(piece.GetPointVelocity(tip), axis);
+        piece.AddForceAtPosition(Vector3.ClampMagnitude(-w * w * across - 2f * w * drift, cap), tip, ForceMode.Acceleration);
+        if (falling) return;   // stood up as it falls, it lands turning
+
+        Vector3 turn = Vector3.Cross(standing, axis);
+        float lean = Mathf.Asin(Mathf.Clamp(turn.magnitude, 0f, 1f));
+        Vector3 toward = turn.sqrMagnitude > 1e-8f ? turn.normalized : Vector3.zero;
+        Vector3 tumble = Vector3.ProjectOnPlane(piece.angularVelocity, standing);   // spinning about its own axis is harmless
+        piece.AddTorque(Vector3.ClampMagnitude(w * w * lean * toward - 2f * w * tumble, PullLandedSpin), ForceMode.Acceleration);
+    }
+
+    // How far the piece's colliders reach from its centre of mass along its own axis (`standing`, in the world
+    // now), measured once per piece off its boxes' corners: pins and cups are the same both ways up.
+    private static float HalfLengthOf(Rigidbody piece, Vector3 standing)
+    {
+        if (HalfLength.TryGetValue(piece, out float half)) return half;
+        Vector3 com = piece.worldCenterOfMass;
+        foreach (Collider c in piece.GetComponentsInChildren<Collider>())
+        {
+            if (c.isTrigger || !c.enabled) continue;
+            if (c is BoxCollider box)
+            {
+                Vector3 e = box.size * 0.5f;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3((i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z);
+                    half = Mathf.Max(half, Mathf.Abs(Vector3.Dot(box.transform.TransformPoint(box.center + corner) - com, standing)));
+                }
+            }
+            else
+            {
+                Bounds b = c.bounds;
+                half = Mathf.Max(half, Mathf.Abs(Vector3.Dot(b.center - com, standing)) + Vector3.Dot(b.extents, new Vector3(Mathf.Abs(standing.x), Mathf.Abs(standing.y), Mathf.Abs(standing.z))));
+            }
+        }
+        if (half <= 0f) return 0f;                          // its colliders are off just now: measure it next time
+        if (HalfLength.Count > 1024) HalfLength.Clear();   // match loads come and go
+        HalfLength[piece] = half;
+        return half;
+    }
+
+    private static readonly Dictionary<Rigidbody, float> HalfLength = new Dictionary<Rigidbody, float>();
 
     // The pieces in their places on this goal, bottom first, stopping at the first level nothing
     // fills. What the score counts.
@@ -130,6 +282,26 @@ public class GoalStack : MonoBehaviour
             && piece.linearVelocity.sqrMagnitude <= MaxSpeed * MaxSpeed
             && piece.angularVelocity.sqrMagnitude <= MaxSpin * MaxSpin;
     }
+
+    // Is `piece` in place on `below` and moving WITH it: a stack being tipped as one, as a robot rolls onto it.
+    // InPlaceOn's test, but "at rest" is against `below`'s own motion there, not the ground's. IntakePull takes
+    // such a piece in with the one it catches (AiPieceProbe 12-13: at the catch the pin sat 0.01 from its place
+    // in the cup, leaning 1 deg from it, while the stack tipped at 5 u/s).
+    public static bool RidesOn(Rigidbody piece, Rigidbody below)
+    {
+        if (piece == null || below == null) return false;
+        Kind belowKind = KindOf(below);
+        if (!Nests(KindOf(piece), belowKind)) return false;
+        Vector3 axis = StandingAxis(below, Vector3.up), rel = piece.worldCenterOfMass - below.worldCenterOfMass;
+        float height = Vector3.Dot(rel, axis) - NestedHeight(belowKind);
+        return height <= HeightWithin && height >= -DeeperWithin && Vector3.ProjectOnPlane(rel, axis).magnitude <= NestedOffWithin
+            && TiltFrom(piece, axis) <= TiltWithin
+            && (piece.linearVelocity - below.GetPointVelocity(piece.worldCenterOfMass)).sqrMagnitude <= RidesWithin * RidesWithin;
+    }
+
+    // u/s a piece riding on another may move against it there: the place, lean and offset already say it is in it
+    // (AiPieceProbe 12-13: at 1, one stack in four left its pin behind; at 3, none of the four).
+    private const float RidesWithin = 3f;
 
     // Is `piece` standing in place on the piece `below`, anywhere on the field (a pin in a cup on the
     // floor, say)? Measured along `below`'s own axis.

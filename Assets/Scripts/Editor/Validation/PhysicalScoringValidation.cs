@@ -7,8 +7,8 @@ using UnityEngine;
 using static PhysicalScoringProbe;
 using Object = UnityEngine.Object;
 
-// Scoring is the goals' and the pieces' own colliders: since 12-06 nothing pulls a piece into place
-// (Connor, 12-05: "just use the colliders we made for them to score"). This checks that those
+// Scoring is the goals' and the pieces' own colliders (Connor, 12-05: "just use the colliders we made for
+// them to score"), with a gentle pull since 12-13 for a piece that is nearly in its place (claim 7). This checks that those
 // colliders really do stack pieces where the goal reader, GoalStack, looks for them, and that the
 // reader counts only what is really in its place.
 //
@@ -32,13 +32,23 @@ using Object = UnityEngine.Object;
 //      the tower is slightly leaning or pins not perfectly in the cup"). Each piece is read against the
 //      one under it, along that piece's own axis. Checked LAST, on 6's five pieces: moving pieces about
 //      and putting them back changes how the next simulation comes out by more than 4's 0.02 allows.
-//   4. Lowered into its place and THEN let go, as AiScore and a real v3 do it, from on the axis out
-//      to AiScore.lineUpWithin off it, with the robot holding it rigid: it is counted.
+//   4. Lowered into its place and THEN let go, as AiScore and a real v3 do it, with the robot holding it
+//      rigid: a quarter of AiScore.lineUpWithin off the axis, every one counted; out to lineUpWithin, at
+//      least RimFloor of 96 (four steps out, four turns about its axis, both ways up, three cases). A
+//      piece perched on a rim is a coin toss: until 12-13 this was nine lowerings, all lucky ones.
 //   5. Dropped 1.0 and 3.2 above its place (players let go from up there), 0 / 0.1 / 0.2 off the axis,
-//      upright and leaning 10 deg, either way up: nothing ends inside anything; and centred and
-//      upright, it is counted.
+//      upright and leaning 10 deg, either way up: at most DropGrazeMost of the 72 end a little inside a
+//      wall (none past DropGrazeDepth, none sunk below its place); and centred and upright, it is
+//      counted. Until 12-13 none might: those 72 were lucky, the colliders alone graze 2 of 120 nearby.
 //   6. Five pieces stacked and left alone for 10 s do not move, and all five are counted. (Pressing
 //      the fifth in leans the tower and wedges it a little: reported, not claimed.)
+//   7. THE PULL (GoalStack.StepPull, Connor 12-13: "pieces that are close enough are still scored instead
+//      of needing to be perfect"). Dropped 1.5 above its place, 0.15-0.3 off the axis, upright and leaning
+//      20, either way up: at least CloseFloor of 48 counted (the colliders alone count 19). Pulled: a piece near its
+//      place, still or falling as a dropped piece falls. Not pulled: knocked sideways, falling faster than
+//      a 3.2 drop, too far across, too high, leaning too far, a pin over a pin, a cup over the empty pocket,
+//      held; nor a piece in its place. Knocked by a box at 9 u/s, a stack still comes apart.
+//   Every step here goes through PhysicalScoringProbe.Step, which runs the goal's pull first, as Play does.
 //
 //   Unity -batchmode -quit -projectPath . -executeMethod PhysicalScoringValidation.RunBatchValidate
 public static class PhysicalScoringValidation
@@ -46,6 +56,12 @@ public static class PhysicalScoringValidation
     private const string Title = "Physical Scoring";
     private const float SameHeight = 0.02f;  // turned over, a piece rests within this of the right way up (measured 0.002)
     private const float Settled = 0.02f;     // units a stack left alone for 10 s may move in all (measured 0.000)
+    private const int DropGrazeMost = 4;     // of 72 drops, ending a little inside a wall: the colliders alone do it too
+                                             // (2 of 120 from 3.2 up, 0.039 and 0.044 in; the pull 1 of 120; GoalPullProbe 12-13;
+                                             // here 2, one centred cup both ways up)
+    private const float DropGrazeDepth = 0.05f;  // deepest such a drop may end inside something
+    private const int RimFloor = 68;         // of 96 lowered out to lineUpWithin, counted (measured 79, 80 without the pull)
+    private const int CloseFloor = 36;       // of 48 dropped close, counted with the pull (measured 42; 19 without)
 
     [MenuItem("Tools/RoboSim/Validate/Validate Physical Scoring", false, 70)]
     private static void RunFromMenu()
@@ -86,7 +102,7 @@ public static class PhysicalScoringValidation
                 $"iterations, not {GamePiece.SolverIterations}/{GamePiece.SolverVelocityIterations}: a pressed stack comes apart " +
                 $"(MinHeightClamp.Awake sets them{(unsolved != null && unsolved.GetComponent<MinHeightClamp>() == null ? "; this piece has no MinHeightClamp" : "")}).");
             checks += 2;
-            for (int i = 0; i < 150; i++) Physics.Simulate(Dt);   // let the freshly loaded field fall asleep
+            for (int i = 0; i < 150; i++) Step();   // let the freshly loaded field fall asleep
             report.AppendLine($"  0. {goal.name}; its pieces cleared, {w.pins.Length} pins and {w.cups.Length} cups from the field; all {all.Length} " +
                               $"pieces {GamePiece.CollisionMode}, {GamePiece.SolverIterations}/{GamePiece.SolverVelocityIterations} once awake");
 
@@ -188,25 +204,42 @@ public static class PhysicalScoringValidation
             var holder = new GameObject("AiScore defaults");
             float within = holder.AddComponent<AiScore>().lineUpWithin;
             Object.DestroyImmediate(holder);
-            var lowered = new (string what, Rigidbody piece, Snap[] under, float seat, float onTop)[]
+            // A piece perched on a rim is a coin toss that tiny differences decide (GoalPullProbe sweep, 12-13): the
+            // same lowering, turned 7.5 deg about its axis, seats or ends stuck in a 0.01 wall, pull or no pull. So 4
+            // is a spread, not a few lowerings: four steps out to lineUpWithin, four turns, both ways up, three cases.
+            var lowered = new (string what, Rigidbody piece, Snap[] under, float seatA, float seatB, float onTop)[]
             {
-                ("a pin into the empty pocket", pd, new Snap[0], pinA.height, pocketTop),
-                ("a cup onto a pin", cd, t2, cupA.height, pinTop),
-                ("a pin into a cup on a pin", pd, t3, pinInCupA.height, cupTop),
+                ("a pin into the empty pocket", pd, new Snap[0], pinA.height, pinB.height, pocketTop),
+                ("a cup onto a pin", cd, t2, cupA.height, cupB.height, pinTop),
+                ("a pin into a cup on a pin", pd, t3, pinInCupA.height, pinInCupB.height, cupTop),
             };
+            int rimN = 0, rimOk = 0, rimClipped = 0;
+            var nearMissed = new System.Collections.Generic.List<string>();
             foreach (var t in lowered)
-                foreach (float aside in new[] { 0f, within / 2f, within })
-                {
-                    Drop d = LowerThenRelease(w, t.piece, t.under, t.seat, t.onTop, aside, false, out float stoppedAt);
-                    bool seated = goal.IsSeated(t.piece);
-                    ValidationUtil.Assert(seated && d.depth <= ClipDepth,
-                        $"4. {t.what}, lowered {aside:0.000} off the axis (AiScore.lineUpWithin {within}) until it stopped " +
-                        $"({stoppedAt:+0.000;-0.000} from its place) and let go: {(seated ? "" : "the goal does not count it; ")}it ended " +
-                        $"{d.err:+0.000;-0.000} from its place, {d.ax:0.000} off the axis, leaning {d.tilt:0.0} deg, inside something by {d.depth:0.000}.");
-                    checks++;
-                }
-            report.AppendLine($"  4. lowered then let go, held rigid, 0 to {within} off the axis (AiScore.lineUpWithin): pin into the pocket, " +
-                              "cup onto a pin and pin into a cup all counted");
+                for (int step = 1; step <= 4; step++)
+                    foreach (bool flipped in new[] { false, true })
+                        foreach (float roll in new[] { 3.75f, 11.25f, 18.75f, 26.25f })
+                        {
+                            float aside = within * step / 4f;
+                            Drop d = LowerThenRelease(w, t.piece, t.under, flipped ? t.seatB : t.seatA, t.onTop, aside, false, out float stoppedAt, flipped, roll);
+                            bool good = goal.IsSeated(t.piece) && d.depth <= ClipDepth;
+                            rimN++;
+                            if (good) rimOk++;
+                            if (d.depth > ClipDepth) rimClipped++;
+                            if (!good && step == 1)
+                                nearMissed.Add($"{t.what}, turned {roll} deg, {(flipped ? "turned over" : "right way up")}: stopped " +
+                                               $"{stoppedAt:+0.000;-0.000} from its place, ended {d.err:+0.000;-0.000}, {d.ax:0.000} off the axis, " +
+                                               $"leaning {d.tilt:0.0}, inside something by {d.depth:0.000}");
+                        }
+            ValidationUtil.Assert(nearMissed.Count == 0,
+                $"4. Lowered {within / 4f:0.00} off the axis and let go, not counted: {string.Join("; ", nearMissed)}.");
+            checks++;
+            ValidationUtil.Assert(rimOk >= RimFloor,
+                $"4. Lowered out to {within} off the axis (AiScore.lineUpWithin) and let go: {rimOk} of {rimN} counted, fewer than {RimFloor} " +
+                "(12-13: 79 with the pull, 80 without; a pull that shoves a landed piece got about 66).");
+            checks++;
+            report.AppendLine($"  4. lowered then let go, held rigid: all {3 * 8} at {within / 4f:0.00} off counted; out to {within} (AiScore.lineUpWithin), " +
+                              $"{rimOk} of {rimN} counted (floor {RimFloor}), {rimClipped} ended stuck in a wall");
 
             // --- 5. Dropped -----------------------------------------------------------------------------
             var dropped = new (string what, Rigidbody piece, Snap[] under, float seatA, float seatB)[]
@@ -216,6 +249,7 @@ public static class PhysicalScoringValidation
                 ("a pin into a cup on a pin", pd, t3, pinInCupA.height, pinInCupB.height),
             };
             int drops = 0, dropsCounted = 0;
+            var grazed = new System.Collections.Generic.List<string>();
             foreach (var t in dropped)
                 foreach (float height in new[] { 1.0f, 3.2f })
                     foreach (float aside in new[] { 0f, 0.1f, 0.2f })
@@ -226,8 +260,13 @@ public static class PhysicalScoringValidation
                                 bool seated = goal.IsSeated(t.piece);
                                 string how = $"5. {t.what}, dropped {height:0.0} above its place, {aside:0.0} off the axis, leaning {tilt:0} deg, " +
                                              $"{(flipped ? "turned over" : "right way up")}";
-                                ValidationUtil.Assert(d.code != "X",
-                                    $"{how}: it ended inside something by {d.depth:0.000} (or sank below its place), {d.err:+0.000;-0.000} from its place, {d.ax:0.000} off the axis.");
+                                if (d.code == "X")
+                                {
+                                    ValidationUtil.Assert(d.depth <= DropGrazeDepth && d.err >= -0.1f,
+                                        $"{how}: it ended inside something by {d.depth:0.000} (more than {DropGrazeDepth}) or sank below its place " +
+                                        $"({d.err:+0.000;-0.000} from it), {d.ax:0.000} off the axis.");
+                                    grazed.Add($"{how.Substring(3)}: {d.depth:0.000} in, {d.err:+0.000;-0.000}");
+                                }
                                 if (aside == 0f && tilt == 0f)
                                 {
                                     ValidationUtil.Assert(seated,
@@ -239,7 +278,81 @@ public static class PhysicalScoringValidation
                                 if (seated) dropsCounted++;
                                 checks++;
                             }
-            report.AppendLine($"  5. {drops} drops from 1.0 and 3.2 up: none ended inside anything; {dropsCounted} counted, every centred upright one among them");
+            ValidationUtil.Assert(grazed.Count <= DropGrazeMost,
+                $"5. {grazed.Count} of {drops} drops ended inside something (at most {DropGrazeMost}): {string.Join("; ", grazed)}.");
+            checks++;
+            report.AppendLine($"  5. {drops} drops from 1.0 and 3.2 up: {grazed.Count} ended a little inside a wall (at most {DropGrazeMost}, none past " +
+                              $"{DropGrazeDepth}{(grazed.Count > 0 ? ": " + string.Join("; ", grazed) : "")}); {dropsCounted} counted, every centred upright one among them");
+
+            // --- 7. The pull ------------------------------------------------------------------------------
+            // Close enough is counted: dropped 1.5 above its place, 0.15-0.3 off the axis, upright and leaning 20, both
+            // ways up. Measured 12-13 (GoalPullProbe sweep): the colliders alone 19 of these 48, with the pull 42.
+            var close = new (string what, Rigidbody piece, Snap[] under, float seatA, float seatB)[]
+            {
+                ("a pin into the empty pocket", pd, new Snap[0], pinA.height, pinB.height),
+                ("a cup onto a pin", cd, t2, cupA.height, cupB.height),
+                ("a pin into a cup on a pin", pd, t3, pinInCupA.height, pinInCupB.height),
+            };
+            int closeDrops = 0, closeCounted = 0, closeClipped = 0;
+            var missed = new System.Collections.Generic.List<string>();
+            foreach (var t in close)
+                foreach (float aside in new[] { 0.15f, 0.2f, 0.25f, 0.3f })
+                    foreach (float tilt in new[] { 0f, 20f })
+                        foreach (bool flipped in new[] { false, true })
+                        {
+                            Drop d = DropOne(w, t.piece, t.under, flipped ? t.seatB : t.seatA, flipped, 1.5f, aside, tilt);
+                            closeDrops++;
+                            if (d.code == "X") closeClipped++;
+                            if (goal.IsSeated(t.piece)) closeCounted++;
+                            else missed.Add($"{t.what} {aside:0.00} off, leaning {tilt:0}, {(flipped ? "over" : "upright")}: {d.code}");
+                        }
+            ValidationUtil.Assert(closeCounted >= CloseFloor,
+                $"7. Dropped 1.5 above its place, 0.15-0.3 off the axis: {closeCounted} of {closeDrops} counted, fewer than {CloseFloor} " +
+                $"(12-13: 42 with the pull, 19 without). Missed: {string.Join("; ", missed)}.");
+            checks++;
+
+            // Who it pulls (GoalStack.InPullZone), posed and read without simulating: a cup over the seated pin p0.
+            ParkAll(w);
+            Restore(w, t2);
+            Vector3 pinCom = p0.worldCenterOfMass, pinAxis = GoalStack.StandingAxis(p0, up), cupPlace = pinCom + pinAxis * GoalStack.Nested;
+            void PullsIf(bool expected, string what, Rigidbody piece, Vector3 com, float tilt, Vector3 velocity, GoalStack.Kind belowKind,
+                         Vector3 below, Vector3 axis)
+            {
+                Unpark(w, piece);
+                Pose(w, piece, false, 0f, tilt, com);
+                piece.linearVelocity = velocity;
+                bool pulled = GoalStack.InPullZone(piece, belowKind, below, axis, out float across);
+                ValidationUtil.Assert(pulled == expected, $"7. {what}: {(pulled ? "pulled" : "not pulled")} ({across:0.00} across), but it should {(expected ? "" : "not ")}be.");
+                checks++;
+            }
+            Vector3 near = cupPlace + up * 1.0f + w.side * 0.2f;
+            PullsIf(true, "a cup 1.0 above its place on a pin, 0.2 off, leaning 10", cd, near, 10f, Vector3.zero, GoalStack.Kind.Pin, pinCom, pinAxis);
+            PullsIf(true, "...falling at 20 u/s, as a cup dropped from 2 up does", cd, near, 10f, -up * 20f, GoalStack.Kind.Pin, pinCom, pinAxis);
+            PullsIf(false, $"...knocked sideways at {GoalStack.PullMaxDrift + 1f} u/s", cd, near, 10f, w.side * (GoalStack.PullMaxDrift + 1f),
+                    GoalStack.Kind.Pin, pinCom, pinAxis);
+            PullsIf(false, $"...falling at {GoalStack.PullMaxFall + 5f} u/s", cd, near, 10f, -up * (GoalStack.PullMaxFall + 5f), GoalStack.Kind.Pin, pinCom, pinAxis);
+            PullsIf(false, $"a cup {GoalStack.PullAcross + 0.1f:0.0} off its place's axis", cd, cupPlace + w.side * (GoalStack.PullAcross + 0.1f), 0f,
+                    Vector3.zero, GoalStack.Kind.Pin, pinCom, pinAxis);
+            PullsIf(false, $"a cup {GoalStack.PullAbove + 0.3f:0.0} above its place", cd, cupPlace + up * (GoalStack.PullAbove + 0.3f), 0f,
+                    Vector3.zero, GoalStack.Kind.Pin, pinCom, pinAxis);
+            PullsIf(false, $"a cup leaning {GoalStack.PullTilt + 10f:0}", cd, cupPlace + up * 0.5f, GoalStack.PullTilt + 10f, Vector3.zero,
+                    GoalStack.Kind.Pin, pinCom, pinAxis);
+            PullsIf(false, "a pin over a pin (it does not nest)", pd, cupPlace + up * 0.5f, 0f, Vector3.zero, GoalStack.Kind.Pin, pinCom, pinAxis);
+            PullsIf(false, "a cup over the empty pocket (it does not nest)", cd, w.anchor.position + up * (GoalStack.PinInPocket + 0.5f), 0f,
+                    Vector3.zero, GoalStack.Kind.None, w.anchor.position, up);
+            PullsIf(true, "a pin over the empty pocket, 0.5 above its place", pd, w.anchor.position + up * (GoalStack.PinInPocket + 0.5f), 0f,
+                    Vector3.zero, GoalStack.Kind.None, w.anchor.position, up);
+            cd.isKinematic = true;
+            ValidationUtil.Assert(!GoalStack.InPullZone(cd, GoalStack.Kind.Pin, pinCom, pinAxis, out _), "7. A held cup (kinematic) is pulled.");
+            cd.isKinematic = false;
+            checks++;
+
+            ParkAll(w);
+            Restore(w, t3);
+            report.AppendLine($"  7. dropped 1.5 up, 0.15-0.3 off the axis: {closeCounted} of {closeDrops} counted (floor {CloseFloor}; 19 without the pull), " +
+                              $"{closeClipped} ended inside something; pulled: a piece near its place, " +
+                              "falling as dropped; not: knocked sideways, falling faster than a 3.2 drop, too far across, too high, leaning too far, " +
+                              "a pin on a pin, a cup on the empty pocket, held");
 
             // --- 6. A five-piece stack, left alone ---------------------------------------------------------
             ParkAll(w);
@@ -253,12 +366,16 @@ public static class PhysicalScoringValidation
             Rest fifth = Lower(w, p2, false, 0f, MaxUp(Solid(c1), up));
             Rigidbody[] stack = { p0, c0, p1, c1, p2 };
             var path = new float[stack.Length];
+            Rigidbody pulledInPlace = null;
             for (int i = 0; i < 1000; i++)
             {
                 Vector3[] was = stack.Select(rb => rb.worldCenterOfMass).ToArray();
-                Physics.Simulate(Dt);
+                Step();
                 for (int k = 0; k < stack.Length; k++) path[k] += (stack[k].worldCenterOfMass - was[k]).magnitude;
+                if (goal.Pulling != null && pulledInPlace == null) pulledInPlace = goal.Pulling;
             }
+            ValidationUtil.Assert(pulledInPlace == null, $"7. The goal pulled {pulledInPlace?.name}, a piece in its place in a stack left alone.");
+            checks++;
             ValidationUtil.Assert(path.Max() < Settled && goal.SeatedCount == 5,
                 $"6. Five pieces stacked and left 10 s: they moved {string.Join(" / ", path.Select(p => p.ToString("0.000")))} (allowed {Settled}), " +
                 $"and the goal counts {goal.DescribeStack()} (the fifth, pressed in: {fifth}).");
@@ -299,6 +416,12 @@ public static class PhysicalScoringValidation
             Counted("the top pin 0.2 across its cup", () => SetIn(p2, c1, GoalStack.Nested, 0.2f));
             report.AppendLine("  3. (on the five) counted: the tower bent 8 deg at each of its two lowest joints (16 at the top), the top pin " +
                               "0.3 into its cup, or 0.2 across it");
+
+            // --- 7, the rest: a stack knocked apart still comes apart (last: it scatters the five) ----------------
+            string knocked = Bump(w, stack, five, 9f, out _, out int stayed);
+            ValidationUtil.Assert(stayed <= 2, $"7. The five, {knocked}: the pull held them together.");
+            checks++;
+            report.AppendLine($"  7. the five, {knocked}; and none of them pulled while they stood in their places");
         }
         finally
         {

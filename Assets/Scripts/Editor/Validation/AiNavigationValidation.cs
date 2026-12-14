@@ -1118,22 +1118,28 @@ public static class AiNavigationValidation
         // The goal the menu item gives it to score that cup on is the nearest one a cup goes on — a
         // goal with a pin on top, as a cup goes over a pin — found here by where the goals' own
         // colliders are and what is standing in them, not by the anchors and the seat the tool reads.
-        // A goal somebody has chosen since is kept.
+        // A goal somebody has chosen since is kept. UNLESS a pin stands in that cup (12-13): the cup comes in WITH it,
+        // and the pin lands first (IntakePull), so the goal is the nearest one a pin goes in, one with no pin on top.
         fetch.FindProperty("pickUp").objectReferenceValue = cup;
         fetch.ApplyModifiedPropertiesWithoutUndo();
+        Rigidbody pinIn = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Rigidbody>())
+            .FirstOrDefault(r => r != cup && r.name.StartsWith("Pin", StringComparison.Ordinal) &&
+                                 (Flat(r.worldCenterOfMass) - cupAt).magnitude < 0.5f && r.worldCenterOfMass.y > cup.worldCenterOfMass.y);
         var standing = new List<Rigidbody>();
-        GoalStack[] takeACup = goals.Where(g =>
+        GoalStack[] takeIt = goals.Where(g =>
         {
             g.SeatedPieces(standing);
-            return standing.Count > 0 && standing[standing.Count - 1].name.StartsWith("Pin", StringComparison.Ordinal);
+            bool pinOnTop = standing.Count > 0 && standing[standing.Count - 1].name.StartsWith("Pin", StringComparison.Ordinal);
+            return pinIn != null ? !pinOnTop : pinOnTop;
         }).ToArray();
-        GoalStack nearest = takeACup.OrderBy(g => (Flat(SolidBounds(g.gameObject).center) - cupAt).sqrMagnitude).FirstOrDefault();
+        string wants = pinIn != null ? $"with no pin on top, for '{pinIn.name}' standing in the cup, which lands first" : "with a pin on top, for a cup to go over";
+        GoalStack nearest = takeIt.OrderBy(g => (Flat(SolidBounds(g.gameObject).center) - cupAt).sqrMagnitude).FirstOrDefault();
         Hold(goals.Length >= 3 && nearest != null,
-            $"{name}: expected at least three goals on the field and one with a pin on top for a cup to go over; found {goals.Length} goals, {takeACup.Length} with a pin on top");
+            $"{name}: expected at least three goals on the field and one {wants}; found {goals.Length} goals, {takeIt.Length} of them");
         AddTestAiRobot.Add(scene, out _, out _, false, false, true);
         var scores = new SerializedObject(spawner);
         Hold(scores.FindProperty("scoreOn").objectReferenceValue == nearest,
-            $"{name}: the test AI robot should be given goal '{nearest.name}' to score on, the one with a pin on top nearest cup '{cup.name}'; " +
+            $"{name}: the test AI robot should be given goal '{nearest?.name}' to score on, the one {wants} nearest cup '{cup.name}'; " +
             $"it was given '{(scores.FindProperty("scoreOn").objectReferenceValue != null ? scores.FindProperty("scoreOn").objectReferenceValue.name : "nothing")}'");
         GoalStack another = goals.First(g => g != nearest);
         scores.FindProperty("scoreOn").objectReferenceValue = another;

@@ -251,6 +251,9 @@ public class RobotSpawner : MonoBehaviour
         consecutiveDeadline = 0f;
         consecutiveResets = 0;
         gaveUp = false;
+
+        // Its match load to start with, now its alliance is known (an AI robot's spawner sets it first).
+        MatchPreload.Add(robot);
     }
 
     // A spawner that only PLACES AND WATCHES `robot` — one something else instantiated, which today

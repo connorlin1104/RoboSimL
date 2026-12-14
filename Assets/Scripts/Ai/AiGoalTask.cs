@@ -46,9 +46,15 @@ using static MatchRules;
 // Every AI robot has one (AiRobot.MakeAi adds it). Off until Begin. It runs before AiPickup and
 // AiScore each physics step.
 //
+// FIELD STACKS (Connor 12-13: "irl its better to grab a stack"): a standing piece with one piece nested on it (a
+// pin in a cup, 16 at the start) is ONE candidate, fetched by its bottom piece. The floor intake takes it whole
+// (IntakePull: what rides on the piece it catches comes with it), and v3 lands the stack turned over: the top
+// piece first, turned over, then the bottom one, turned over (AiPieceProbe.RunBatchStacks, 12-13: a stack each
+// way up, cup and pin, four in all: each came in whole in one pickup and scored both pieces, each turned over).
+// The price counts both pieces, as for two held.
+//
 // NOT YET: one piece a trip (it does not go for a second while holding one); a piece with another
-// on it or in it, and a leaning piece, are left alone; the match clock, Toggles, match loads and the
-// other robots are slices 3d to 3g.
+// on it or in it (but a two-piece field stack's bottom), and a leaning piece, are left alone.
 [DefaultExecutionOrder(-30)]
 [DisallowMultipleComponent]
 public class AiGoalTask : MonoBehaviour, AiChooser.ITask
@@ -176,6 +182,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
     private readonly List<Rigidbody> bodies = new List<Rigidbody>();
     private readonly List<Bounds> bodyBounds = new List<Bounds>();
     private readonly List<Rigidbody> candidates = new List<Rigidbody>();    // the pieces, in pieceData's order
+    private readonly List<Rigidbody> candidateOn = new List<Rigidbody>();   // ...and the piece nested on each, a field stack's top
     private readonly List<Vector2> candidateAlong = new List<Vector2>();    // ...and the line each way 0 comes in along
     private readonly List<AiGoalChoice.Piece> pieceData = new List<AiGoalChoice.Piece>();
     private readonly List<GoalStack> goals = new List<GoalStack>();
@@ -260,7 +267,8 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
             Rate = choice.Rate,
             Points = choice.Points + (pair ? choice.FollowPoints : 0),
             Seconds = choice.Seconds + (pair ? choice.FollowSeconds : 0f),
-            What = $"{candidates[choice.Piece].name} onto {goals[choice.Goal].name}" + (pair ? $", then {candidates[choice.FollowPin].name} on it" : ""),
+            What = $"{candidates[choice.Piece].name}{(candidateOn[choice.Piece] != null ? $" with {candidateOn[choice.Piece].name} in it" : "")} onto {goals[choice.Goal].name}" +
+                   (pair ? $", then {candidates[choice.FollowPin].name} on it" : ""),
         };
     }
 
@@ -360,17 +368,21 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         Tries = 0;
         Plan = choice;
         Piece = piece;
-        chosen = piece;
+        // A stack is fetched by its bottom piece, but its top one lands first: the floor intake catches the top one
+        // after the piece it rides on, and each catch enters slot 0. So that is the piece the goal was chosen for.
+        Rigidbody landsFirst = candidateOn[choice.Piece] != null ? candidateOn[choice.Piece] : piece;
+        chosen = landsFirst;
         Goal = goals[choice.Goal];
         LandsAs = choice.LandsAs;
         Predicted = choice.LandsAs;
-        predictedFor = piece;
+        predictedFor = landsFirst;
         Points = choice.Points;
         along = choice.Against ? -candidateAlong[choice.Piece] : candidateAlong[choice.Piece];
         string follow = choice.FollowPin >= 0
             ? $", then {candidates[choice.FollowPin].name} on it for {choice.FollowPoints} more ({choice.Rate:F2} a second for the two)"
             : $" ({choice.Rate:F2} a second)";
-        Say($"chose {piece.name} for {Goal.name}, to land {Describe(LandsAs)}{(pieceData[choice.Piece].Lying ? $" (lying: coming in from its {(choice.Against ? "far" : "near")} end)" : "")}: " +
+        Rigidbody stackTop = candidateOn[choice.Piece];
+        Say($"chose {piece.name}{(stackTop != null ? $" with {stackTop.name} in it (a stack, taken whole: {stackTop.name} lands first)" : "")} for {Goal.name}, to land {Describe(LandsAs)}{(pieceData[choice.Piece].Lying ? $" (lying: coming in from its {(choice.Against ? "far" : "near")} end)" : "")}: " +
             $"{Points} points in {choice.Seconds:F1} s{follow}");
         Fetch();
     }
@@ -741,11 +753,13 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         ReadGoals();
         candidates.Clear();
         candidateAlong.Clear();
+        candidateOn.Clear();
         pieceData.Clear();
         if (heldAt >= 0)
         {
             candidates.Add(held.Count > 0 ? held[0] : null);
             candidateAlong.Add(Vector2.zero);
+            candidateOn.Add(null);
             pieceData.Add(heldPiece);
         }
 
@@ -804,10 +818,13 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
             Vector3 at = AiPickup.Where(p);
             if (!floorFoot[i]) continue;
             current = i;
-            if (IsLeftAlone(p, at) || Stacked(i)) continue;
+            if (IsLeftAlone(p, at)) continue;
+            int on = NestedOnIt(i);     // a field stack's top: the stack is fetched whole, by its bottom piece
+            if (on == -2 || (on < 0 && Stacked(i))) continue;
             float tilt = GoalStack.TiltFrom(p, Vector3.up);
             bool lying = tilt > lyingFrom;
             if (!lying && tilt > standingWithin) continue;
+            if (on >= 0 && lying) continue;
 
             var data = new AiGoalChoice.Piece { Lying = lying, SecondsAlong = float.PositiveInfinity, SecondsAgainst = float.PositiveInfinity };
             Vector2 flat = Flat(at), axis = Vector2.zero;
@@ -823,7 +840,17 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
             }
             else
             {
-                if (!PieceHalves.TryStackPiece(p, Vector3.up, out data.Read)) continue;
+                if (on >= 0)
+                {
+                    // How a field stack lands, as AiPieceProbe.RunBatchStacks measured it (12-13).
+                    if (!PieceHalves.TryStackPiece(bodies[on], Vector3.up, out StackPiece topRead) ||
+                        !PieceHalves.TryStackPiece(p, Vector3.up, out StackPiece bottomRead)) continue;
+                    data.Whole = true;
+                    data.HasThen = true;
+                    data.Read = AiGoalValue.TurnedOver(topRead);
+                    data.Then = AiGoalValue.TurnedOver(bottomRead);
+                }
+                else if (!PieceHalves.TryStackPiece(p, Vector3.up, out data.Read)) continue;
                 // Straight in from where it is, if that works; otherwise along the nearest line that does.
                 Vector2 straight = (flat - from).sqrMagnitude > 1e-4f ? (flat - from).normalized : driver.Forward;
                 if (CanComeIn(flat, straight, mouthAhead, standBack))
@@ -841,11 +868,37 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
             if (float.IsInfinity(data.SecondsAlong) && float.IsInfinity(data.SecondsAgainst)) continue;
             candidates.Add(p);
             candidateAlong.Add(axis);
+            candidateOn.Add(on >= 0 ? bodies[on] : null);
             pieceData.Add(data);
         }
     }
 
     // A piece in or on another, or with another in or on it: left alone (picked up, both may come).
+    // The piece standing nested on piece i, when i is the bottom of a two-piece field stack (a pin in a cup, 16 at the
+    // start): -1 if nothing stands on it; -2 if it is no such bottom (it stands on something itself, or the stack is
+    // taller than the floor intake holds). Such a stack comes into the intake whole (IntakePull: what rides on the
+    // piece it catches comes with it).
+    private int NestedOnIt(int i)
+    {
+        Rigidbody p = bodies[i];
+        Vector3 at = AiPickup.Where(p);
+        int top = -1;
+        for (int k = 0; k < bodies.Count; k++)
+        {
+            if (k == i) continue;
+            Rigidbody o = bodies[k];
+            if (Flat(AiPickup.Where(o) - at).sqrMagnitude > 1f) continue;
+            if (GoalStack.InPlaceOn(p, o)) return -2;
+            if (GoalStack.InPlaceOn(o, p)) top = k;
+        }
+        if (top < 0) return -1;
+        if (floorIntake.maxHeld < 2) return -2;
+        Vector3 topAt = AiPickup.Where(bodies[top]);
+        for (int k = 0; k < bodies.Count; k++)
+            if (k != top && k != i && Flat(AiPickup.Where(bodies[k]) - topAt).sqrMagnitude <= 1f && GoalStack.InPlaceOn(bodies[k], bodies[top])) return -2;
+        return top;
+    }
+
     private bool Stacked(int i)
     {
         Rigidbody p = bodies[i];

@@ -354,7 +354,14 @@ public static class AiPickupSessionValidation
         Vector2 mouthAt = FromRobot(Mouth());
         float mouthWide = MouthWidth();
         Note($"AI robot at ({spawnedAt.x:F2}, {spawnedAt.y:F2}); floor intake '{ground.name}', mouth {mouthAt.x:F2} to the right of the middle of its wheels and {mouthAt.y:F2} ahead, {mouthWide:F2} wide; " +
-             $"cup '{cup.name}' at ({home.x:F2}, {home.y:F2}){(rider != null ? $" with '{rider.name}' standing on it" : "")}; central goal at ({post.x:F2}, {post.y:F2})");
+             $"cup '{cup.name}' at ({home.x:F2}, {home.y:F2}){(rider != null ? $" with '{rider.name}' standing on it, taken out of play" : "")}; central goal at ({post.x:F2}, {post.y:F2})");
+        // This is about fetching a cup. One with a pin standing in it comes in WITH the pin (IntakePull, 12-13), so the
+        // pin is taken out of play: the test arranging the field.
+        if (rider != null)
+        {
+            rider.isKinematic = true;
+            rider.position = new Vector3(40f, floor + 1f, 40f);
+        }
         // The straight line from the robot to the cup has to have the goal on it, or the first run
         // is not the run it says it is.
         float goalOffLine = Mathf.Abs(Vector2.Dot(post - spawnedAt, new Vector2((home - spawnedAt).normalized.y, -(home - spawnedAt).normalized.x)));

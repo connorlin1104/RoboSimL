@@ -17,7 +17,7 @@ L=Logs/validate; mkdir -p $L
 
 # Edit-mode checks. PhysicsEngine goes first: if physics is off, nothing after it means anything.
 EDIT="PhysicsEngineValidation.RunBatchValidate AiGoalValueValidation.RunBatchValidate AiGoalTaskValidation.RunBatchValidate AiToggleTaskValidation.RunBatchValidate AiLoadTaskValidation.RunBatchValidate
-AiBlockTaskValidation.RunBatchValidate AiChooserValidation.RunBatchValidate
+AiBlockTaskValidation.RunBatchValidate AiChooserValidation.RunBatchValidate AiTwoVsTwoSessionValidation.RunBatchValidate
 AiInputIsolationValidation.RunBatchValidate
 AiNavigationValidation.RunBatchValidate CascadeBuilderValidation.RunBatchValidate
 ChainBuilderValidation.RunBatchValidate ChassisLeanValidation.RunBatchValidate
@@ -54,7 +54,7 @@ AiDriveSessionValidation.RunBatchStuck AiPickupSessionValidation.RunBatch
 AiScoreSessionValidation.RunBatch MatchPlaySessionValidation.RunBatch
 MatchClockSessionValidation.RunBatch AiGoalTaskSessionValidation.RunBatch AiToggleTaskSessionValidation.RunBatch AiLoadTaskSessionValidation.RunBatch
 AiBlockTaskSessionValidation.RunBatch AiChooserSessionValidation.RunBatch AiPinSessionValidation.RunBatch
-AiFollowSessionValidation.RunBatch"
+AiFollowSessionValidation.RunBatch AiTwoVsTwoSessionValidation.RunBatch"
 
 free_pct() { memory_pressure 2>/dev/null | awk -F': ' '/free percentage/ {print int($2)}'; }
 wait_for_memory() {   # up to 10 minutes for 15% free memory; give up rather than swap the Mac to death

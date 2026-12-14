@@ -56,6 +56,16 @@ public static class PhysicalScoringProbe
         public int iterations;              // solver position iterations per piece (velocity = 1/6 of it); 0 = the project's 6/1
     }
 
+    // One physics step as Play takes it: the goal's pull first (GoalStack.StepPull, its FixedUpdate in Play), then
+    // the simulation. PullOff leaves the pull out, to see what the colliders do on their own.
+    internal static bool PullOff;
+    private static GoalStack pullGoal;
+    internal static void Step()
+    {
+        if (!PullOff && pullGoal != null) pullGoal.StepPull(Dt);
+        Physics.Simulate(Dt);
+    }
+
     internal static readonly Variant AsSaved = new Variant { name = "saved", label = "the scene as saved", asSaved = true };
 
     private static readonly Variant[] Variants =
@@ -162,7 +172,7 @@ public static class PhysicalScoringProbe
         EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
         Physics.simulationMode = SimulationMode.Script;
         World w = Setup(v);
-        for (int i = 0; i < 150; i++) Physics.Simulate(Dt);   // let the freshly loaded field fall asleep
+        for (int i = 0; i < 150; i++) Step();   // let the freshly loaded field fall asleep
 
         var sb = new StringBuilder($"=== {v.name}: {v.label} ===\n");
         sb.AppendLine($"  goal {w.goalName}. In it at the start of the saved field: {w.fieldStart}");
@@ -228,7 +238,7 @@ public static class PhysicalScoringProbe
             Vector3[] pos = stack.Select(rb => rb.worldCenterOfMass).ToArray();
             Quaternion[] rot = stack.Select(rb => rb.rotation).ToArray();
             if (i == 800) stillClock.Start();
-            Physics.Simulate(Dt);
+            Step();
             for (int k = 0; k < 5; k++)
             {
                 path[k] += (stack[k].worldCenterOfMass - pos[k]).magnitude;
@@ -291,6 +301,7 @@ public static class PhysicalScoringProbe
         if (goal == null) throw new InvalidOperationException("SampleScene has no neutral goal with a stack anchor.");
 
         var w = new World { goal = goal, goalName = goal.name, anchor = goal.stackAnchor };
+        pullGoal = goal;
         w.up = w.anchor.up;
         w.side = Vector3.ProjectOnPlane(Vector3.right, w.up).normalized;
         w.lean = Vector3.Cross(w.up, w.side).normalized;
@@ -650,7 +661,7 @@ public static class PhysicalScoringProbe
 
     // --- Lowering, dropping, bumping --------------------------------------------------------------
 
-    private static Rest LowerAndPark(World w, Rigidbody rb, bool flipped, float roll, float targetTop)
+    internal static Rest LowerAndPark(World w, Rigidbody rb, bool flipped, float roll, float targetTop)
     {
         Rest r = Lower(w, rb, flipped, roll, targetTop);
         Park(w, rb);
@@ -672,7 +683,7 @@ public static class PhysicalScoringProbe
             Vector3 before = rb.worldCenterOfMass;
             rb.linearVelocity = -w.up * LowerSpeed;
             rb.angularVelocity = Vector3.zero;
-            Physics.Simulate(Dt);
+            Step();
             float went = Vector3.Dot(before - rb.worldCenterOfMass, w.up);
             blocked = went < 0.3f * LowerSpeed * Dt ? blocked + 1 : 0;
         }
@@ -753,7 +764,7 @@ public static class PhysicalScoringProbe
     }
 
     // A kinematic box, robot-sized across, driven through the stack at its third piece's height.
-    private static string Bump(World w, Rigidbody[] stack, Snap[] t5, float speed, out double msPerStep, out int inPlace)
+    internal static string Bump(World w, Rigidbody[] stack, Snap[] t5, float speed, out double msPerStep, out int inPlace)
     {
         ParkAll(w);
         Restore(w, t5);
@@ -772,7 +783,7 @@ public static class PhysicalScoringProbe
         for (int i = 1; i <= travel + 200; i++)
         {
             if (i <= travel) body.MovePosition(start - w.side * (speed * Dt * i));
-            Physics.Simulate(Dt);
+            Step();
             foreach (Rigidbody rb in stack) peak = Mathf.Max(peak, rb.linearVelocity.magnitude);
         }
         msPerStep = clock.Elapsed.TotalMilliseconds / (travel + 200);
@@ -810,7 +821,7 @@ public static class PhysicalScoringProbe
         Pose(w, pin, false, 0f, 0f, w.anchor.position + w.up * (seat + fall - inside));
         List<Collider> mine = Solid(pin);
         foreach (Collider c in mine) c.enabled = false;
-        for (int i = 0; i < ghostSteps; i++) Physics.Simulate(Dt);
+        for (int i = 0; i < ghostSteps; i++) Step();
         foreach (Collider c in mine) c.enabled = true;
         Physics.SyncTransforms();
         var others = new List<Collider>(w.goalColliders);
@@ -863,14 +874,14 @@ public static class PhysicalScoringProbe
     // rotation locked (held rigidly) until something stops it, then let go. `gives` lets contacts push it
     // sideways while it is held (the robot yields); otherwise it is pinned in X/Z (the robot does not).
     internal static Drop LowerThenRelease(World w, Rigidbody piece, Snap[] under, float seat, float targetTop, float off,
-                                         bool gives, out float stoppedAt)
+                                         bool gives, out float stoppedAt, bool flipped = false, float roll = 0f)
     {
         if (Vector3.Angle(w.up, Vector3.up) > 1f)
             throw new InvalidOperationException("LowerThenRelease pins X/Z, so it needs a goal standing straight up.");
         ParkAll(w);
         Restore(w, under);
         Unpark(w, piece);
-        Pose(w, piece, false, 0f, 0f, w.anchor.position + w.up * (targetTop - Vector3.Dot(w.anchor.position, w.up) + 3f) + w.side * off);
+        Pose(w, piece, flipped, roll, 0f, w.anchor.position + w.up * (targetTop - Vector3.Dot(w.anchor.position, w.up) + 3f) + w.side * off);
         piece.transform.position -= w.up * (MinUp(Solid(piece), w.up) - (targetTop + 0.05f));
         Physics.SyncTransforms();
         piece.constraints = gives
@@ -881,7 +892,7 @@ public static class PhysicalScoringProbe
         {
             Vector3 before = piece.worldCenterOfMass;
             piece.linearVelocity = Vector3.ProjectOnPlane(piece.linearVelocity, w.up) - w.up * LowerSpeed;
-            Physics.Simulate(Dt);
+            Step();
             float went = Vector3.Dot(before - piece.worldCenterOfMass, w.up);
             blocked = went < 0.3f * LowerSpeed * Dt ? blocked + 1 : 0;
         }
@@ -999,14 +1010,14 @@ public static class PhysicalScoringProbe
 
     // --- Small helpers ----------------------------------------------------------------------------
 
-    private static int RunUntilQuiet(List<Rigidbody> watch, int max, out bool still, Action each)
+    internal static int RunUntilQuiet(List<Rigidbody> watch, int max, out bool still, Action each)
     {
         var pos = watch.Select(rb => rb.worldCenterOfMass).ToArray();
         var rot = watch.Select(rb => rb.rotation).ToArray();
         int quiet = 0;
         for (int i = 1; i <= max; i++)
         {
-            Physics.Simulate(Dt);
+            Step();
             each?.Invoke();
             bool calm = true;
             for (int k = 0; k < watch.Count; k++)
@@ -1049,7 +1060,7 @@ public static class PhysicalScoringProbe
         Physics.SyncTransforms();
     }
 
-    private static void Unpark(World w, Rigidbody rb)
+    internal static void Unpark(World w, Rigidbody rb)
     {
         w.parked.Remove(rb);
         rb.constraints = RigidbodyConstraints.None;
@@ -1060,7 +1071,7 @@ public static class PhysicalScoringProbe
 
     private static IEnumerable<Rigidbody> Probe(World w) => w.pins.Concat(w.cups);
 
-    private static List<Rigidbody> Active(World w) => Probe(w).Where(rb => !w.parked.Contains(rb)).ToList();
+    internal static List<Rigidbody> Active(World w) => Probe(w).Where(rb => !w.parked.Contains(rb)).ToList();
 
     internal static Snap[] Take(params Rigidbody[] bodies) => bodies.Select(rb => new Snap
         { rb = rb, pos = rb.transform.position, rot = rb.transform.rotation, com = rb.worldCenterOfMass }).ToArray();

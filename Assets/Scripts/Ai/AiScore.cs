@@ -24,7 +24,8 @@ using UnityEngine;
 //      so the lift pressing down locks it in, and the cup and pin shapes guide it the last bit. A
 //      held piece is solid to the field (HeldPieceProxies), so the goal really does stop it.
 //   7. LET GO. The scoring intake runs backwards while the lift goes up, until it is empty and
-//      back at the height it came in at, clear of the stack.
+//      back at the height it came in at, clear of the stack. Holding two, one at a time with the
+//      lift still: the bottom one goes, the next is lowered to its place on it (6 again), and goes.
 //   8. LEAVE, then STOW. Forward until the lift can come down clear of the goal; then the lift
 //      down and the wrist back.
 //   9. CONFIRM. It has scored when the GOAL says every piece it let go of is in its place — not
@@ -188,6 +189,7 @@ public class AiScore : MonoBehaviour
     private float mouthToLead;      // the lead's height above the intake's mouth while it is held
     private float lowest;           // Lowering: the lowest the lead has been, and when it got there
     private float lowestAt;
+    private int holdingAtDrop;      // Dropping: how many the scoring intake held as the piece now going began to go
     private bool inGoal;            // from lowering until the lift is back up clear of the stack
     private Vector3 clearOf;        // Leaving: where the robot's nose has to get to
     private float since;            // when the step it is on began
@@ -428,7 +430,8 @@ public class AiScore : MonoBehaviour
         if (above <= 0f || Time.time - lowestAt > stoppedFor)
         {
             liftMotor.SetInput(0f);
-            scoringIntake.HeldPieces(pieces);
+            if (pieces.IndexOf(lead) <= 0) scoringIntake.HeldPieces(pieces);   // not for a later piece: pieces keeps those let go
+            holdingAtDrop = scoringIntake.HeldCount;
             Enter(ScoreState.Dropping);
             return;
         }
@@ -438,12 +441,30 @@ public class AiScore : MonoBehaviour
     // Outtake while the lift goes up, as a real one does: the pieces stay where the goal holds them
     // and the intake comes up off them. Done once it is empty and back up at the height it backed in
     // at, so it can pull away over the stack.
+    //
+    // Holding two, ONE AT A TIME, as a driver does: the lift held still while either is in the intake; the
+    // bottom one let go, then the next lowered to ITS place, on the place the first was lowered to (not on
+    // the first itself, which may still be falling into it), and let go there. IntakePull lets go of one
+    // piece each ejectInterval (0.2 s), so with the lift rising as it let go, the second rode up in that
+    // time: a cup on a pin left the intake 1.0 above its place, tumbling, and stuck wedged on the pin's tip,
+    // leaning 30 (AiGoalTaskSession field stack, 12-13).
     private void LetGo()
     {
         if (scoringIntake.HeldCount > 0)
         {
+            if (scoringIntake.HeldCount < holdingAtDrop)
+            {
+                Run(scoringIntake, 0f);
+                Rigidbody below = lead;
+                lead = pieces[pieces.Count - scoringIntake.HeldCount];
+                seat += Goal.stackAnchor.up * GoalStack.NestedHeight(GoalStack.KindOf(below));
+                lowest = scoringIntake.CarriedCenter(lead).y;
+                lowestAt = Time.time;
+                Enter(ScoreState.Lowering);
+                return;
+            }
             Run(scoringIntake, -1f);
-            liftMotor.SetInput(liftWhileLettingGo);
+            liftMotor.SetInput(pieces.Count > 1 ? 0f : liftWhileLettingGo);
             return;
         }
         Run(scoringIntake, 0f);

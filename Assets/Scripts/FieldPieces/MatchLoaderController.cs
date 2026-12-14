@@ -207,7 +207,8 @@ public class MatchLoaderController : MonoBehaviour
     // Spawns exactly ONE match load at the anchor position, leaning by spawnTilt, made into `kind`
     // (MatchLoadShaper: the prefab is a stack; a pin or a cup alone loses the other piece, and a piece
     // the wrong way up is turned end for end). Manual spawns add extraHeight straight up so the load
-    // drops into a waiting robot. Public for the validator; the game spawns through SpawnSingleMatchLoad.
+    // drops into a waiting robot. Public for the validator and for MatchPreload (each robot's pin to start
+    // with); the loader's own loads go through SpawnSingleMatchLoad.
     public GameObject Spawn(MatchLoadKind kind, float extraHeight)
     {
         if (spawnPoint == null || elementPrefab == null) return null;

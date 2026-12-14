@@ -220,6 +220,20 @@ public static class FieldSceneSettings
 // under the red score; at 0:00 the buzzer stops every robot and the final score comes up (MatchClock).
 // Off: free drive with no clock, as before the clock existed. Read as the field wakes, so flipping it
 // takes effect on the next Drive.
+// Every robot starts the match holding its alliance's pin in its floor intake (MatchPreload, Connor 12-13).
+// Not in the menus yet. The older Play sessions switch it off, so they start empty as they were written to.
+public static class MatchPreloadSettings
+{
+    public const string PrefKey = "MatchPreload";
+    public const bool DefaultOn = true;
+
+    public static bool On
+    {
+        get => SettingsPrefs.GetBool(PrefKey, DefaultOn);
+        set => SettingsPrefs.SetBool(PrefKey, value);
+    }
+}
+
 public static class MatchTimerSettings
 {
     public const string PrefKey = "MatchTimer";

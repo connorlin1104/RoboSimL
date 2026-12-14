@@ -43,8 +43,20 @@ public static class AiPieceProbe
 
     static AiPieceProbe() => Register(Name, Session, Restore, 2400);
 
+    private const string StacksOnlyKey = Name + ".StacksOnly";
+
     public static void RunBatch()
     {
+        SessionState.SetBool(StacksOnlyKey, false);
+        StartAiSession(Name);
+        Begin(Name);
+    }
+
+    // Only the field stacks (Connor 12-13: "irl its better to grab a stack"): what v3 does with a cup standing with
+    // a pin in it, as 16 stand on the field.
+    public static void RunBatchStacks()
+    {
+        SessionState.SetBool(StacksOnlyKey, true);
         StartAiSession(Name);
         Begin(Name);
     }
@@ -239,9 +251,10 @@ public static class AiPieceProbe
         Claim(central.SeatedCount == 0, $"the central goal is empty once its pin is parked ({central.DescribeStack()})");
 
         var cases = new List<Case>();
+        bool stacksOnly = SessionState.GetBool(StacksOnlyKey, false);
 
         // The pin, every way, onto the emptied central goal.
-        foreach (Pose pose in Poses)
+        foreach (Pose pose in stacksOnly ? new Pose[0] : Poses)
         {
             var c = new Case { piece = "pin", pose = pose.label };
             foreach (object _ in Try(c, pin, Look.Yellow, pose, spot, central)) yield return null;
@@ -251,12 +264,15 @@ public static class AiPieceProbe
 
         // The cup, every way, onto the goal's own pin, stood back on it by the probe. The tried pin
         // goes to lie on open floor beside where the goal's pin was parked.
-        foreach (object _ in Clear()) yield return null;
-        OnFloor(pin, open[1] + new Vector2(0f, 2.5f), Quaternion.FromToRotation(MarkedEnd(pin, Look.Yellow), Vector3.right) * pin.rotation);
-        bool stood = PutOn(central, goalPin);
-        foreach (object _ in Hold(Settle)) yield return null;
-        Claim(stood && central.SeatedCount == 1 && central.IsSeated(goalPin), $"the probe stands the goal's own pin back on the central goal ({central.DescribeStack()})");
-        foreach (Pose pose in Poses)
+        if (!stacksOnly)
+        {
+            foreach (object _ in Clear()) yield return null;
+            OnFloor(pin, open[1] + new Vector2(0f, 2.5f), Quaternion.FromToRotation(MarkedEnd(pin, Look.Yellow), Vector3.right) * pin.rotation);
+            bool stood = PutOn(central, goalPin);
+            foreach (object _ in Hold(Settle)) yield return null;
+            Claim(stood && central.SeatedCount == 1 && central.IsSeated(goalPin), $"the probe stands the goal's own pin back on the central goal ({central.DescribeStack()})");
+        }
+        foreach (Pose pose in stacksOnly ? new Pose[0] : Poses)
         {
             if (central.SeatedCount != 1 || !central.IsSeated(goalPin))
             {
@@ -271,9 +287,117 @@ public static class AiPieceProbe
             Note(Line(c));
         }
 
-        var table = new StringBuilder("THE FLIP MAP (marked half = a pin's yellow, a cup's opaque)\n");
-        foreach (Case c in cases) table.AppendLine("  " + Line(c));
-        Note(table.ToString());
+        if (cases.Count > 0)
+        {
+            var table = new StringBuilder("THE FLIP MAP (marked half = a pin's yellow, a cup's opaque)\n");
+            foreach (Case c in cases) table.AppendLine("  " + Line(c));
+            Note(table.ToString());
+        }
+
+        // The field stacks, every way up, onto the emptied central goal.
+        var stacks = new List<string>();
+        foreach (bool opaqueUp in new[] { true, false })
+            foreach (bool yellowUp in new[] { true, false })
+                foreach (object line in TryStack(cup, pin, goalPin, opaqueUp, yellowUp, spot, open[1], central))
+                {
+                    if (line is string done) { stacks.Add(done); Note(done); }
+                    yield return null;
+                }
+        Note("FIELD STACKS (marked half = a pin's yellow, a cup's opaque)\n  " + string.Join("\n  ", stacks));
+    }
+
+    // A field stack: a cup standing, a pin in its upper end, each either way up. The robot is sent for the CUP:
+    // what it ends up holding and in which order, then how each piece lands on the emptied goal. Yields its
+    // report line last.
+    private static IEnumerable TryStack(Rigidbody cup, Rigidbody pin, Rigidbody goalPin, bool opaqueUp, bool yellowUp,
+                                        Vector2 spot, Vector2 park, GoalStack goal)
+    {
+        string pose = $"cup opaque {(opaqueUp ? "up" : "down")}, pin yellow {(yellowUp ? "up" : "down")}";
+        Doing = "stack, " + pose;
+        foreach (object _ in Clear()) yield return null;
+        for (int i = 0; i < 4 && (ground.HeldCount > 0 || scoring.HeldCount > 0); i++)
+        {
+            ground.EjectOneNow();
+            scoring.EjectOneNow();
+            foreach (object _ in Hold(0.5f)) yield return null;
+        }
+        var on = new List<Rigidbody>();
+        goal.SeatedPieces(on);
+        int k = 0;
+        foreach (Rigidbody rb in on) OnFloor(rb, park + new Vector2(0f, 2.5f * k++), rb.rotation);
+        if (goalPin != null && !on.Contains(goalPin) && (Flat(goalPin.worldCenterOfMass) - Flat(goal.stackAnchor.position)).magnitude < 3f)
+            OnFloor(goalPin, park - new Vector2(0f, 2.5f), goalPin.rotation);
+        // Laid ahead of wherever the robot is now: a refused score leaves it parked on the last spot.
+        List<Vector2> here = OpenSpots(Flat(WheelMiddle(ai)), FacingOf(ai));
+        if (here.Count > 0) spot = here[0];
+        Lay(cup, Look.Opaque, spot, opaqueUp ? Poses[0] : Poses[1], Flat(WheelMiddle(ai)));
+        foreach (object _ in Hold(Settle)) yield return null;
+        Quaternion pinTurn = Quaternion.FromToRotation(MarkedEnd(pin, Look.Yellow), yellowUp ? Vector3.up : Vector3.down) * pin.rotation;
+        Vector3 seat = cup.worldCenterOfMass + GoalStack.StandingAxis(cup, Vector3.up) * GoalStack.Nested;
+        PutAtRest(pin, Flat(seat), seat.y + 0.03f, pinTurn);
+        foreach (object _ in Hold(Settle)) yield return null;
+        string line = $"{pose}: laid {(GoalStack.InPlaceOn(pin, cup) ? "nested" : "NOT nested")}";
+
+        float started = Time.time;
+        picker.PickUp(cup);
+        while ((picker.State == AiPickup.PickupState.Approaching || picker.State == AiPickup.PickupState.Closing) && Time.time - started < FetchSeconds)
+            yield return null;
+        if (picker.State == AiPickup.PickupState.Approaching || picker.State == AiPickup.PickupState.Closing) picker.Cancel();
+        line += $"; pickup {picker.State}/{picker.Why} in {Time.time - started:F1} s";
+        // The pin, as the cup is caught, and with the floor intake left running (AiPickup stops it the moment the cup is in).
+        Vector3 fromMouth = pin.worldCenterOfMass - ground.MouthCentre;
+        line += $"; the pin then {IntakePull.CarrierOf(pin)?.name ?? "loose"}, {fromMouth.magnitude:F2} from the mouth, {FromRobot(fromMouth).Split(' ')[0]}, " +
+                $"moving {pin.linearVelocity.magnitude:F1}";
+        float ran = 0f;
+        if (IntakePull.CarrierOf(cup) == ground && IntakePull.CarrierOf(pin) == null)
+        {
+            ground.intakeMotor.SetInput(GrabInput(ground));
+            float from = Time.time;
+            while (Time.time - from < 1.5f && IntakePull.CarrierOf(pin) == null) yield return null;
+            ran = Time.time - from;
+            ground.intakeMotor.SetInput(0f);
+            line += $"; intake left running: the pin {(IntakePull.CarrierOf(pin) == ground ? $"caught after {ran:F2} s" : $"NOT caught in {ran:F1} s, " + $"{(pin.worldCenterOfMass - ground.MouthCentre).magnitude:F2} from the mouth")}";
+        }
+        foreach (object _ in Hold(1f)) yield return null;   // a second piece may still be coming in
+        var held = new List<Rigidbody>();
+        ground.HeldPieces(held);
+        line += $"; the floor intake holds {Describe(held, pin)}";
+        if (held.Count == 0) { yield return line; yield break; }
+
+        started = Time.time;
+        bool setOff = scorer.ScoreOn(goal);
+        string inScoring = "";
+        var scoringHeld = new List<Rigidbody>();
+        while (scorer.Busy && Time.time - started < ScoreSeconds)
+        {
+            if (inScoring.Length == 0)
+            {
+                scoring.HeldPieces(scoringHeld);
+                if (scoringHeld.Count == held.Count) inScoring = Describe(scoringHeld, pin);
+            }
+            yield return null;
+        }
+        if (scorer.Busy) scorer.Cancel();
+        line += $"; the scoring intake held {(inScoring.Length > 0 ? inScoring : "not both")}; score {(setOff ? "" : "REFUSED ")}{scorer.State}/{scorer.Why} in {Time.time - started:F1} s";
+        foreach (object _ in Hold(2f)) yield return null;
+        var stack = new List<MatchRules.StackPiece>();
+        PieceHalves.ReadGoal(goal, stack);
+        MatchRules.GoalScore s = MatchRules.ScoreGoal(stack, Alliance.None);
+        yield return line + $"; the goal: {goal.DescribeStack()}; pin {Landed(goal, pin, Look.Yellow)}, cup {Landed(goal, cup, Look.Opaque)}; " +
+                     $"it shows red {s.Red}, blue {s.Blue}, yellow halves {s.YellowHalves}";
+    }
+
+    // Held pieces, slot 0 first, each with its marked end's way from the robot.
+    private static string Describe(List<Rigidbody> held, Rigidbody pin) =>
+        held.Count == 0 ? "nothing" : string.Join(", ", held.Select((rb, i) =>
+            $"slot {i} {(rb == pin ? "pin" : rb.name)} (marked end {FromRobot(MarkedEnd(rb, rb.name.StartsWith("Pin", StringComparison.Ordinal) ? Look.Yellow : Look.Opaque)).Split(' ')[0]})"));
+
+    // On the goal or not, and its marked half down or up.
+    private static string Landed(GoalStack goal, Rigidbody piece, Look mark)
+    {
+        string where = goal.IsSeated(piece) ? "counted" : "NOT counted";
+        if (!PieceHalves.TryRead(piece, goal.stackAnchor.up, out Look lower, out Look upper)) return where;
+        return $"{where}, marked half {(lower == mark ? "DOWN" : upper == mark ? "UP" : "-")}";
     }
 
     private static string Line(Case c) =>

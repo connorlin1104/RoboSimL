@@ -443,6 +443,17 @@ public static class AiDriveSessionValidation
         // A robot whose drivetrain is switched off sticks wherever it stands, and cannot back off
         // either: the one try it is given here has to be given up too.
         Doing = "a pickup that sticks";
+        // A cup with a pin standing in it comes in WITH the pin (IntakePull, 12-13). The pin would land first, and
+        // the central goal already has a pin on top, so the score would be refused (NoGoal) before it could stick.
+        // This is about sticking, not stacks: the pin is taken out of play, the test arranging the field.
+        Rigidbody rider = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None)
+            .FirstOrDefault(r => r != cup && !r.isKinematic && GamePiece.IsPiece(r.gameObject) && GoalStack.InPlaceOn(r, cup));
+        if (rider != null)
+        {
+            Note($"'{rider.name}' stands in '{cup.name}': taken out of play");
+            rider.isKinematic = true;
+            rider.position = new Vector3(40f, floor + 1f, 40f);
+        }
         driver.unstickTries = 1;
         ai.enabled = false;
         bool asked = picker.PickUp(cup);

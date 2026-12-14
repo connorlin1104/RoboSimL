@@ -24,7 +24,8 @@ using Choice = AiGoalChoice.Choice;
 //             half), never by calling ScoreGoal: rate beats points; a goal it may not use is never
 //             chosen; a lying piece is brought in from the end that lands it the better way up, a
 //             standing one always lands turned over; a cup is worth what it and the pin it makes
-//             room for are worth; capping their pin pays on its own; a held piece lands as it is.
+//             room for are worth; capping their pin pays on its own; a held piece lands as it is; a field
+//             stack taken whole lands as it is read, and its second piece counts.
 //   - Wiring: every AI robot gets a goal task, off; the test spawner can be told to play on its own;
 //             and the task works the robot only through AiDriver, AiPickup, AiScore and the intakes'
 //             motors.
@@ -252,6 +253,19 @@ public static class AiGoalTaskValidation
         var heldTwo = new List<Piece> { new Piece { Read = Pin(Y, B), Held = true, HasThen = true, Then = OpaqueDown, SecondsAlong = 0f, SecondsAgainst = Never } };
         Expect(checks, table, "held pin and cup, the cup hiding the pin", heldTwo, empty, new float[,] { { 2f } }, Blue, 0, true,
             0, 0, Pin(Y, B), false, 0, 11f, 0f);
+
+        // A FIELD STACK on the floor, taken whole (12-13): it lands exactly as read (AiGoalTask reads it already turned
+        // over, as AiPieceProbe measured), then its second piece. A pin blue down, yellow up, then an opaque-up cup, on an
+        // empty goal whose yellow is ours: the blue half in the pocket, the yellow seen through the cup's clear half, 10,
+        // in 5 + 3 + 2 + 9 = 19 s. (Turned over, it would be the blue up: 5.)
+        var ours = new List<Goal> { G(Blue, true) };
+        var stackShowing = new List<Piece> { new Piece { Read = Pin(B, Y), Whole = true, HasThen = true, Then = OpaqueUp, SecondsAlong = 5f, SecondsAgainst = Never } };
+        Expect(checks, table, "a field stack lands as it is read", stackShowing, ours, new float[,] { { 2f } }, Blue, -1, false,
+            0, 0, Pin(B, Y), false, 10, 19f, 10f / 19f);
+        // ...and its second piece counts: the same pin, then an opaque-DOWN cup, which hides our yellow: 10 - 10 = 0, not
+        // worth a trip (the pin alone would be 10).
+        var stackHiding = new List<Piece> { new Piece { Read = Pin(B, Y), Whole = true, HasThen = true, Then = OpaqueDown, SecondsAlong = 5f, SecondsAgainst = Never } };
+        Nothing(checks, table, "a field stack whose cup hides our yellow", stackHiding, ours, new float[,] { { 2f } }, Blue, -1, false);
     }
 
     private static Choice Expect(ValidationUtil.Checks checks, StringBuilder table, string what, List<Piece> pieces, List<Goal> goals, float[,] toGoal,
