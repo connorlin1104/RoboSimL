@@ -24,6 +24,13 @@ using static MatchRules;
 //   - Pressed against it, the robot is touching it, and a Toggle a robot touches is not set (SC4): it
 //     counts as yellow. So it backs off after each strike before it reads it.
 //
+// WHEN IN THE MATCH (Connor 12-13): a Toggle only counts at the buzzer, and the other alliance can turn it back
+// any time before then, so turning one early mostly wastes the trip: in real play Toggles are a late-game job.
+// So what it offers the chooser (Price) counts earlyShare of a Toggle's points until lateFrom seconds are left
+// on the match clock, all of them from fullFrom, and in a straight line between (ShareAt). With no match clock
+// running (the match timer off) there is no late game: earlyShare all the time. Which Toggle it picks does not
+// change (every one is counted the same share), only how a Toggle compares with scoring, matchloads and blocking.
+//
 // THE LOOP:
 //   1. CHOOSE. Every Toggle: what setting it to ours is worth, over the seconds it takes (the route to
 //      the spot in front of it over routeSpeed, lining up, and strikeSeconds a strike).
@@ -39,7 +46,7 @@ using static MatchRules;
 // It moves the robot only through AiDriver, like everything else here. Every AI robot has one
 // (AiRobot.MakeAi adds it). Off until Begin.
 //
-// NOT YET: choosing between this and the goal task (3g, the chooser); other robots near the Toggle;
+// NOT YET: other robots near the Toggle;
 // a spot in front of the Toggle that a goal or a piece is standing on (the route ends at the nearest
 // open floor, and it strikes from there).
 [DefaultExecutionOrder(-30)]
@@ -82,6 +89,16 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
     public float stalledBelow = 0.3f;
     [Tooltip("Seconds below stalledBelow that count as stopped.")]
     public float stalledFor = 0.25f;
+
+    [Header("When in the match")]
+    [Tooltip("The share of a Toggle's points it counts for, early in the match, when the chooser compares it with scoring: " +
+             "0.2 = a fifth. A Toggle only counts at the buzzer and can be turned back before then. With the match timer off, " +
+             "it counts this share all the time.")]
+    public float earlyShare = 0.2f;
+    [Tooltip("Seconds left on the match clock from which a Toggle starts to count for more than earlyShare.")]
+    public float lateFrom = 50f;
+    [Tooltip("Seconds left on the match clock from which a Toggle counts for all its points.")]
+    public float fullFrom = 30f;
 
     [Header("Trying again")]
     [Tooltip("Strikes that do not turn a Toggle before it is left alone.")]
@@ -138,6 +155,7 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
     private AiPickup picker;
     private AiScore scorer;
     private FieldLayout layout;
+    private MatchClock clock;
     private Alliance us;
     private readonly List<string> log = new List<string>();
     private readonly List<Record> sets = new List<Record>();
@@ -205,7 +223,31 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
         int best = Choose(options);
         if (best < 0) return AiChooser.Offer.Nothing("no Toggle is worth a trip");
         Option o = options[best];
-        return new AiChooser.Offer { Rate = o.Rate, Points = o.Net, Seconds = o.Seconds, What = $"the {quadrants[best].Name} Toggle" };
+        float share = ShareNow(out float remaining);
+        string when = share >= 1f ? "" : float.IsInfinity(remaining) ? $" (counted at {share * 100f:F0}%: no match clock)"
+                                                                      : $" (counted at {share * 100f:F0}% with {remaining:F0} s left)";
+        return new AiChooser.Offer
+        {
+            Rate = o.Rate * share, Points = o.Net * share, Seconds = o.Seconds, What = $"the {quadrants[best].Name} Toggle{when}",
+        };
+    }
+
+    // The share of a Toggle's points it counts for now, and the match seconds left (infinity: no match clock running).
+    public float ShareNow(out float remaining)
+    {
+        if (clock == null) clock = FindAnyObjectByType<MatchClock>();
+        remaining = clock != null && clock.State == MatchClock.Phase.Running ? clock.Remaining : float.PositiveInfinity;
+        return ShareAt(remaining, earlyShare, lateFrom, fullFrom);
+    }
+
+    // The share of a Toggle's points it counts for with `remaining` match seconds left (infinity: no match clock):
+    // `early` while `lateFrom` or more are left, all of them once `fullFrom` or fewer are, and a straight line between.
+    public static float ShareAt(float remaining, float early, float lateFrom, float fullFrom)
+    {
+        early = Mathf.Clamp01(early);
+        if (float.IsNaN(remaining) || remaining >= lateFrom) return early;
+        if (remaining <= fullFrom) return 1f;
+        return Mathf.Lerp(1f, early, (remaining - fullFrom) / (lateFrom - fullFrom));
     }
 
     public bool Idle => State == TaskState.Off || State == TaskState.Waiting;

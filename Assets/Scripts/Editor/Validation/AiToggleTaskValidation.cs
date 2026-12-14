@@ -21,6 +21,11 @@ using Option = AiToggleTask.Option;
 //              bringing up the face that looked down into the field.
 //   - Choice:  AiToggleTask.Choose: points a second beats points; worth nothing, already ours, left
 //              alone, or no way there, and it is not chosen.
+//   - When:    AiToggleTask.ShareAt, the share of a Toggle's points it offers the chooser by the match clock: a fifth
+//              early, all of them late, a straight line between, a fifth with no clock (Connor 12-13: Toggles are a
+//              late-game job). With the shipped settings and the first offers of a 2v2 on the full field, the chooser
+//              takes the goal trip at the start and the Toggle late. And on SampleScene, Price counts the share: with
+//              no clock, and with 40 s left, against what it offers with 10 s left.
 //   - Faces:   on SampleScene, every Toggle shows three different colours, yellow up, and the face
 //              looking down into the field is the one the probe saw come up next (red on North and
 //              East, blue on South and West).
@@ -57,7 +62,9 @@ public static class AiToggleTaskValidation
         Worth(checks, table);
         Strikes(checks, table);
         Choice(checks, table);
+        When(checks, table);
         Faces(checks, table);
+        PriceCountsTheShare(checks, table);
         Wiring(checks, table);
         return checks.Report(Title, table.ToString());
     }
@@ -141,6 +148,115 @@ public static class AiToggleTaskValidation
         int got = AiToggleTask.Choose(options);
         checks.That(got == expected, $"choice: {what}: expected {expected}, got {got}");
         table.Append($"\n  {what}: {got}");
+    }
+
+    // ---- When in the match -----------------------------------------------------------------------
+
+    private const float NoClock = float.PositiveInfinity;
+
+    private static void When(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        table.Append("\n\nWhen in the match (share of a Toggle's points, early 0.2, from 50 s left to all of it at 30):");
+        var at = new (float remaining, float share, string what)[]
+        {
+            (NoClock, 0.2f, "no match clock running"),
+            (105f, 0.2f, "the start of a 105 s match"),
+            (50f, 0.2f, "50 s left, where it starts to rise"),
+            (45f, 0.4f, "45 s left, a quarter of the way up"),
+            (40f, 0.6f, "40 s left, halfway up"),
+            (30f, 1f, "30 s left, all of it"),
+            (5f, 1f, "5 s left"),
+            (0f, 1f, "0 s left"),
+        };
+        foreach (var (remaining, share, what) in at)
+        {
+            float got = AiToggleTask.ShareAt(remaining, 0.2f, 50f, 30f);
+            checks.That(Mathf.Abs(got - share) < 1e-4f, $"when: at {what} a Toggle should count {share:F2} of its points; it counts {got:F3}");
+            table.Append($"\n  {what}: {got:F2}");
+        }
+        float last = 0f;
+        bool rising = true;
+        for (float remaining = 110f; remaining >= 0f; remaining -= 0.5f)
+        {
+            float share = AiToggleTask.ShareAt(remaining, 0.2f, 50f, 30f);
+            if (share < last - 1e-5f) rising = false;
+            last = share;
+        }
+        checks.That(rising, "when: as the match runs down, a Toggle's share should never fall");
+        checks.That(Mathf.Approximately(AiToggleTask.ShareAt(31f, 0.2f, 30f, 30f), 0.2f) && Mathf.Approximately(AiToggleTask.ShareAt(29f, 0.2f, 30f, 30f), 1f) &&
+                    Mathf.Approximately(AiToggleTask.ShareAt(40f, 1.5f, 50f, 30f), 1f) && Mathf.Approximately(AiToggleTask.ShareAt(float.NaN, 0.2f, 50f, 30f), 0.2f),
+            "when: rising from where it is full is a step there, and an early share past 1 or an unreadable clock still give a share from 0 to 1");
+
+        // The shipped settings, against the first offers blue's two made in a 2v2 on the full field (12-13, no preloads):
+        // the East Toggle, 10 in 10.5 s; the goal task, PinBlueYellow8 onto GoalBlueNorth, 5 in 18.3 s.
+        var host = new GameObject("AiToggleTaskValidation settings") { hideFlags = HideFlags.HideAndDontSave };
+        try
+        {
+            AiToggleTask shipped = host.AddComponent<AiToggleTask>();
+            checks.That(Mathf.Approximately(shipped.earlyShare, 0.2f) && Mathf.Approximately(shipped.lateFrom, 50f) && Mathf.Approximately(shipped.fullFrom, 30f),
+                $"when: the Toggle task should ship counting 0.2 early, rising from 50 s left to all at 30 (it has {shipped.earlyShare}, {shipped.lateFrom}, {shipped.fullFrom})");
+            int Chosen(float remaining)
+            {
+                float share = AiToggleTask.ShareAt(remaining, shipped.earlyShare, shipped.lateFrom, shipped.fullFrom);
+                var offers = new[]
+                {
+                    new AiChooser.Offer { Rate = 5f / 18.3f, Points = 5f, Seconds = 18.3f, What = "goal" },
+                    new AiChooser.Offer { Rate = 10f / 10.5f * share, Points = 10f * share, Seconds = 10.5f, What = "Toggle" },
+                    AiChooser.Offer.Nothing("no loader"), AiChooser.Offer.Nothing("no one to block"),
+                };
+                return AiChooser.Choose(offers, -1, 0.3f);
+            }
+            int start = Chosen(105f), noClock = Chosen(NoClock), late = Chosen(35f);
+            checks.That(start == 0 && noClock == 0 && late == 1,
+                $"when: a Toggle worth 10 in 10.5 s against a goal trip worth 5 in 18.3 s: the chooser should take the goal trip at the start " +
+                $"and with no clock, and the Toggle with 35 s left; it takes {Name(start)}, {Name(noClock)} and {Name(late)}");
+            table.Append($"\n  2v2 first offers (Toggle 10 in 10.5 s, goal 5 in 18.3 s): start {Name(start)}, no clock {Name(noClock)}, 35 s left {Name(late)}");
+        }
+        finally { Object.DestroyImmediate(host); }
+    }
+
+    private static string Name(int task) => task >= 0 ? AiChooser.TaskNames[task] : "nothing";
+
+    // On SampleScene (Faces opened it): what blue's Toggle task offers with no clock and with 40 s left, against 10 s left.
+    private static void PriceCountsTheShare(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        MatchClock clock = Object.FindAnyObjectByType<MatchClock>();
+        GameObject clockHost = null;
+        var robot = new GameObject("AiToggleTaskValidation priced robot") { hideFlags = HideFlags.HideAndDontSave };
+        try
+        {
+            if (clock == null)
+            {
+                // Not hidden: the task finds the clock with FindAnyObjectByType, which skips DontSave objects. The scene is not saved.
+                clockHost = new GameObject("AiToggleTaskValidation clock");
+                clock = clockHost.AddComponent<MatchClock>();
+            }
+            checks.That(clock.State != MatchClock.Phase.Running, $"price: in edit mode the match clock should not be running ({clock.State})");
+            robot.transform.position = new Vector3(0f, 0f, -6f);
+            RobotAlliance.Set(robot, Blue);
+            AiRobot.MakeAi(robot);
+            AiToggleTask task = robot.GetComponent<AiToggleTask>();
+            AiChooser.Offer none = task.Price();
+            clock.StartMatch(10f);
+            AiChooser.Offer late = task.Price();
+            clock.StartMatch(40f);
+            AiChooser.Offer mid = task.Price();
+            float midShare = AiToggleTask.ShareAt(40f, task.earlyShare, task.lateFrom, task.fullFrom);
+            checks.That(late.Any, $"price: on SampleScene some Toggle should be worth a trip to blue ({late})");
+            bool Scaled(AiChooser.Offer o, float share) => Mathf.Abs(o.Points - late.Points * share) < 1e-3f &&
+                                                          Mathf.Abs(o.Rate - late.Rate * share) < 1e-4f && Mathf.Abs(o.Seconds - late.Seconds) < 1e-3f;
+            checks.That(late.Any && Scaled(none, task.earlyShare),
+                $"price: with no match clock it should offer {task.earlyShare:F2} of the points and points a second it offers with 10 s left, " +
+                $"in the same seconds: '{none}' against '{late}'");
+            checks.That(late.Any && Scaled(mid, midShare),
+                $"price: with 40 s left it should offer {midShare:F2} of them: '{mid}' against '{late}'");
+            table.Append($"\n\nPrice on SampleScene, blue: no clock '{none}'; 40 s left '{mid}'; 10 s left '{late}'");
+        }
+        finally
+        {
+            Object.DestroyImmediate(robot);
+            if (clockHost != null) Object.DestroyImmediate(clockHost);
+        }
     }
 
     // ---- Faces ---------------------------------------------------------------------------------

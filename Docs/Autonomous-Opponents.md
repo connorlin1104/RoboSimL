@@ -40,7 +40,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Known, and NOT from the preload: in 90 s the three AI robots strike a Toggle about once between them (with preloads 1 strike and 1 score; without, 0 and 0). Four robots crowd the Toggles; nothing shares the work yet (slice 5), and no AI robot steers round another (1e).
   - ✅ Every robot starts holding a match load (12-13, Connor: "all bots start with a matchload of their alliance color / yellow ... inside the intake for now, with yellow facing away from the intake"). `MatchPreload`.
     - Its alliance's pin alone, in its floor intake (the lowest `IntakePull`), lying along the slots, yellow end away from the mouth. The player's robot and every AI robot.
-    - On v3 that lands it yellow UP when scored, its alliance half hidden in the goal. So it is worth 10 only on a goal whose Toggle shows your colour, and 0 at the start: the AI turns a Toggle first and scores the pin once it pays. Flipping it (alliance colour up, 5 points anywhere) is one line in `MatchPreload.Give`.
+    - On v3 that lands it yellow UP when scored, its alliance half hidden in the goal. So it is worth 10 only on a goal whose Toggle shows your colour, and 0 at the start: the AI scores the pin once that quadrant's Toggle is its colour. (Before 12-13 it turned a Toggle first; Toggles now count a fifth early.) Flipping it (alliance colour up, 5 points anywhere) is one line in `MatchPreload.Give`.
     - A robot with no `IntakePull` (a claw robot) starts with nothing for now.
     - `MatchPreloadSettings.On` (no menu yet) switches it off. The older Play sessions start empty: `HeadlessPlaySession.Begin(name, preload: false)` is the default, and the setting is put back after.
   - ✅ The AI grabs field stacks (12-13, Connor: "irl its better to grab a stack"). Not yet driven by Connor.
@@ -74,6 +74,24 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
         - **Going round the blocker: NOT fixed, Connor's call.** In open floor the attacker (AiScore) drives round the blocker. While it does, its velocity points at red's own alliance goal, so the heading guess (`HeadingFor`) reads it as going there. The task leaves it alone (SG9) and drops the block. Reading the north goal again, the attacker is too near to get between ("block over"), and it scores. Against the wall it had no room to go round. The pull-off run above failed on the same misread.
         - Starts tried: (-4, -3.5) touched nose to nose on the spot (11.8 from the goal is needed; a v3 reaches 2.71 ahead); (-5.8, -6.06) stalled like the others. The session now starts it at (-5.5, -3.5): its side 6.6 off the north wall.
         - Also seen once with the fix: the shove glanced off (the blocker slid past the attacker, 7.2, turned 154). After part 2 failed, so not yet known whether it is linked to the fix.
+  - ✅ Toggles are a late-game job (12-13, Connor: "toggle play is more towards the end because if you do at the beginning then the opponents could toggle them as well and just waste time where you could score more"). Uncommitted. Not yet driven by Connor.
+    - Why it always went for Toggles: on the full field a Toggle offered 10 in 10.5 s (0.95 a second) at the start, a goal trip 5 in 18.3 s (0.27). Nothing allowed for a Toggle counting only at the buzzer.
+    - Now the Toggle task offers the chooser a SHARE of a Toggle's points (`AiToggleTask.ShareAt`):
+      - a fifth (`earlyShare` 0.2) until 50 s are left on the match clock (`lateFrom`);
+      - rising in a straight line to all of it at 30 s left (`fullFrom`);
+      - a fifth all the time with the Match Timer off: there is no late game.
+    - Which Toggle it picks does not change, only how a Toggle compares with scoring, matchloads and blocking. A Toggle is still a trip when nothing else is worth one.
+    - With those 2v2 offers: at the start the Toggle counts 0.19 a second, so it takes the goal trip. It takes the Toggle from about 48 s left.
+    - The reasons say so: "the East Toggle (counted at 20%: no match clock): 2.0 in 10.5 s (0.19 a second)".
+    - To tune it: the AI robot's `AiToggleTask` > When in the match, during Play. It goes back to the defaults next Play.
+    - Checks: `AiToggleTaskValidation` 54 (16 new).
+      - The share at 8 times, never falling as the match runs down, and the edges.
+      - With the 2v2 offers, the chooser takes the goal trip at the start and with no clock, and the Toggle with 35 s left.
+      - On SampleScene, `Price` counts the share with no clock (0.2) and with 40 s left (0.6), against 10 s left: the West Toggle, 10 in 9.2 s.
+      - Mutants, all 6 caught: always all of it (the old way); the ramp turned round; no clock counted as the end; `Price` not counting the share; counting it in points a second but not in points; an early share of 0.3.
+      - `AiChooserSessionValidation` 19/19 on it. On the lite field (no clock) it still sets the North Toggle first: 0.15 a second against the goal task's 0.12, a thin margin, because the lite field's only goal trip is 40 s long.
+      - Not run: the 2v2 session. Nothing yet watches the AI turn Toggles late in a timed match on the full field: Connor driving it is that check.
+      - The first try of the `Price` check used a hidden test clock, and `FindAnyObjectByType` skips hidden objects, so the task never saw it. The check failed on it, as it should. The test clock is a plain object now.
   - ✅ What the AI is thinking, in the Inspector (12-12): keep the AI Robot Spawner selected while playing. It lists each task's newest lines (why it waits, what it chose). Each task's own Inspector on the AI robot shows its own.
   - ✅ Full suite at the end of slice 3 (12-12, on `e7a2a84`): 67 passed, 8 failed, and the 8 are the known reds with the same text (GoalEntrapment, MeshRobot, ModelStore 13/50, MovingTurn 1/4, PaintedTape 92, RobotPhysics turn 0.1°, TipOver v3 0.43 g, WheelTyre v1 RS1). All 13 Play sessions green, the chooser (19) and the pin session (8) included.
     - It ran in two parts: Claude Code stopped the first for low memory after 45 checks, and the other 30 ran by name.
@@ -762,7 +780,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - New and read-only: `ToggleReading.Facing` and `LookingDown`, the face looking a given way.
   - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Toggles). The spawner's `setToggles` box. Do not save the scene.
     - On the lite field it sets North to blue in 2 strikes, then waits.
-  - Checked by `AiToggleTaskValidation` (edit mode, in `validate-all.sh`): 38 checks, 11 mutants all caught.
+  - Checked by `AiToggleTaskValidation` (edit mode, in `validate-all.sh`): 38 checks, 11 mutants all caught. 54 since 12-13 (when in the match).
     - Worth: 11 worked examples by hand. Strikes: 7. Choice: 8. The faces of SampleScene's 4 Toggles. Wiring.
   - Checked by `AiToggleTaskSessionValidation` (a real Play session on the lite field, in `validate-all.sh`): 13 claims, 8 mutants all caught.
     - "Struck no more" has two guards in the code: it stops once it reads ours, and it never strikes a Toggle already showing ours. The mutant with both off was caught (3 more turns).
@@ -770,8 +788,8 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Turned back to yellow by the test: it went back and set it again.
     - Held still (kinematic): 2 misses, then left alone, and it did not go back.
     - No yellow on the North goal: worth nothing, and it did not go.
+  - When in the match (12-13): what it offers the chooser counts a fifth of a Toggle's points early and all of them in the last 30 s. See "Toggles are a late-game job" in Where we are.
   - Not done or not seen:
-    - Choosing between this and the goal task: 3g.
     - Other robots near the Toggle, or a goal or piece on the spot it strikes from.
     - Not run on the full field (4 Toggles).
     - Only v3's nose was measured. Another robot (v2 has side arms) may turn it the other way.
@@ -930,6 +948,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Parked, it stays; pushed out, it drives back in.
   - The buzzer now switches off the chooser and all four tasks too (`MatchClock.Buzz`).
   - Full field, one blue robot, a 75 s match: all four Toggles (S, W, N, E) by 44 s, one match load, then parked with 11 s left (the next load did not fit). Blue 68.
+    - That was before Toggles became a late-game job (12-13): a Toggle now counts a fifth of its points until 50 s are left.
   - Test fixture: spawner `playWholeMatch`, menu "Add Test AI Robot (Whole Match)" (blue). The menus now set one way of playing at a time (`AddTestAiRobot.OnlyMode`).
   - Checks: `AiChooserValidation` (edit mode, 84) and `AiChooserSessionValidation` (Play session, LiteScene, 19 claims, green twice), both in `validate-all.sh`.
   - Mutation tested (12-12): 33 mutants (17 edit-mode, 9 chooser-session, 7 pin-session), 31 caught.

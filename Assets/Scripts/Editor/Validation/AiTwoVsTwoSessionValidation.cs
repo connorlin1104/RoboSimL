@@ -383,7 +383,7 @@ public static class AiTwoVsTwoSessionValidation
         Claim(ownBlocked == "", $"no AI robot blocked a robot of its own alliance ({(ownBlocked == "" ? "none did" : ownBlocked)})");
         // Scoring the preload is a choice, not a must: v3 lands it yellow end up with its alliance half hidden in the goal
         // (SC3), and a yellow half is worth 10 only to the alliance whose colour that quadrant's Toggle shows (SC5), so at
-        // the start it is worth 0 and turning a Toggle comes first. What must hold: each AI robot prices the pin it holds
+        // the start it is worth 0 until that Toggle is its colour. What must hold: each AI robot prices the pin it holds
         // from its first choice, and never loses it: at the end it still holds it, or a goal counts it.
         string notPriced = string.Join("; ", ais.Where(a => !(a.Chooser.Log.FirstOrDefault(l => l.Contains("Offers:")) ?? "").Contains("it holds"))
                                                 .Select(a => $"{a.Name}: {a.Chooser.Log.FirstOrDefault(l => l.Contains("Offers:")) ?? "no choice"}"));
