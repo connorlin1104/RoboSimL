@@ -634,6 +634,9 @@ public class IntakePull : MonoBehaviour
         // Picked up while still falling out of a robot (this one or another): give it back its collisions
         // with that robot now, while its colliders are still on.
         if (passingThrough.TryGetValue(rb, out IntakePull dropper) && dropper != null) dropper.EndPassThrough(rb);
+        // Descoring: a goal's magnet lets go of it (and of what it holds above it) now, while its colliders are
+        // still on: the magnet muted it against the pieces on that goal, which cannot be undone once they are off.
+        GoalStack.ReleaseIfHeld(rb);
 
         // Read the center of mass BEFORE ghosting — disabling colliders makes PhysX recompute the COM to
         // the pivot, which for these off-pivot field pieces would throw the offset away. A piece taken off

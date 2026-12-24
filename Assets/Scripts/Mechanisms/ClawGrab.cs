@@ -425,6 +425,10 @@ public class ClawGrab : MonoBehaviour
     {
         if (rb == null || IsHeld(rb)) return;
 
+        // A piece held on a goal by its magnet leaves that goal the moment the claw takes it, while its colliders
+        // are still on (the magnet muted it against the other pieces there).
+        GoalStack.ReleaseIfHeld(rb);
+
         // Snatching back something dropped a moment ago: end its grace cleanly, so the capture below
         // starts from normal collision rather than inheriting a half-expired set of muted pairs.
         EndRelease(rb);

@@ -56,8 +56,9 @@ public static class PhysicalScoringProbe
         public int iterations;              // solver position iterations per piece (velocity = 1/6 of it); 0 = the project's 6/1
     }
 
-    // One physics step as Play takes it: the goal's pull first (GoalStack.StepPull, its FixedUpdate in Play), then
-    // the simulation. PullOff leaves the pull out, to see what the colliders do on their own.
+    // One physics step as Play takes it: the goal's magnet first (GoalStack.StepPull, its FixedUpdate in Play), then
+    // the simulation. PullOff leaves the magnet out, to see what the colliders do on their own. Parking, posing or
+    // restoring a piece lets the magnet go of it (and of what it holds above it) first, as an intake taking it does.
     internal static bool PullOff;
     private static GoalStack pullGoal;
     internal static void Step()
@@ -740,7 +741,8 @@ public static class PhysicalScoringProbe
 
     // Let go from rest at `height` above the seat (a v3 let go 3.2 up is the same thing: its ghost
     // ends 1.1 down, in open air), `off` to one side, leaning `tilt` degrees.
-    internal static Drop DropOne(World w, Rigidbody piece, Snap[] under, float seat, bool flipped, float height, float off, float tilt)
+    internal static Drop DropOne(World w, Rigidbody piece, Snap[] under, float seat, bool flipped, float height, float off, float tilt,
+                                 Action each = null)
     {
         ParkAll(w);
         Restore(w, under);
@@ -748,7 +750,7 @@ public static class PhysicalScoringProbe
         Pose(w, piece, flipped, 0f, tilt, w.anchor.position + w.up * (seat + height) + w.side * off);
         float bounce = 0f;
         int steps = RunUntilQuiet(Active(w), 300, out bool still,
-            () => bounce = Mathf.Max(bounce, Vector3.Dot(piece.linearVelocity, w.up)));
+            () => { bounce = Mathf.Max(bounce, Vector3.Dot(piece.linearVelocity, w.up)); each?.Invoke(); });
 
         var others = new List<Collider>(w.goalColliders);
         foreach (Snap s in under) others.AddRange(Solid(s.rb));
@@ -1037,6 +1039,7 @@ public static class PhysicalScoringProbe
 
     internal static void Pose(World w, Rigidbody rb, bool flipped, float roll, float tilt, Vector3 com)
     {
+        GoalStack.ReleaseIfHeld(rb);
         Frame f = w.frames[rb];
         Vector3 axis = flipped ? -w.up : w.up;
         Vector3 radial = Quaternion.AngleAxis(roll, w.up) * w.side;
@@ -1051,6 +1054,7 @@ public static class PhysicalScoringProbe
     // Out of the way: frozen far below the field. Freezing (not kinematic) keeps the CCD mode legal.
     internal static void Park(World w, Rigidbody rb)
     {
+        GoalStack.ReleaseIfHeld(rb);
         if (!w.parkSlots.TryGetValue(rb, out int slot)) w.parkSlots[rb] = slot = w.parkSlots.Count;
         w.parked.Add(rb);
         rb.constraints = RigidbodyConstraints.FreezeAll;
@@ -1078,6 +1082,7 @@ public static class PhysicalScoringProbe
 
     internal static void Restore(World w, Snap[] snaps)
     {
+        foreach (Snap s in snaps) GoalStack.ReleaseIfHeld(s.rb);
         foreach (Snap s in snaps)
         {
             Unpark(w, s.rb);

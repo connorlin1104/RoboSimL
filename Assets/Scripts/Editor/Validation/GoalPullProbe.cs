@@ -70,6 +70,7 @@ public static class GoalPullProbe
                 foreach (var c in cases)
                 {
                     var line = new StringBuilder($"  rims {c.what,-10}");
+                    var bad = new StringBuilder();
                     int caseOk = 0, caseN = 0;
                     foreach (float aside in new[] { 0.03f, 0.06f, 0.09f, 0.12f })
                     {
@@ -82,11 +83,15 @@ public static class GoalPullProbe
                                 line.Append(good ? "+" : d.code);
                                 caseN++;
                                 if (good) caseOk++;
+                                else bad.Append($" {aside:0.00}/{roll}{(flipped ? "B" : "A")} ({d.depth:0.000} in, {d.err:+0.000;-0.000}, " +
+                                                $"{d.ax:0.000} off, counted {goal.IsSeated(c.piece)})");
                             }
                     }
                     total += caseN;
                     ok += caseOk;
                     sb.AppendLine($"{line}  {caseOk}/{caseN}");
+                    if (bad.Length > 0) sb.AppendLine($"    not:{bad}");
+                    bad.Clear();
                 }
                 sb.AppendLine($"  rims counted {ok}/{total}");
                 int dn = 0, dok = 0, dclip = 0;

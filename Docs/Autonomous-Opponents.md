@@ -96,17 +96,36 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - ✅ Full suite at the end of slice 3 (12-12, on `e7a2a84`): 67 passed, 8 failed, and the 8 are the known reds with the same text (GoalEntrapment, MeshRobot, ModelStore 13/50, MovingTurn 1/4, PaintedTape 92, RobotPhysics turn 0.1°, TipOver v3 0.43 g, WheelTyre v1 RS1). All 13 Play sessions green, the chooser (19) and the pin session (8) included.
     - It ran in two parts: Claude Code stopped the first for low memory after 45 checks, and the other 30 ran by name.
   - Next: Connor drives following on purpose on the full field, then 3c-3g.
-- **Goals are physical now: the magnets are gone** (12-05 to 12-08, on `main`). See "Physical scoring" in BUILT.
-  - A piece scores where its own colliders put it. `GoalStack` only reads the stack; it never moves a piece.
+- **Goals: real colliders, and the magnet is back** (physical 12-05 to 12-08; magnet 12-24, on `main`, uncommitted). See "Physical scoring" in BUILT.
+  - A piece rests where its own colliders put it. `GoalStack` counts what it reads there.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
-  - Connor drove it after `b98d7c9` (12-09): "it works". Full suite on it: only the 8 known reds.
-  - ✅ A gentle pull back in (12-13, Connor: "add that back just a little bit so that pieces that are close enough are still scored"). `GoalStack.StepPull`. Not yet driven by Connor.
-    - Nothing like the old magnets: collisions stay on, nothing is held or muted, a piece in its place is never touched, so a robot still knocks a stack apart.
-    - Each goal eases ONE loose piece that nests on its top piece: within 0.4 of the axis, up to 2 above its place, leaning under 40, not knocked sideways (over 4 u/s across) nor falling faster than a 3.2 drop (25 u/s).
-    - Its lower end, the end going in, is pulled onto the axis: firmly while it falls, a nudge once it has landed. It is stood up only once it has landed.
-    - Measured (`GoalPullProbe.RunBatchSweep`): dropped 1.5 up, 0.15-0.3 off the axis, 42 of 48 counted (19 without). Lowered onto the rim within AiScore's line-up: 79 of 96 (80 without). From 3.2 up, 1 of 120 ends a little inside a wall (2 without).
-    - Every firmer version measured clipped more: shoving a landed piece pushed a pin's tip through a cup wall, and standing it up as it fell landed it turning.
-    - `PhysicalScoringValidation` claim 7 (169 checks). Mutants: 11 of 12 killed; the survivor ("may pull a piece in its place") is equivalent, the zone's height window already keeps those out.
+  - Connor drove the physical version after `b98d7c9` (12-09): "it works". Full suite on it: only the 8 known reds.
+  - ✅ **The magnet, back** (12-24, Connor: "right now its super hard to score, just add it back. It was the thing to make it so that when dropping a stack to a goal it like floats towards it easier"). `GoalStack.StepPull`. Not yet driven by Connor.
+    - It is the old `GoalStackMagnet` (removed in `c97f846`), rebuilt on the measured heights. It replaces the 12-13 gentle pull.
+      - The old magnet's heights were about half the real ones, so a piece only counted when its 3 s timer ran out.
+      - Now a piece counts as soon as it is in: the slowest of 72 test drops after 0.59 s.
+    - **Catch:** a loose piece that nests on the goal's top held piece (a pin over the empty pocket, a cup over a pin, a pin over a cup).
+      - It must be inside a funnel over the next place: 0.25 across at the place, widening to 0.6 at 3.5 above it.
+      - Not caught: flying past (over 3 u/s across or up), falling faster than 20 u/s, tumbling (over 4 rad/s), lying down (over 45 degrees).
+      - Only the lowest loose piece in the funnel is caught, one a step. So a cup on a cup keeps out the pin over it.
+    - **Float:** its sideways speed is taken off. It glides onto the axis and stands up, lifted clear of the rim. Only then does it go down, braked so it lands in its place.
+    - **Hold:** each step it is put back in its place, at most 25 u/s a step. A bump barely shows.
+      - A ram that carries it 1.2 off knocks it, and everything above it, loose. A box at 9 u/s still knocks a stack apart above the hit.
+      - The pin in the pocket is held by the pocket: free within 0.1 across, 6 degrees and its height band. The pieces above stand on it where it is.
+      - A held piece left still is left alone, so the stack falls asleep (costs nothing).
+    - **Ghosting, as before:** held pieces do not collide with the other pieces held on the same goal. Above the pocket pin they have no gravity.
+      - They stay solid to everything else, robots included.
+      - Both come back when the magnet lets go.
+    - **Letting go:** when an intake or claw takes a piece (`GoalStack.ReleaseIfHeld`, called from `IntakePull.Capture` and `ClawGrab.Capture` before they switch its colliders off), when it turns kinematic, or when it is not in after 3 s. Everything above it goes too.
+    - Measured:
+      - dropped 1.5 up, 0.15-0.3 off the axis: 48 of 48 counted (19 with no help, 42 with the gentle pull; `GoalPullProbe.RunBatchSweep`, the 12-13 drops);
+      - lowered onto the rim within AiScore's line-up and let go: 94 of 96 counted, none over 0.038 inside anything (82 with no help; `PhysicalScoringValidation` 7).
+    - Checks: `PhysicalScoringValidation` (180 checks). Claims 1-6 run with the magnet OFF: they check the colliders it takes its places from. Claim 7 is the magnet.
+      - Mutants: 16 of 17 caught. The survivor: the magnet never turning a piece about its own axis. It is a precaution with no measured effect.
+      - Play sessions: AiScore 50/50, MatchPlay 54/54. AiGoalTask fails 2 of 25, the same way twice:
+        - a floor cup pushed 1.01 before the intake had it (limit 1.00);
+        - a third go with no room to back off.
+      - Neither trial is at a goal. An earlier version of the magnet passed it 25/25, so the likely cause is that the magnet changes where the robot is when those trials start. Not proven.
     - Found on the way, NOT from the pull: claims 4 and 5 were nine and 72 lucky samples. Lowered rigidly onto a rim 0.06-0.12 off and let go, about 1 in 5 ends stuck in a 0.01 wall, pull or no pull; dropped from 3.2, the colliders alone graze a wall 2 in 120. Both are now rates over a spread (claim 4: at least 68 of 96; claim 5: at most 4 of 72, none past 0.05).
 - Work is on `main`. Slice 1 and the refactor merged in `8b26447` (11-30, pushed).
   - The LiteScene test AI robot was removed (`7555146`). To try the AI: Tools > RoboSim > AI > Add Test AI Robot. It comes with a cup, a goal and a drive target already set.
@@ -553,6 +572,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - All 7 Play sessions pass: AiPlay 23, AiDrive 22, AiDriveStuck 15, AiPickup 36, AiScore 45, MatchPlay 29, MatchClock 33.
   - The first run was stopped for low memory after 40 checks; the other 17 ran in a second launch (`Tools/validate-all.sh` takes names to filter by).
 - ✅ **Physical scoring — goals are real colliders, no magnets** (12-05 to 12-06, on `main`).
+  - 12-24: the magnet is back, on top of these colliders. See "Goals: real colliders, and the magnet is back" above.
   - Connor 12-05: "remove the ghost objects stuff and actually just use the colliders we made for them to score."
   - Step 1, measured (`PhysicalScoringProbe`, `3e446ad`): the old magnet heights were about half what the colliders give. Every piece counted only through its 3 s pull-in timer.
   - Step 2 (`c43e5b1`, `296612f`): pieces are ContinuousDynamic. A dropped piece is solid to the world at once and passes only through its own robot until clear.
