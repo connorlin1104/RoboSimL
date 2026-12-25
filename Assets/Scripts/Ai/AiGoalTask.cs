@@ -180,6 +180,11 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
 
     // The field, read for AiGoalChoice.
     private readonly List<Rigidbody> bodies = new List<Rigidbody>();
+    // The Load Zones (read once: they do not move), and for each the robot of ours other than this one in it.
+    private readonly List<AiLoadZones.Area> zones = new List<AiLoadZones.Area>();
+    private readonly List<RobotAlliance> oursInZone = new List<RobotAlliance>();
+    private bool zonesRead;
+    private RobotAlliance self;
     private readonly List<Bounds> bodyBounds = new List<Bounds>();
     private readonly List<Rigidbody> candidates = new List<Rigidbody>();    // the pieces, in pieceData's order
     private readonly List<Rigidbody> candidateOn = new List<Rigidbody>();   // ...and the piece nested on each, a field stack's top
@@ -810,6 +815,12 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         for (int i = 0; i < bodies.Count; i++)
             floorFoot.Add(!onGoals.Contains(bodies[i]) && IntakePull.CarrierOf(bodies[i]) == null && bodyBounds[i].min.y <= floor + onFloorWithin);
 
+        // Never a piece in the other alliance's Load Zone, nor in one of ours another robot of ours is in
+        // (AiLoadZones).
+        if (!zonesRead) { AiLoadZones.Read(zones); zonesRead = true; }
+        if (self == null) self = GetComponentInParent<RobotAlliance>(true);
+        AiLoadZones.OursIn(zones, self, us, oursInZone);
+
         float mouthAhead = Mathf.Max(driver.BodyPoint(floorIntake.MouthCentre).y, 0f);
         float standBack = picker.lineUp + mouthAhead;
         for (int i = 0; i < bodies.Count; i++)
@@ -817,6 +828,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
             Rigidbody p = bodies[i];
             Vector3 at = AiPickup.Where(p);
             if (!floorFoot[i]) continue;
+            if (!AiLoadZones.MayFetchAt(Flat(at), us, zones, oursInZone, out _)) continue;
             current = i;
             if (IsLeftAlone(p, at)) continue;
             int on = NestedOnIt(i);     // a field stack's top: the stack is fetched whole, by its bottom piece

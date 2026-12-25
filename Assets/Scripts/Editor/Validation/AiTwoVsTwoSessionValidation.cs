@@ -6,6 +6,7 @@ using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.UI;
 using static HeadlessPlaySession;
 using Object = UnityEngine.Object;
 using Scene = UnityEngine.SceneManagement.Scene;
@@ -22,12 +23,19 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //   - A crate where the teammate would stand: it is moved to a clear spot near by. A robot standing there: it is
 //     moved until the two are RobotGap apart.
 //   - Remove Test AI Robot takes all three out.
-// A REAL PLAY SESSION (RunBatch), headless, on the FULL field: the four play together for PlaySeconds, the player's
-// robot parked where it spawns.
+// A REAL PLAY SESSION (RunBatch), headless, on the FULL field: the four play together for PlaySeconds on the match
+// clock, the player's robot parked where it spawns: in the Load Zone of the red loader nearest its usual spot, as if
+// matchloading (Connor 12-24).
 //   - Four robots on the field, two red (the player's and the teammate) and two blue, each AI's chooser playing for
 //     its own alliance.
+//   - Each robot has a name plate over it: its alliance's colour, a team number no other has, facing the camera, not
+//     part of the robot, hidden only on the robot the follow camera follows. At the start and at the end.
 //   - Each AI robot chose a task and drove somewhere.
-//   - No AI robot ever blocked a robot of its own alliance (watched every physics step).
+//   - Watched every physics step: no AI robot ever blocked a robot of its own alliance, nor one at its own alliance
+//     goal (SG9); none picked up a piece lying in the other alliance's Load Zone (SG13) or in the player's; none stayed
+//     in the other alliance's Load Zone longer than passing through; the red teammate never took a load from the
+//     player's loader.
+//   - No AI robot set off for the Midfield before its drive there plus arriveWith (Connor 12-24: only the last 2-3 s).
 //   - No robot tipped over or left the field.
 // Notes the score, what each did, and what asking cost each chooser (three of them share every physics step).
 //
@@ -47,6 +55,15 @@ public static class AiTwoVsTwoSessionValidation
     private const float DroveAtLeast = 5f;    // units each AI robot travels in the session, at least
     private const float TippedPast = 30f;     // degrees off upright
     private const float OffFieldBy = 0.5f;    // units past the inside of the walls
+    private const float PassingThrough = 5f;  // seconds in the other alliance's Load Zone that are still passing through (SG13b)
+    private const float AtTheirGoalFor = 0.1f;    // seconds a block may go on once its opponent is at its own alliance goal: a step or two
+    private const float SetsOffSlack = 0.6f;  // seconds: one look (0.5) and a step
+    // Units: the task reads a robot's middle from its footprint, this from its colliders' world box; they differ a little.
+    private const float MiddleSlack = 0.5f;
+    private const float PlateAbove = 0.5f;    // units the plate's bottom must clear the robot's highest point by, at least
+    private const float PlateOver = 1.5f;     // units the plate's middle may be off the robot's middle, seen from above
+    private const float PlateFacing = 1f;     // degrees off the camera's own turn
+    private static float startedAt;
 
     // ---- Edit mode -----------------------------------------------------------------------------
 
@@ -65,7 +82,49 @@ public static class AiTwoVsTwoSessionValidation
         var table = new StringBuilder();
         Spots(checks, table, RoboSimPaths.MainScene);
         Spots(checks, table, RoboSimPaths.LiteScene);
+        PlateNumbers(checks, table);
         return checks.Report(Title, table.ToString());
+    }
+
+    // The name plates' made-up team numbers (Connor 12-24: "jsut generate random numbers and letters", like 654V): 1 to 5
+    // digits, no leading 0, then a capital letter; every length and every letter turns up. Each alliance's own colour.
+    // And never a plate outside Play: the Play session checks the plates themselves.
+    private static void PlateNumbers(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        var rng = new System.Random(654);
+        var lengths = new HashSet<int>();
+        var letters = new HashSet<char>();
+        string bad = "";
+        var some = new List<string>();
+        for (int i = 0; i < 20000; i++)
+        {
+            string team = RobotNamePlate.RandomTeam(rng);
+            if (!TeamNumber.IsMatch(team) && bad == "") bad = team;
+            lengths.Add(team.Length - 1);
+            letters.Add(team[team.Length - 1]);
+            if (i < 6) some.Add(team);
+        }
+        checks.That(bad == "", $"plates: every team number is 1 to 5 digits and a capital letter ({(bad == "" ? "so" : "not " + bad)})");
+        checks.That(lengths.SetEquals(new[] { 1, 2, 3, 4, 5 }) && letters.Count == 26,
+            $"plates: every length of number turns up ({string.Join(", ", lengths.OrderBy(n => n))}) and every letter ({letters.Count} of 26)");
+        checks.That(RobotNamePlate.ColourOf(Alliance.Red) == MatchHud.RedColour && RobotNamePlate.ColourOf(Alliance.Blue) == MatchHud.BlueColour,
+            "plates: red's plates are the red score's colour, blue's the blue score's");
+        // Searched for in the scene, not with RobotNamePlate.Find: outside Play no OnEnable runs, so Find never sees one.
+        var robot = new GameObject("Plate test robot") { hideFlags = HideFlags.HideAndDontSave };
+        int before = Object.FindObjectsByType<RobotNamePlate>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length, after = -1;
+        try
+        {
+            RobotAlliance.Set(robot, Alliance.Red);
+            after = Object.FindObjectsByType<RobotNamePlate>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length;
+            checks.That(after == before, $"plates: none is made outside Play, nothing a scene could be saved with ({before} before, {after} after)");
+        }
+        finally
+        {
+            Object.DestroyImmediate(robot);
+            foreach (RobotNamePlate stray in Object.FindObjectsByType<RobotNamePlate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (stray.Robot == null) Object.DestroyImmediate(stray.gameObject);
+        }
+        table.Append($"\nPlates: some numbers drawn: {string.Join(", ", some)}");
     }
 
     private static void Spots(ValidationUtil.Checks checks, StringBuilder table, string scenePath)
@@ -204,10 +263,47 @@ public static class AiTwoVsTwoSessionValidation
     {
         RequireBatchMode(Name);
         Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
-        AddTestAiRobot.AddTwoVsTwo(scene, out List<string> problems);
+        List<AiRobotSpawner> spawners = AddTestAiRobot.AddTwoVsTwo(scene, out List<string> problems);
         if (problems.Count > 0) throw new InvalidOperationException("No clear spot: " + string.Join("; ", problems));
+        PlayerIntoLoadZone(scene, spawners);
         GiveThePlayer(Name, AddTestAiRobot.AiPrefabPath);
         Begin(Name, preload: true);
+    }
+
+    // The player's robot starts in front of the red loader nearest it, in that loader's Load Zone, as if matchloading
+    // there (Connor 12-24: a teammate at the player's loader "shouldn't get in my way and do something else"). The
+    // nearest clear spot to InFrontBy out from the loader's spawn point, away from the wall it stands by. Not saved.
+    private const float InFrontBy = 4.5f;
+    private static void PlayerIntoLoadZone(Scene scene, List<AiRobotSpawner> spawners)
+    {
+        RobotSpawner player = AddTestAiRobot.FindPlayerSpawner(scene);
+        var playerSo = new SerializedObject(player);
+        Vector3 was = playerSo.FindProperty("spawnPosition").vector3Value;
+        Vector3 euler = playerSo.FindProperty("spawnEuler").vector3Value;
+        GameObject v3 = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
+        if (!RobotSpawner.TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ))
+            throw new InvalidOperationException("The field has no walls to measure a Load Zone from.");
+        var zones = new List<AiLoadZones.Area>();
+        AiLoadZones.Read(zones);
+        AiLoadZones.Area zone = zones.Where(z => z.Alliance == Alliance.Red && z.Loader.SpawnAnchor != null)
+            .OrderBy(z => (Flat(z.Loader.SpawnAnchor.position) - Flat(was)).sqrMagnitude).FirstOrDefault();
+        if (zone.Loader == null) throw new InvalidOperationException("The field has no red Load Zone.");
+        Vector3 spawnAt = zone.Loader.SpawnAnchor.position;
+        float[] toWall = { spawnAt.x - minX, maxX - spawnAt.x, spawnAt.z - minZ, maxZ - spawnAt.z };
+        int wall = Array.IndexOf(toWall, toWall.Min());
+        Vector3 inward = wall == 0 ? Vector3.right : wall == 1 ? Vector3.left : wall == 2 ? Vector3.forward : Vector3.back;
+        var taken = spawners.Select(sp =>
+        {
+            var so = new SerializedObject(sp);
+            return AddTestAiRobot.PlacedFootprint(v3, so.FindProperty("spawnPosition").vector3Value, so.FindProperty("spawnEuler").vector3Value, player);
+        }).ToList();
+        Vector3 ask = new Vector3(spawnAt.x, was.y, spawnAt.z) + inward * InFrontBy;
+        Vector3 at = AddTestAiRobot.ClearSpot(v3, ask, euler, player, taken, out Bounds stands, out string problem);
+        if (problem != null) throw new InvalidOperationException($"No clear spot for the player in {zone.Loader.name}'s Load Zone: {problem}");
+        if (!zone.Zone.Overlaps(new Rect(stands.min.x, stands.min.z, stands.size.x, stands.size.z)))
+            throw new InvalidOperationException($"The player's spot ({at.x:F1}, {at.z:F1}) is not in {zone.Loader.name}'s Load Zone {zone.Zone}.");
+        playerSo.FindProperty("spawnPosition").vector3Value = at;
+        playerSo.ApplyModifiedPropertiesWithoutUndo();
     }
 
     // One AI robot as the session watches it.
@@ -220,10 +316,66 @@ public static class AiTwoVsTwoSessionValidation
         public AiBlockTask Block;
         public AiGoalTask Goal;
         public AiToggleTask Toggle;
+        public AiLoadTask Load;
+        public AiPickup Picker;
         public float Travelled;
         public Vector2 Was;
         public bool Chose;
         public int Noted;
+        public readonly HashSet<string> GoalNoted = new HashSet<string>();
+    }
+
+    // The middle of a robot seen from above: its solid colliders' world box.
+    private static Vector2 MiddleOf(GameObject robot)
+    {
+        Bounds all = default;
+        bool any = false;
+        foreach (Collider c in robot.GetComponentsInChildren<Collider>())
+        {
+            if (c.isTrigger || !c.enabled) continue;
+            if (!any) { all = c.bounds; any = true; } else all.Encapsulate(c.bounds);
+        }
+        return any ? Flat(all.center) : Flat(robot.transform.position);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex TeamNumber = new System.Text.RegularExpressions.Regex("^[1-9][0-9]{0,4}[A-Z]$");
+
+    // Every robot has one plate: its alliance's colour, a team number no other plate has, floating clear above it, facing
+    // the camera, and not part of the robot. Hidden only on the robot the follow camera follows, when that camera is the
+    // one drawing.
+    private static bool Plates(RobotAlliance[] robots, out string said)
+    {
+        var problems = new List<string>();
+        var parts = new List<string>();
+        var teams = new HashSet<string>();
+        Camera cam = Camera.allCameras.Where(c => c.targetTexture == null).OrderByDescending(c => c.depth).FirstOrDefault();
+        RobotChaseCamera chase = cam != null ? cam.GetComponent<RobotChaseCamera>() : null;
+        foreach (RobotAlliance r in robots)
+        {
+            RobotNamePlate[] mine = RobotNamePlate.Live.Where(p => p != null && p.Robot == r.gameObject).ToArray();
+            if (mine.Length != 1) { problems.Add($"{r.name} has {mine.Length} plates"); continue; }
+            RobotNamePlate p = mine[0];
+            Image back = p.GetComponentInChildren<Image>();
+            if (back == null || back.color != RobotNamePlate.ColourOf(r.Alliance)) problems.Add($"{r.name}'s plate is not {r.Alliance}'s colour");
+            if (p.Alliance != r.Alliance) problems.Add($"{r.name}'s plate says {p.Alliance}");
+            if (!TeamNumber.IsMatch(p.Team ?? "")) problems.Add($"{r.name}'s team number '{p.Team}' is not digits and a letter");
+            if (!teams.Add(p.Team)) problems.Add($"{p.Team} is on two plates");
+            if (p.transform.parent != null || p.GetComponentInChildren<Collider>() != null) problems.Add($"{r.name}'s plate is part of something, or solid");
+            float top = r.GetComponentsInChildren<Collider>().Where(c => !c.isTrigger && c.enabled).Select(c => c.bounds.max.y).DefaultIfEmpty(0f).Max();
+            var rect = (RectTransform)p.transform;
+            float bottom = p.transform.position.y - rect.sizeDelta.y * 0.5f * p.transform.lossyScale.y;
+            float over = (Flat(p.transform.position) - MiddleOf(r.gameObject)).magnitude;
+            if (bottom < top + PlateAbove) problems.Add($"{r.name}'s plate's bottom {bottom:F2} is not clear of its top {top:F2}");
+            if (over > PlateOver) problems.Add($"{r.name}'s plate is {over:F2} off its middle");
+            bool followed = chase != null && chase.enabled && chase.Following != null &&
+                            (chase.Following == r.transform || chase.Following.IsChildOf(r.transform) || r.transform.IsChildOf(chase.Following));
+            if (p.Shown == followed) problems.Add($"{r.name}'s plate is {(p.Shown ? "shown" : "hidden")}{(followed ? ", the follow camera on it" : "")}");
+            if (p.Shown && cam != null && Quaternion.Angle(p.transform.rotation, cam.transform.rotation) > PlateFacing)
+                problems.Add($"{r.name}'s plate is {Quaternion.Angle(p.transform.rotation, cam.transform.rotation):F1} degrees off facing the camera");
+            parts.Add($"{r.name} {p.Team} {p.Alliance}{(p.Shown ? "" : " (hidden: followed)")}, {bottom - top:F2} over its top");
+        }
+        said = string.Join("; ", parts) + (cam != null ? $"; drawn by {cam.name}" : "; no camera") + (problems.Count > 0 ? " -- " + string.Join("; ", problems) : "");
+        return problems.Count == 0 && robots.Length > 0;
     }
 
     // One robot, AI or not, for the tipping and the field.
@@ -298,6 +450,7 @@ public static class AiTwoVsTwoSessionValidation
             {
                 Name = s.name, Alliance = RobotAlliance.Of(r.transform), Robot = r, Chooser = r.GetComponent<AiChooser>(),
                 Block = r.GetComponent<AiBlockTask>(), Goal = r.GetComponent<AiGoalTask>(), Toggle = r.GetComponent<AiToggleTask>(),
+                Load = r.GetComponent<AiLoadTask>(), Picker = r.GetComponent<AiPickup>(),
                 Was = Flat(r.transform.position),
             });
         }
@@ -333,12 +486,80 @@ public static class AiTwoVsTwoSessionValidation
         Physics.SyncTransforms();
         bool walls = RobotSpawner.TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ);
 
+        // --- Name plates (Connor 12-24) -------------------------------------------------------------------
+        Doing = "name plates";
+        Claim(Plates(robots, out string plates), "each robot has a name plate floating over it in its alliance's colour: " + plates);
+
+        // --- The player in its Load Zone -------------------------------------------------------------------
+        Doing = "the player's Load Zone";
+        var zones = new List<AiLoadZones.Area>();
+        AiLoadZones.Read(zones);
+        RobotAlliance playerTag = player.GetComponent<RobotAlliance>();
+        var found = new List<RobotAlliance>();
+        int playerZone = zones.FindIndex(z => { AiLoadZones.RobotsIn(z, found); return z.Alliance == Alliance.Red && found.Contains(playerTag); });
+        MatchLoaderController playerLoader = playerZone >= 0 ? zones[playerZone].Loader : null;
+        Claim(playerLoader != null, $"the player's robot stands in red's Load Zone at {(playerLoader != null ? playerLoader.name : "no loader")}, as if matchloading");
+
         // --- Play ---------------------------------------------------------------------------------------
         Doing = "playing";
-        string ownBlocked = "", tipped = "", offField = "";
-        float worstTilt = 0f;
+        MatchClock clock = Object.FindAnyObjectByType<MatchClock>();
+        if (clock != null) clock.StartMatch(PlaySeconds);
+        string ownBlocked = "", tipped = "", offField = "", playersLoader = "", tookFromZone = "", atTheirGoal = "";
+        float worstTilt = 0f, longestInTheirZone = 0f;
+        string longestInTheirZoneWho = "";
+        int blockSteps = 0;
+        var inTheirZoneSince = new Dictionary<Ai, float>();
+        var atTheirGoalSince = new Dictionary<Ai, float>();
+        var seenClosing = new HashSet<Rigidbody>();
+        var goalAreas = goals.Where(g => AiGoalValue.AllianceGoalOf(g.name) != Alliance.None)
+                             .Select(g => (alliance: AiGoalValue.AllianceGoalOf(g.name), at: Flat(FieldLayout.PositionOf(g)), name: g.name)).ToList();
+        var inZone = zones.Select(_ => new List<RobotAlliance>()).ToList();
         EachStep(() =>
         {
+            for (int z = 0; z < zones.Count; z++) AiLoadZones.RobotsIn(zones[z], inZone[z]);
+            foreach (Ai a in ais)
+            {
+                // The red teammate never takes a load from the loader the player stands at.
+                if (a.Load != null && a.Load.Loader == playerLoader && playersLoader == "" &&
+                    (a.Load.State == AiLoadTask.TaskState.Parking || a.Load.State == AiLoadTask.TaskState.Loading))
+                    playersLoader = $"{Time.time - startedAt:F1} s: {a.Name} {a.Load.State} at {playerLoader.name}, the player in its Load Zone";
+                // Nobody picks up a piece from the other alliance's Load Zone, nor from one of its own another of its robots is in.
+                Rigidbody target = a.Picker != null && a.Picker.State == AiPickup.PickupState.Closing ? a.Picker.Target : null;
+                if (target != null && seenClosing.Add(target) && tookFromZone == "")
+                {
+                    RobotAlliance self = a.Robot.GetComponent<RobotAlliance>();
+                    var oursIn = new List<RobotAlliance>();
+                    AiLoadZones.OursIn(zones, self, a.Alliance, oursIn);
+                    if (!AiLoadZones.MayFetchAt(Flat(AiPickup.Where(target)), a.Alliance, zones, oursIn, out string why))
+                        tookFromZone = $"{Time.time - startedAt:F1} s: {a.Name} ({a.Alliance}) picking up {target.name}: {why}";
+                }
+                // In the other alliance's Load Zone: only passing through (SG13b).
+                RobotAlliance tag = a.Robot.GetComponent<RobotAlliance>();
+                bool inTheirs = false;
+                for (int z = 0; z < zones.Count && !inTheirs; z++) inTheirs = zones[z].Alliance != a.Alliance && inZone[z].Contains(tag);
+                if (!inTheirs) inTheirZoneSince.Remove(a);
+                else
+                {
+                    if (!inTheirZoneSince.ContainsKey(a)) inTheirZoneSince[a] = Time.time;
+                    float stayed = Time.time - inTheirZoneSince[a];
+                    if (stayed > longestInTheirZone) { longestInTheirZone = stayed; longestInTheirZoneWho = a.Name; }
+                }
+                // Never blocking a robot at its own alliance goal (SG9, Connor 12-24).
+                GameObject opp = a.Block != null ? a.Block.Opponent : null;
+                bool blocking = opp != null && (a.Block.State == AiBlockTask.TaskState.Going || a.Block.State == AiBlockTask.TaskState.Guarding ||
+                                                a.Block.State == AiBlockTask.TaskState.Pushing);
+                if (blocking) blockSteps++;
+                Alliance oppAlliance = opp != null ? RobotAlliance.Of(opp.transform) : Alliance.None;
+                Vector2 oppAt = opp != null ? MiddleOf(opp) : Vector2.zero;
+                var near = blocking ? goalAreas.Where(g => g.alliance == oppAlliance && (oppAt - g.at).magnitude < a.Block.allianceGoalArea - MiddleSlack).ToList() : null;
+                if (near == null || near.Count == 0) atTheirGoalSince.Remove(a);
+                else
+                {
+                    if (!atTheirGoalSince.ContainsKey(a)) atTheirGoalSince[a] = Time.time;
+                    if (Time.time - atTheirGoalSince[a] > AtTheirGoalFor && atTheirGoal == "")
+                        atTheirGoal = $"{Time.time - startedAt:F1} s: {a.Name} {a.Block.State} {opp.name}, {(oppAt - near[0].at).magnitude:F1} from {near[0].name}";
+                }
+            }
             foreach (Ai a in ais)
             {
                 if (a.Chooser.Doing >= 0) a.Chose = true;
@@ -368,11 +589,18 @@ public static class AiTwoVsTwoSessionValidation
                     offField = $"{Time.time:F1} s: {b.Name} at {p.x:F1}, {p.z:F1}";
             }
         });
-        float started = Time.time;
+        float started = startedAt = Time.time;
         while (Time.time - started < PlaySeconds)
         {
             foreach (Ai a in ais)
+            {
                 for (; a.Noted < a.Chooser.Log.Count; a.Noted++) Note($"{a.Name}: {a.Chooser.Log[a.Noted]}");
+                // The goal task's say on scoring, missing and changing its mind (its log is kept short, so by text).
+                foreach (string line in a.Goal.Log)
+                    if ((line.Contains("scored ") || line.Contains("on the way there") || line.Contains("Missed") || line.Contains("OffTarget")) &&
+                        a.GoalNoted.Add(line))
+                        Note($"{a.Name}, goal task: {line}");
+            }
             yield return null;
         }
         StopEachStep();
@@ -399,6 +627,32 @@ public static class AiTwoVsTwoSessionValidation
             $"the player's robot, left alone, still holds its pin at the end (it holds: {string.Join(", ", playerHeld.Select(h => h.name))})");
         Claim(tipped == "" && offField == "",
             $"no robot tipped over or left the field (the most any tilted: {worstTilt:F0} degrees; {tipped}{(tipped != "" && offField != "" ? "; " : "")}{offField})");
+        Claim(playersLoader == "",
+            $"the red teammate never took a load from {(playerLoader != null ? playerLoader.name : "the loader")}, the player in its Load Zone " +
+            $"({(playersLoader == "" ? "it did not" : playersLoader)}); its matchload choices: " +
+            string.Join("; ", ais.Where(a => a.Alliance == Alliance.Red && a.Load != null).SelectMany(a => a.Load.Log.Where(l => l.Contains("chose") || l.Contains("Load Zone")))
+                               .Take(6)));
+        Claim(tookFromZone == "",
+            $"no AI robot picked up a piece lying in the other alliance's Load Zone, nor in the one the player stands in " +
+            $"({(tookFromZone == "" ? $"none did, of {seenClosing.Count} pickups" : tookFromZone)})");
+        Claim(longestInTheirZone <= PassingThrough,
+            $"no AI robot stayed in the other alliance's Load Zone: the longest {longestInTheirZone:F1} s ({(longestInTheirZoneWho == "" ? "none went in" : longestInTheirZoneWho)}; " +
+            $"at most {PassingThrough}, passing through, SG13b)");
+        Claim(atTheirGoal == "",
+            $"no AI robot blocked a robot at its own alliance goal ({(atTheirGoal == "" ? "none did" : atTheirGoal)}; {blockSteps} steps of blocking in all)");
+        foreach (object _ in Hold(1f)) yield return null;     // a lift still moving at the buzzer, and the plate rising after it
+        Claim(Plates(robots, out string platesAfter), "the name plates still float over their robots at the end: " + platesAfter);
+        foreach (Ai a in ais)
+        {
+            string park = a.Chooser.ParkStartedWith > 0f
+                ? $"set off for the Midfield with {a.Chooser.ParkStartedWith:F1} s left, its drive reckoned {a.Chooser.ParkSecondsEstimate:F1} s"
+                : "never set off for the Midfield";
+            Note($"{a.Name} at the end: {park}; doing {a.Chooser.DoingName}");
+        }
+        string early = string.Join("; ", ais.Where(a => a.Chooser.ParkStartedWith > a.Chooser.ParkSecondsEstimate + a.Chooser.arriveWith + SetsOffSlack)
+                                           .Select(a => $"{a.Name} with {a.Chooser.ParkStartedWith:F1} s left (due {a.Chooser.ParkSecondsEstimate + a.Chooser.arriveWith:F1})"));
+        Claim(clock != null && early == "",
+            $"on the match clock, no AI robot set off for the Midfield before its drive there plus arriveWith ({(early == "" ? "none did" : early)})");
 
         MatchScoreboard board = Object.FindAnyObjectByType<MatchScoreboard>();
         foreach (Ai a in ais)

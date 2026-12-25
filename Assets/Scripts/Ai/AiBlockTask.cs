@@ -37,7 +37,11 @@ using static MatchRules;
 // THE RULES IT KEEPS (the public manual, v1.1; Connor's copy is v2.1):
 //   - SG9, alliance goals are protected: never the opponent's alliance goal ("strategically covering the
 //     Goal" is an interaction). An opponent heading there is left alone. The opponent may not score on
-//     ours, so that leaves the neutral goals and the Midfield goal.
+//     ours, so that leaves the neutral goals and the Midfield goal. And an opponent AT its alliance goal,
+//     the middle of its wheels within allianceGoalArea of it, is left alone whatever it is heading for, and
+//     no guard spot is that near one (Connor 12-24: "they cannot block bots that are in the alliance goal
+//     area ... if there is someone scoring on alliance goals or near that area, they cannot block"). Touching
+//     one that comes there, it backs a tile off.
 //   - SG13, Load Zones are protected: an opponent at least partly in its own Load Zone is left alone, and
 //     it never guards from inside an opposing Load Zone (a loader's tape out to the wall).
 //   - GG17, no Holding for more than a 3-count, and not the same robot again for a 5-count. A count
@@ -82,7 +86,7 @@ using static MatchRules;
 //     the Pinning reading above: anything fixed on the face the push meets, end or side (PushedIntoSomethingFixed).
 //     It pushes only from in front of the opponent on the way to the goal, so a push goes away from the goal.
 //   - SG13: the opponent in its Load Zone, or a spot that would put this robot in it: it follows a tile off.
-//   - SG9: a spot within lateWithin of the opponent's alliance goal: it follows a tile off.
+//   - SG9: the opponent, or a spot, within allianceGoalArea of the opponent's alliance goal: it follows a tile off.
 // Pushing a robot that can back away is not Holding (the Q&A), so in the open it pushes for as long as it likes.
 //
 // It moves the robot only through AiDriver. Every AI robot has one (AiRobot.MakeAi adds it). Off until
@@ -158,6 +162,9 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     public float backOffLimit = 3f;
     [Tooltip("An opponent it was too late for is left alone this long, in seconds.")]
     public float forgetSeconds = 3f;
+    [Tooltip("SG9: an opponent with the middle of its wheels this near its own alliance goal's axis, in units, is left alone, " +
+             "and it never guards or follows from this near one. A v3 lines up to score 5.3 out, and scores 2.33 out.")]
+    public float allianceGoalArea = 6.5f;
 
     [Header("Pinning on purpose (a test mode: see the header)")]
     [Tooltip("Pin the nearest opponent against the nearest wall on purpose and hold it there pinSeconds, then back a tile " +
@@ -449,6 +456,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private const float PinPast = 2f;               // units past the wall a push aims, so nothing slows it
     private Move move;
     private bool pushing;
+    private bool backingOffForSG9;      // backing off an opponent that came to its alliance goal: until a tile apart
     private Vector2 movedFor;
     private float movedAt;
 
@@ -603,6 +611,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         if (State != TaskState.Off && driver != null) driver.Stop();
         move = Move.None;
         pushing = false;
+        backingOffForSG9 = false;
         State = TaskState.Off;
     }
 
@@ -693,6 +702,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         Carried(o, carried);
         if (carried.Count == 0) { not = "is carrying nothing"; return -1; }
         if (InZone(o.Footprint, them)) { not = "is in its Load Zone (SG13)"; return -1; }
+        if (NearTheirGoal(o.Middle, out string atGoal)) { not = $"is at its own alliance goal {atGoal} (SG9)"; return -1; }
 
         // What the pieces it carries would do on each goal it may score on, for them: in the order its robot lists
         // them (each intake's bottom piece first) and the other way round, which of its intakes lets go first not
@@ -724,6 +734,11 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
             not = "would have to be guarded from inside its Load Zone (SG13)";
             return -1;
         }
+        if (NearTheirGoal(spot, out string beside))
+        {
+            not = $"would have to be guarded from beside its alliance goal {beside} (SG9)";
+            return -1;
+        }
         if (TooLate(o.Middle, goalAt[goal], spot)) { not = $"is too near {goals[goal].name} to get between"; return -1; }
 
         float seconds = Cost(spot) / Mathf.Max(routeSpeed, 0.1f) + blockSeconds;
@@ -739,6 +754,24 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private void Guard()
     {
         if (seen == null || seen.Robot == null || Goal == null) { Decide(); return; }
+
+        // Come to its own alliance goal (SG9): left alone at once, not at the next look (a push lasts less).
+        // Touching it, it backs a tile off first, as after a hold.
+        if (NearTheirGoal(seen.Middle, out string atGoal))
+        {
+            if (Touching)
+            {
+                Say($"{seen.Robot.name} is at its own alliance goal {atGoal} (SG9): backing a tile off");
+                BackOff(driver.Position, seen.Middle);
+                backingOffForSG9 = true;
+                return;
+            }
+            Say($"{seen.Robot.name} is at its own alliance goal {atGoal} (SG9): block over");
+            driver.Stop();
+            seen = null;
+            Decide();
+            return;
+        }
 
         // Look again: is it still worth it, and still the same goal?
         if (Time.time - lookedAt >= lookEvery)
@@ -1119,7 +1152,8 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         string rule = !roomInFront ? $"there is no room in front of {seen.Robot.name}{(Goal != null ? $" on its way to {Goal.name}" : "")}"
             : InZone(theirs, them) ? $"{seen.Robot.name} is in its Load Zone (SG13)"
             : InZone(FootprintAt(Spot, opponent), them) ? $"following {seen.Robot.name} there would take it into the Load Zone (SG13)"
-            : NearTheirGoal(Spot, out string theirGoal) ? $"{seen.Robot.name} is at its own alliance goal {theirGoal} (SG9)"
+            : NearTheirGoal(seen.Middle, out string theirGoal) ? $"{seen.Robot.name} is at its own alliance goal {theirGoal} (SG9)"
+            : NearTheirGoal(Spot, out string besideGoal) ? $"following {seen.Robot.name} there would take it beside its alliance goal {besideGoal} (SG9)"
             : null;
         if (rule != null)
         {
@@ -1353,14 +1387,15 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         }
     }
 
-    // Whether this robot standing at `spot` would be within lateWithin of the opponent's alliance goal (SG9).
-    private bool NearTheirGoal(Vector2 spot, out string goalName)
+    // Whether `at` (this robot's spot, or the opponent's middle) is within allianceGoalArea of the opponent's alliance
+    // goal (SG9; Connor 12-24: no blocking a robot scoring on its alliance goal or near it).
+    private bool NearTheirGoal(Vector2 at, out string goalName)
     {
         goalName = "";
         for (int j = 0; j < goals.Count && j < goalAt.Count; j++)
         {
             if (goals[j] == null || AiGoalValue.AllianceGoalOf(goals[j].name) != them) continue;
-            if ((spot - goalAt[j]).magnitude >= lateWithin) continue;
+            if ((at - goalAt[j]).magnitude >= allianceGoalArea) continue;
             goalName = goals[j].name;
             return true;
         }
@@ -1424,13 +1459,14 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     {
         HoldCount count = default;
         if (seen != null && seen.Robot != null) counts.TryGetValue(seen.Robot, out count);
-        bool near = pinOnPurpose && seen != null && seen.Robot != null && Gap(new Footprint
+        bool near = (pinOnPurpose || backingOffForSG9) && seen != null && seen.Robot != null && Gap(new Footprint
         {
             Middle = driver.Position, Forward = driver.Forward, Ahead = driver.FrontReach, Behind = driver.RearReach, Side = driver.HalfWidth,
         }, seen.Footprint) < tile;
         if ((count.Counting || near) && Time.time - since < backOffLimit) return;
         driver.Stop();
         move = Move.None;
+        backingOffForSG9 = false;
         handsOffUntil = Time.time + handsOffSeconds;
         Say($"backed off: hands off {(seen != null ? seen.Robot.name : "it")} for {handsOffUntil - Time.time:F1} s (GG17)");
         State = TaskState.HandsOff;
@@ -1664,14 +1700,11 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private void ReadZones()
     {
         zones.Clear();
-        if (!RobotSpawner.TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ)) return;
-        foreach (MatchLoadTrigger tape in FindObjectsByType<MatchLoadTrigger>(FindObjectsSortMode.None))
-        {
-            if (tape.Loader == null) continue;
-            foreach (Collider c in tape.GetComponentsInChildren<Collider>())
-                zones.Add((tape.Loader.Alliance, LoadZone(c.bounds, minX, maxX, minZ, maxZ)));
-        }
+        AiLoadZones.Read(zoneAreas);
+        foreach (AiLoadZones.Area a in zoneAreas) zones.Add((a.Alliance, a.Zone));
     }
+
+    private readonly List<AiLoadZones.Area> zoneAreas = new List<AiLoadZones.Area>();
 
     // The goals, their stacks and who owns their yellow.
     private void ReadGoals()

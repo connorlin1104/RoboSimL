@@ -27,9 +27,12 @@ using Object = UnityEngine.Object;
 //      Load Zone, where it may not be blocked (SG13): it should stop. The attacker spawns in that Load Zone
 //      and waits there through A, so it never crosses the field (the first run's attacker, crossing it from
 //      the middle, knocked Cup1 out of play and the goal task had nothing to offer).
+//      Then the attacker lines up at its own alliance goal, still carrying the cup, worth nothing there: it may not be
+//      blocked there (SG9, Connor 12-24), and it is not.
 //   C. THE END. A short match on the match clock, the robot driven out of the Midfield and with nothing to do: it
-//      should be in the Midfield at the buzzer, the scoreboard counting it, having set off no earlier than
-//      its drive there and the margin ask; and after the buzzer the chooser and every task are off.
+//      should wait just outside the Midfield, set off at the last moment (its drive there plus arriveWith before the
+//      buzzer, Connor 12-24: "only really try last 2-3 seconds"), get in with about arriveWith left, and be in the
+//      Midfield at the buzzer, the scoreboard counting it; and after the buzzer the chooser and every task are off.
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiChooserSessionValidation.RunBatch [-aiPlayOut <file>]
 //
@@ -58,7 +61,10 @@ public static class AiChooserSessionValidation
     private const float BlockWatch = 20f;
     private const float LetsGoWithin = 2.5f;    // seconds from the attacker in its Load Zone to the block given up
     private const float EndMatch = 20f;         // seconds on the clock for phase C
-    private const float SetsOffSlack = 0.6f;    // seconds past its drive and margin it may have set off: one look (0.5) and a step
+    private const float SetsOffSlack = 0.6f;    // seconds either side of its drive and arriveWith it may set off: one look (0.5) and a step
+    private const float InLateBy = 1.5f;        // seconds past arriveWith it may still have had when it got into the Midfield
+    private const float AtGoalOut = 4.5f;       // units from the red goal's axis the attacker stands, inside the SG9 area
+    private const float AreaWatch = 6f;         // seconds the attacker is watched there
 
     static AiChooserSessionValidation() => Register(Name, Session, () => RestoreSelectedModel(Name), 2400);
 
@@ -306,6 +312,43 @@ public static class AiChooserSessionValidation
         Claim(watch.MostRunning <= 1 && watch.NotTheChosen == "" && watch.CutOff == "",
             $"blocking too: one task at a time, the chosen one, none cut off ({watch.TwoAtOnce}{watch.NotTheChosen}{watch.CutOff})");
 
+        // At its own alliance goal with the cup: SG9 (Connor 12-24: "they cannot block bots that are in the alliance goal
+        // area"). A cup on the empty red goal is worth nothing (a pin goes first), so the block task never reads the attacker
+        // as heading THERE: only the area keeps it from blocking. Lined up as if to score, AtGoalOut from the goal's axis on
+        // the way in from the field's middle.
+        Doing = "SG9 area";
+        GoalStack redGoal = Object.FindObjectsByType<GoalStack>(FindObjectsSortMode.None)
+            .FirstOrDefault(g => AiGoalValue.AllianceGoalOf(g.name) == Alliance.Red);
+        Claim(redGoal != null, $"the lite field has a red alliance goal ({(redGoal != null ? redGoal.name + ": " + redGoal.DescribeStack() : "none")})");
+        if (redGoal == null) yield break;
+        Vector2 redAt = new Vector2(FieldLayout.PositionOf(redGoal).x, FieldLayout.PositionOf(redGoal).z);
+        Vector2 inward = (layout.Centre - redAt).normalized;
+        Vector2 atGoal = redAt + inward * AtGoalOut;
+        foreach (object _ in BlockPlay.BackAway(attacker)) yield return null;
+        foreach (object _ in BlockPlay.Place(attacker, atGoal, -inward)) yield return null;
+        float area = block.allianceGoalArea, nearestOut = 0f;
+        bool blockedAtGoal = false;
+        string blockedHow = "";
+        t0 = Time.time;
+        while (Time.time - t0 < AreaWatch)
+        {
+            NoteLogs();
+            float out_ = (attacker.Position - redAt).magnitude;
+            nearestOut = Mathf.Max(nearestOut, out_);
+            bool blocking = chooser.Doing == 3 && block.Opponent == red && block.State != AiBlockTask.TaskState.Waiting &&
+                            block.State != AiBlockTask.TaskState.BackingOff && block.State != AiBlockTask.TaskState.HandsOff;
+            if (blocking && out_ < area && !blockedAtGoal)
+            {
+                blockedAtGoal = true;
+                blockedHow = $"at {Time.time - t0:F1} s, {out_:F1} from {redGoal.name}: {block.State} on its way to {(block.Goal != null ? block.Goal.name : "?")}";
+            }
+            yield return null;
+        }
+        bool stillCarries = BlockPlay.Holds(attacker, cup);
+        Claim(!blockedAtGoal && nearestOut < area && stillCarries,
+            $"the attacker at its own alliance goal with the cup ({nearestOut:F1} out at most, the area {area}; carrying it {stillCarries}) is left alone " +
+            $"(SG9): never blocked ({(blockedAtGoal ? blockedHow : "so")}); doing {chooser.DoingName}, the block offer {chooser.Offers[3]}");
+
         // --- C. The end -----------------------------------------------------------------------------------
         Doing = "the end";
         // Out of the Midfield first, so being in it at the end is its own doing: the chooser stopped, the robot
@@ -326,13 +369,18 @@ public static class AiChooserSessionValidation
         if (clock == null) yield break;
         clock.StartMatch(EndMatch);
         int blueInAtBuzzer = -1, boardAtBuzzer = -1;
-        bool selfInAtBuzzer = false;
-        float lastIn = 0f;
+        bool selfInAtBuzzer = false, inEarly = false;
+        float lastIn = 0f, readiedWith = float.NaN, enteredWith = float.NaN, readyOff = float.NaN;
         while (clock.State == MatchClock.Phase.Running)
         {
             NoteLogs();
             layout.RobotsInMidfield(inside);
             selfInAtBuzzer = inside.Contains(self);
+            if (float.IsNaN(readiedWith) && chooser.Readying) readiedWith = clock.Remaining;
+            // In the Midfield before it set off for it: there early (Connor 12-24: "they go to the middle way to early").
+            if (selfInAtBuzzer && chooser.ParkStartedAt < 0f) inEarly = true;
+            if (selfInAtBuzzer && chooser.ParkStartedAt >= 0f && float.IsNaN(enteredWith)) enteredWith = clock.Remaining;
+            if (chooser.ParkStartedAt >= 0f && float.IsNaN(readyOff)) readyOff = (chooser.ReadySpot - new Vector2(blue.transform.position.x, blue.transform.position.z)).magnitude;
             blueInAtBuzzer = board.BlueRobotsInMidfield;
             boardAtBuzzer = board.Blue;
             lastIn = clock.Remaining;
@@ -342,10 +390,16 @@ public static class AiChooserSessionValidation
         Claim(chooser.ParkStartedWith > 0f && selfInAtBuzzer && blueInAtBuzzer == 1,
             $"it parked in the Midfield before the buzzer: set off with {chooser.ParkStartedWith:F1} s left, in the Midfield at the buzzer ({selfInAtBuzzer}, " +
             $"{lastIn:F2} s left at the last look), the scoreboard counting {blueInAtBuzzer} blue robot there (blue {boardAtBuzzer})");
-        float latest = chooser.ParkSecondsEstimate + chooser.parkMargin + SetsOffSlack;
-        Claim(chooser.ParkStartedWith > 0f && chooser.ParkStartedWith <= latest,
-            $"...setting off no earlier than it had to: with {chooser.ParkStartedWith:F1} s left, its drive reckoned {chooser.ParkSecondsEstimate:F1} s, " +
-            $"the margin {chooser.parkMargin} (at most {latest:F1})");
+        float due = chooser.ParkSecondsEstimate + chooser.arriveWith;
+        Claim(chooser.ParkStartedWith > 0f && Mathf.Abs(chooser.ParkStartedWith - due) <= SetsOffSlack,
+            $"...setting off at the last moment: with {chooser.ParkStartedWith:F1} s left, its drive reckoned {chooser.ParkSecondsEstimate:F1} s and " +
+            $"getting there with {chooser.arriveWith} left (due {due:F1}, give or take {SetsOffSlack})");
+        Claim(!float.IsNaN(readiedWith) && !inEarly,
+            $"...having waited by the Midfield, outside it, from {(float.IsNaN(readiedWith) ? "never" : readiedWith.ToString("F1") + " s left")} " +
+            $"(in it before it set off: {inEarly}; it set off {readyOff:F1} from where it waited)");
+        Claim(!float.IsNaN(enteredWith) && enteredWith > 0f && enteredWith <= chooser.arriveWith + InLateBy,
+            $"...and got into it in the last seconds: with {(float.IsNaN(enteredWith) ? "never" : enteredWith.ToString("F1") + " s")} left " +
+            $"(at most {chooser.arriveWith + InLateBy})");
         foreach (object _ in Hold(0.5f)) yield return null;
         Claim(chooser.State == AiChooser.Phase.Off && !chooser.enabled && tasks.All(Off),
             $"after the buzzer the chooser and every task are off ({chooser.State}, enabled {chooser.enabled}; " +

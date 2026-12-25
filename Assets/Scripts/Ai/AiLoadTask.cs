@@ -215,6 +215,11 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
     private readonly List<float[]> fromGoal = new List<float[]>();
     private float[] fromRobot = new float[0];
     private AiNavGrid grid;
+    // The Load Zones (read once: they do not move), and this robot, which does not count as in the way.
+    private readonly List<AiLoadZones.Area> zones = new List<AiLoadZones.Area>();
+    private bool zonesRead;
+    private RobotAlliance self;
+    private float checkedZoneAt;
 
     void Awake()
     {
@@ -416,6 +421,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
 
     private void Going()
     {
+        if (Beaten()) return;
         switch (driver.State)
         {
             case AiDriver.DriveState.Driving: return;
@@ -435,6 +441,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
     // Turning to the loader, then standing FacedPause, then rolling in (AiMatchLoadProbe's way).
     private void Facing()
     {
+        if (!rolling && Beaten()) return;
         if (!rolling)
         {
             if (driver.State == AiDriver.DriveState.Driving && Time.time - since <= LineUpLimit) return;
@@ -624,8 +631,15 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
         }
 
         FieldColour colour = AiToggleTask.ColourOf(us);
+        string taken = null;
         foreach (MatchLoaderController loader in ours)
         {
+            RobotAlliance there = InTheWay(loader);
+            if (there != null)
+            {
+                taken = $"{loader.name}'s Load Zone has {there.name} in it";
+                continue;
+            }
             Vector3 at = loader.SpawnAnchor.position;
             Vector2 spot = Spot(at, InwardOf(at));
             float toLoader = Cost(fromRobot, spot);
@@ -651,7 +665,36 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
                 }
             }
         }
+        return options.Count == 0 && taken != null ? taken + ": left to it" : null;
+    }
+
+    // Another robot in the Load Zone of `loader`, any alliance, or null. A loader of ours with a robot of ours there
+    // is theirs to use (Connor 12-24: a teammate "shouldn't get in my way and do something else"), and one with an
+    // opponent there it would have to push out of the way.
+    public RobotAlliance InTheWay(MatchLoaderController loader)
+    {
+        if (!zonesRead) { AiLoadZones.Read(zones); zonesRead = true; }
+        if (self == null) self = GetComponentInParent<RobotAlliance>(true);
+        foreach (AiLoadZones.Area a in zones)
+        {
+            if (a.Loader != loader) continue;
+            RobotAlliance r = AiLoadZones.OtherIn(a, self, Alliance.None);
+            if (r != null) return r;
+        }
         return null;
+    }
+
+    // On its way or turning to it: another robot got there first. It leaves the loader to it and chooses again.
+    private bool Beaten()
+    {
+        if (Time.time - checkedZoneAt < lookEvery) return false;
+        checkedZoneAt = Time.time;
+        RobotAlliance there = InTheWay(Loader);
+        if (there == null) return false;
+        Say($"{there.name} is in {Loader.name}'s Load Zone: leaving it to them");
+        driver.Stop();
+        Decide();
+        return true;
     }
 
     // The goals, their stacks, who owns their yellow, and whether it may score on them.

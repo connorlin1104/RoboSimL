@@ -25,9 +25,16 @@ using static MatchRules;
 //      the load, a score once AiScore has it, the 3-count backing off a robot it held (GG17). It asks
 //      again once that is over.
 //   4. THE END OF THE MATCH, with the match clock running: every robot in the Midfield at the end is 8
-//      (SC6), and one more of ours there can make the Midfield goal's yellow ours. When there is no
-//      longer time for the next trip AND the drive to the Midfield after it, it parks, unless that one
-//      trip still fits and is worth more (ShouldPark). Parked, it stays; pushed out, it goes back in.
+//      (SC6), and one more of ours there can make the Midfield goal's yellow ours. It plays on until the
+//      last moment and only then drives in, to get there with arriveWith seconds left (Connor 12-24: "they
+//      go to the middle way to early. like they should only really try last 2-3 seconds"):
+//        - Before it sets off, it starts no trip that would not be over by then (FitsBeforeParking): a
+//          score or a load cannot be stopped part-way. Blocking can, so it may block to the last moment.
+//        - With nothing that fits, it waits just outside the Midfield (readyDepth from the centre), so the
+//          drive in at the end is short.
+//        - It sets off once the clock is down to the drive there plus arriveWith (ShouldPark), unless the
+//          next trip still fits before the buzzer and is worth more.
+//      Parked, it stays; pushed out, it goes back in.
 // A task that was stopped and started again keeps what it learned (what failed it, and for how long:
 // Begin(forget: false)). The first start in a match forgets.
 //
@@ -89,8 +96,14 @@ public class AiChooser : MonoBehaviour
     [Header("The end of the match")]
     [Tooltip("The robot's average speed along a route, in units/s: the drive to the Midfield over this is its seconds.")]
     public float routeSpeed = 6f;
-    [Tooltip("Seconds kept in hand when working out whether there is time left: for the drive to the Midfield, and for a trip.")]
+    [Tooltip("Seconds kept in hand when working out whether a trip fits in the time left.")]
     public float parkMargin = 3f;
+    [Tooltip("Seconds left on the match clock it plans to get into the Midfield with. It sets off then and not before " +
+             "(Connor 12-24: only the last 2-3 seconds).")]
+    public float arriveWith = 3f;
+    [Tooltip("From the field's centre to where it waits for the end when nothing else fits before it sets off, in units: " +
+             "just outside the Midfield (its corners are 5.85 out, and a v3 reaches 2.7 from its middle).")]
+    public float readyDepth = 9.5f;
     [Tooltip("From the field's centre to where it parks, in units, on the side it comes from. The Midfield's corners are " +
              "5.85 from the centre and its sides 4.13; the Midfield goal stands in the middle.")]
     public float parkDepth = 3.5f;
@@ -100,7 +113,11 @@ public class AiChooser : MonoBehaviour
     public Phase State { get; private set; } = Phase.Off;
     // The task it is running, an index into TaskNames; -1 for none.
     public int Doing { get; private set; } = -1;
-    public string DoingName => Doing >= 0 ? TaskNames[Doing] : State == Phase.Parking || State == Phase.Parked ? "Midfield" : "nothing";
+    public string DoingName => Doing >= 0 ? TaskNames[Doing] : State == Phase.Parking || State == Phase.Parked ? "Midfield"
+                             : Readying ? "waiting by the Midfield" : "nothing";
+    // Nothing fits before it sets off for the Midfield: it waits by it, at ReadySpot.
+    public bool Readying { get; private set; }
+    public Vector2 ReadySpot { get; private set; }
     // What each task offered at the last look, in TaskNames' order.
     public IReadOnlyList<Offer> Offers => offers;
     public Vector2 ParkSpot { get; private set; }
@@ -128,7 +145,7 @@ public class AiChooser : MonoBehaviour
     public IReadOnlyList<string> Log => log;
 
     private const int LogLength = 200;
-    private const int BlockTask = 3;        // its index in TaskNames: asked every lookEvery
+    public const int BlockTask = 3;         // its index in TaskNames: asked every lookEvery, and never too long to start near the end
     private const float RetryEvery = 1f;    // seconds between drives into the Midfield when one ended outside it
     private const float FarFromTheEnd = 30f;    // seconds: longer than any drive to the Midfield (a full field's ~80 units at 6 u/s is 13)
 
@@ -139,6 +156,7 @@ public class AiChooser : MonoBehaviour
     private ITask[] tasks;
     private readonly bool[] begun = new bool[4];
     private readonly Offer[] offers = new Offer[4];
+    private readonly Offer[] fitting = new Offer[4];    // the offers that would be over before it sets off for the Midfield
     private readonly float[] pricedAt = new float[4];
     private readonly float[] longestPrice = new float[4];
     private readonly List<Switch> switches = new List<Switch>();
@@ -192,6 +210,7 @@ public class AiChooser : MonoBehaviour
         staleFrom = Time.time;
         parkRouteAt = float.NegativeInfinity;
         wasIdle = true;
+        Readying = false;
         State = Phase.Choosing;
         Say($"playing the match for {us}");
         return true;
@@ -201,7 +220,8 @@ public class AiChooser : MonoBehaviour
     public void Stop()
     {
         if (Doing >= 0) tasks[Doing]?.Stop();
-        if ((State == Phase.Parking || State == Phase.Parked) && driver != null) driver.Stop();
+        if ((State == Phase.Parking || State == Phase.Parked || Readying) && driver != null) driver.Stop();
+        Readying = false;
         Doing = -1;
         State = Phase.Off;
     }
@@ -227,17 +247,39 @@ public class AiChooser : MonoBehaviour
         return best;
     }
 
-    // Time to go to the Midfield? `remaining` match seconds left, `parkSeconds` to drive there, worth
-    // `parkPoints`; the next trip worth doing is `next` (nothing: Any is false). Not while there is time
-    // for that trip AND the drive after it, or, with nothing to do, before it is time to set off. Then it
-    // parks, unless that one trip still fits on its own and is worth more.
-    public static bool ShouldPark(float remaining, float parkSeconds, float parkPoints, Offer next, float margin)
+    // Time to set off for the Midfield? `remaining` match seconds left, `parkSeconds` to drive there, worth
+    // `parkPoints`; the next trip worth doing is `next` (nothing: Any is false). Not before the clock is down
+    // to the drive plus `arriveWith`: it plays on until then. Then it goes, unless that trip still fits before
+    // the buzzer (with `margin` in hand) and is worth more.
+    public static bool ShouldPark(float remaining, float parkSeconds, float parkPoints, Offer next, float margin, float arriveWith)
     {
         if (parkPoints <= 0f) return false;
-        float trip = next.Any ? next.Seconds : 0f;
-        if (remaining > trip + parkSeconds + margin) return false;
+        if (remaining > parkSeconds + arriveWith) return false;
         bool tripFits = next.Any && next.Seconds + margin <= remaining;
         return !tripFits || next.Points < parkPoints;
+    }
+
+    // Whether a trip would be over, with `margin` in hand, by the time it must set off for the Midfield:
+    // `remaining` match seconds left, `parkSeconds` to drive there, getting there with `arriveWith` left.
+    public static bool FitsBeforeParking(Offer trip, float remaining, float parkSeconds, float margin, float arriveWith)
+        => trip.Any && trip.Seconds + margin <= remaining - parkSeconds - arriveWith;
+
+    // The offers it may choose from before it sets off for the Midfield, into `into` (TaskNames' order): each
+    // trip that would not be over by then (FitsBeforeParking) taken out, but blocking, which it can stop at any
+    // time. True if it took any out. Once it is time to set off, none is (ShouldPark weighs the next trip then).
+    public static bool KeepFitting(IReadOnlyList<Offer> offers, Offer[] into, float remaining, float parkSeconds, float margin,
+                                   float arriveWith)
+    {
+        bool took = false;
+        for (int i = 0; i < offers.Count && i < into.Length; i++)
+        {
+            into[i] = offers[i];
+            if (remaining <= parkSeconds + arriveWith || i == BlockTask || !offers[i].Any ||
+                FitsBeforeParking(offers[i], remaining, parkSeconds, margin, arriveWith)) continue;
+            into[i] = Offer.Nothing($"{offers[i]} would not be over by the time it sets off for the Midfield");
+            took = true;
+        }
+        return took;
     }
 
     // What parking in the Midfield is worth to `us`: 8 (SC6), plus the Midfield goal's yellow when one more
@@ -326,23 +368,60 @@ public class AiChooser : MonoBehaviour
     private void Decide()
     {
         int best = Choose(offers, Doing, keepBonus);
-        if (TimeToPark(best >= 0 ? offers[best] : default, out float parkSeconds, out int parkPoints, out float remaining))
+        bool ending = EndOfMatch(out float remaining, out float parkSeconds, out int parkPoints);
+        if (ending && ShouldPark(remaining, parkSeconds, parkPoints, best >= 0 ? offers[best] : default, parkMargin, arriveWith))
         {
             string next = best >= 0 ? $"the next trip ({offers[best]}) " + (offers[best].Seconds + parkMargin <= remaining ? "is worth less" : "does not fit")
                                     : "nothing else is worth doing";
             Say($"{remaining:F1} s left: parking in the Midfield, worth {parkPoints}, {parkSeconds:F1} s away; {next}");
             SwitchTo(-1);
+            Readying = false;
             ParkSecondsEstimate = parkSeconds;
             StartParking(remaining);
             return;
         }
+
+        // Before it sets off: only a trip that is over by then, or blocking, which it can stop at any time. At the
+        // time to set off (a trip worth more than the park, that fits before the buzzer, kept it from parking),
+        // the best one.
+        bool filtered = ending && KeepFitting(offers, fitting, remaining, parkSeconds, parkMargin, arriveWith);
+        if (filtered) best = Choose(fitting, Doing, keepBonus);
+
+        // Near the end with nothing to do (or nothing that would be over in time): wait by the Midfield.
+        if (best < 0 && ending)
+        {
+            if (!Readying)
+                Say($"{(Doing >= 0 ? TaskNames[Doing] : "nothing")} -> waiting by the Midfield: {remaining:F1} s left, it sets off with " +
+                    $"{parkSeconds + arriveWith:F1}; {(filtered ? "nothing else would be over by then" : "nothing else is worth doing")}");
+            SwitchTo(-1);
+            Ready();
+            return;
+        }
         if (best == Doing) return;
-        string from = Doing >= 0 ? TaskNames[Doing] : "nothing";
+        string from = Doing >= 0 ? TaskNames[Doing] : Readying ? "waiting by the Midfield" : "nothing";
         string to = best >= 0 ? TaskNames[best] : "nothing";
+        if (best >= 0) Readying = false;
         var all = new System.Text.StringBuilder();
-        for (int i = 0; i < offers.Length; i++) all.Append(i == 0 ? "" : "; ").Append(TaskNames[i]).Append(": ").Append(offers[i]);
+        IReadOnlyList<Offer> shown = filtered ? (IReadOnlyList<Offer>)fitting : offers;
+        for (int i = 0; i < shown.Count; i++) all.Append(i == 0 ? "" : "; ").Append(TaskNames[i]).Append(": ").Append(shown[i]);
         Say($"{from} -> {to}. Offers: {all}");
         SwitchTo(best);
+    }
+
+    // Nothing fits before it sets off for the Midfield: wait just outside it, on its own side, so the drive in
+    // is short. Once there, it stands.
+    private void Ready()
+    {
+        if (!Readying)
+        {
+            Readying = true;
+            ReadySpot = ParkSpotFor(layout.Centre, driver.Position, readyDepth);
+            if ((driver.Position - ReadySpot).magnitude > parkedWithin && !driver.DriveTo(new Vector3(ReadySpot.x, 0f, ReadySpot.y)))
+                Say("no way to the Midfield's edge just now: waiting here");
+            return;
+        }
+        if (driver.State == AiDriver.DriveState.Driving) return;
+        if (driver.State != AiDriver.DriveState.Idle) driver.Stop();
     }
 
     private void SwitchTo(int task)
@@ -365,8 +444,10 @@ public class AiChooser : MonoBehaviour
 
     // --- The end of the match ---------------------------------------------------------------------
 
-    // With the match clock running: is it time to park, rather than `next`?
-    private bool TimeToPark(Offer next, out float parkSeconds, out int parkPoints, out float remaining)
+    // With the match clock running and the end near enough to matter: the seconds left, the drive to the
+    // Midfield, and what parking there is worth. False far from the end (every trip offered fits before it
+    // sets off), with no clock, and when parking is worth nothing.
+    private bool EndOfMatch(out float remaining, out float parkSeconds, out int parkPoints)
     {
         parkSeconds = 0f;
         parkPoints = 0;
@@ -375,7 +456,9 @@ public class AiChooser : MonoBehaviour
         if (clock == null || clock.State != MatchClock.Phase.Running || layout == null) return false;
         remaining = clock.Remaining;
         // Far from the end, no route is needed to know: no drive on any field takes FarFromTheEnd seconds.
-        if (remaining > (next.Any ? next.Seconds : 0f) + parkMargin + FarFromTheEnd) return false;
+        float longest = 0f;
+        foreach (Offer o in offers) if (o.Any) longest = Mathf.Max(longest, o.Seconds);
+        if (remaining > longest + parkMargin + arriveWith + FarFromTheEnd) return false;
 
         // The route there at most every lookEvery: a flood of the whole field each time.
         if (Time.time - parkRouteAt >= lookEvery)
@@ -388,7 +471,7 @@ public class AiChooser : MonoBehaviour
         if (layout.MidfieldGoal != null) PieceHalves.ReadGoal(layout.MidfieldGoal, midfieldStack);
         else midfieldStack.Clear();
         parkPoints = ParkWorth(midfieldStack, oursIn, theirsIn, us, oneStack);
-        return ShouldPark(remaining, parkSeconds, parkPoints, next, parkMargin);
+        return parkPoints > 0;
     }
 
     private void StartParking(float remaining)

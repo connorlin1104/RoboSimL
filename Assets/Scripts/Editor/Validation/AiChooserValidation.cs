@@ -15,9 +15,10 @@ using Offer = AiChooser.Offer;
 //   - Choice:   AiChooser.Choose: the best points a second; the task being done counts keepBonus more, so a
 //               task only a little better does not take over; a tie stays; an offer of nothing (no points,
 //               no seconds, no way there) is never chosen.
-//   - The end:  AiChooser.ShouldPark: not while the next trip and the drive to the Midfield after it both
-//               fit, nor before it is time to set off; then it parks unless that one trip still fits and is
-//               worth more ("park in the Midfield if it pays more than one more score").
+//   - The end:  AiChooser.ShouldPark: never before it is time to set off, the drive to the Midfield plus
+//               arriveWith before the buzzer (Connor 12-24: only the last 2-3 seconds); then it parks unless
+//               the next trip still fits before the buzzer and is worth more. FitsBeforeParking and
+//               KeepFitting: before it sets off, no trip that would not be over by then, but blocking.
 //   - Parking:  AiChooser.ParkWorth, worked examples by hand from the manual (SC6: 8 a robot in the Midfield;
 //               the Midfield goal's yellow is the alliance's with more robots there, a tie nobody's; a yellow
 //               half is 10), never by calling ScoreGoal; and AiChooser.ParkSpotFor: inside the Midfield from
@@ -108,29 +109,71 @@ public static class AiChooserValidation
 
     private static void TheEnd(ValidationUtil.Checks checks, StringBuilder table)
     {
-        table.Append("\n\nThe end (remaining s, drive to the Midfield s, park worth, next trip; margin 3):");
+        table.Append("\n\nThe end (remaining s, drive to the Midfield s, park worth, next trip; margin 3, getting there with 3 left):");
         Offer none = Offer.Nothing("nothing");
         // remaining, park seconds, park points, next, expected
         Park(checks, table, "a minute left, a 20 s trip: the trip", 60, 3, 8, O(10, 20), false);
-        Park(checks, table, "nothing to do, 10 s left, the Midfield 3 s away: not yet", 10, 3, 8, none, false);
+        Park(checks, table, "nothing to do, 10 s left, the Midfield 3 s away: not yet (it sets off at 3 + 3)", 10, 3, 8, none, false);
+        Park(checks, table, "nothing to do, 6.5 s left, 3 s away: not yet", 6.5f, 3, 8, none, false);
         Park(checks, table, "nothing to do, 6 s left, 3 s away: now (3 + 3)", 6, 3, 8, none, true);
         Park(checks, table, "nothing to do, 4 s left: now", 4, 3, 8, none, true);
-        Park(checks, table, "a 20 s trip and the drive after it fit in 27 s: the trip", 27, 3, 8, O(10, 20), false);
-        Park(checks, table, "25 s left: the 20 s trip fits but not the drive after: 10 beats 8, the trip", 25, 3, 8, O(10, 20), false);
-        Park(checks, table, "the same trip worth 5: the park, 8", 25, 3, 8, O(5, 20), true);
-        Park(checks, table, "the same trip worth exactly 8: the trip (the park must pay MORE)", 25, 3, 8, O(8, 20), false);
-        Park(checks, table, "the park worth 18 against the trip's 10: the park", 25, 3, 18, O(10, 20), true);
-        Park(checks, table, "20 s left, a 20 s trip that does not fit (margin): the park", 20, 3, 8, O(30, 20), true);
+        // Connor 12-24: "they go to the middle way to early". These parked before, 25 and 20 s before the end.
+        Park(checks, table, "25 s left, a 20 s trip worth 5 that does not fit before the drive: not yet, it plays on", 25, 3, 8, O(5, 20), false);
+        Park(checks, table, "20 s left, a 20 s trip that does not fit at all: not yet, 14 s before it sets off", 20, 3, 8, O(30, 20), false);
+        Park(checks, table, "a park worth 18 with 25 s left: still not yet", 25, 3, 18, O(10, 20), false);
+        // At the time to set off: the park, unless the next trip fits before the buzzer and pays more.
+        Park(checks, table, "6 s left, 3 s away, a 2 s trip worth 10 that fits before the buzzer: the trip", 6, 3, 8, O(10, 2), false);
+        Park(checks, table, "the same trip worth 5: the park, 8", 6, 3, 8, O(5, 2), true);
+        Park(checks, table, "the same trip worth exactly 8: the trip (the park must pay MORE)", 6, 3, 8, O(8, 2), false);
+        Park(checks, table, "the park worth 18 against the trip's 10: the park", 6, 3, 18, O(10, 2), true);
+        Park(checks, table, "6 s left, a 4 s trip worth 30 that does not fit (margin): the park", 6, 3, 8, O(30, 4), true);
         Park(checks, table, "a park worth nothing: never", 5, 3, 0, none, false);
+        Park(checks, table, "the Midfield 10 s away with 14 s left: not yet (10 + 3)", 14, 10, 8, none, false);
         Park(checks, table, "the Midfield 10 s away with 12 s left and nothing to do: go (late is better than never)", 12, 10, 8, none, true);
+
+        // Before it sets off, only what is over by then; blocking, which stops at any time, always.
+        table.Append("\n\nBefore it sets off (remaining s, drive s, trip s; margin 3, getting there with 3 left):");
+        Fits(checks, table, "30 s left, 3 s away, a 20 s trip: over at 7 s left, before it sets off at 6", 30, 3, O(5, 20), true);
+        Fits(checks, table, "a 21 s trip: over exactly as it sets off", 30, 3, O(5, 21), true);
+        Fits(checks, table, "a 22 s trip: not over in time", 30, 3, O(5, 22), false);
+        Fits(checks, table, "15 s left, a 10 s trip: not over in time", 15, 3, O(5, 10), false);
+        Fits(checks, table, "60 s left, 10 s away, a 40 s trip", 60, 10, O(5, 40), true);
+        Fits(checks, table, "nothing offered: nothing fits", 60, 3, none, false);
+
+        var offers = new[] { O(5, 20, "goal"), O(10, 15, "Toggle"), O(20, 25, "load"), O(10, 40, "block") };
+        var into = new Offer[4];
+        bool took = AiChooser.KeepFitting(offers, into, 30f, 3f, 3f, 3f);
+        checks.That(took && into[0].Any && into[1].Any && !into[2].Any && into[AiChooser.BlockTask].Any,
+            $"before it sets off: of a 20 s goal trip, a 15 s Toggle, a 25 s load and a 40 s block with 30 s left, the load is taken out and " +
+            $"the block kept (took {took}: {string.Join(", ", Array.ConvertAll(into, o => o.Any ? "kept" : "out"))})");
+        int bestAll = AiChooser.Choose(offers, -1, 0.3f), bestFitting = AiChooser.Choose(into, -1, 0.3f);
+        checks.That(bestAll == 2 && bestFitting == 1,
+            $"before it sets off: the best of what fits is taken, the Toggle, not the load worth more a second (all: {Name(bestAll)}, " +
+            $"fitting: {Name(bestFitting)})");
+        bool late = AiChooser.KeepFitting(offers, into, 6f, 3f, 3f, 3f);
+        checks.That(!late && Array.TrueForAll(into, o => o.Any),
+            $"at the time to set off nothing is taken out: ShouldPark weighs the next trip then (took {late})");
+        bool none2 = AiChooser.KeepFitting(offers, into, 120f, 3f, 3f, 3f);
+        checks.That(!none2 && Array.TrueForAll(into, o => o.Any), $"two minutes left, everything fits (took {none2})");
+        table.Append("\n  of a 20 s goal trip, a 15 s Toggle, a 25 s load worth 20 and a 40 s block, 30 s left: " +
+                     string.Join(", ", Array.ConvertAll(AiChooser.TaskNames, n => n)) + " -> " +
+                     (AiChooser.KeepFitting(offers, into, 30f, 3f, 3f, 3f) ? string.Join(", ", Array.ConvertAll(into, o => o.Any ? "kept" : "out")) : "all kept"));
     }
 
     private static void Park(ValidationUtil.Checks checks, StringBuilder table, string what, float remaining, float parkSeconds,
                              float parkPoints, Offer next, bool expected)
     {
-        bool got = AiChooser.ShouldPark(remaining, parkSeconds, parkPoints, next, 3f);
+        bool got = AiChooser.ShouldPark(remaining, parkSeconds, parkPoints, next, 3f, 3f);
         checks.That(got == expected, $"the end: {what}: expected {(expected ? "park" : "not")}, got {(got ? "park" : "not")}");
         table.Append($"\n  {what}: {(got ? "PARK" : "carry on")}");
+    }
+
+    private static void Fits(ValidationUtil.Checks checks, StringBuilder table, string what, float remaining, float parkSeconds, Offer trip,
+                             bool expected)
+    {
+        bool got = AiChooser.FitsBeforeParking(trip, remaining, parkSeconds, 3f, 3f);
+        checks.That(got == expected, $"before it sets off: {what}: expected {(expected ? "fits" : "not")}, got {(got ? "fits" : "not")}");
+        table.Append($"\n  {what}: {(got ? "fits" : "not")}");
     }
 
     // ---- Parking --------------------------------------------------------------------------------

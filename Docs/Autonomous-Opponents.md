@@ -36,7 +36,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - ✅ A 2v2 test match (12-13, Connor: "a 2v2 match, with 3 ai bots"): a red AI teammate and two blue AI opponents, all three playing a whole match (3g). Not yet driven by Connor.
     - To try it: open SampleScene, Tools > RoboSim > AI > Add Test AI Robots (2v2), Play. Select one spawner in the Hierarchy to see its reasons. Do not save the scene.
     - Where they start (`AddTestAiRobot.AddTwoVsTwo`): the teammate 10 along red's wall from you; the blue two are those two spots turned half a turn about the middle. A blocked spot moves to the nearest clear one, up to 12 away, and keeps partners at least 8 apart.
-    - Checks: `AiTwoVsTwoSessionValidation.RunBatchValidate` (where they start, both fields: 44 checks) and `.RunBatch` (a Play session on the full field, the four for 90 s, with preloads: 9 claims). Both pass; both are in `Tools/validate-all.sh`.
+    - Checks: `AiTwoVsTwoSessionValidation.RunBatchValidate` (where they start, both fields, and the plates: 48 checks) and `.RunBatch` (a Play session on the full field, the four for 90 s, with preloads, on the match clock: 17 claims). Both are in `Tools/validate-all.sh`. 12-24: the session is red on the preload claim, on HEAD too (see "Connor's match notes").
     - Known, and NOT from the preload: in 90 s the three AI robots strike a Toggle about once between them (with preloads 1 strike and 1 score; without, 0 and 0). Four robots crowd the Toggles; nothing shares the work yet (slice 5), and no AI robot steers round another (1e).
   - ✅ Every robot starts holding a match load (12-13, Connor: "all bots start with a matchload of their alliance color / yellow ... inside the intake for now, with yellow facing away from the intake"). `MatchPreload`.
     - Its alliance's pin alone, in its floor intake (the lowest `IntakePull`), lying along the slots, yellow end away from the mouth. The player's robot and every AI robot.
@@ -92,11 +92,48 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       - `AiChooserSessionValidation` 19/19 on it. On the lite field (no clock) it still sets the North Toggle first: 0.15 a second against the goal task's 0.12, a thin margin, because the lite field's only goal trip is 40 s long.
       - Not run: the 2v2 session. Nothing yet watches the AI turn Toggles late in a timed match on the full field: Connor driving it is that check.
       - The first try of the `Price` check used a hidden test clock, and `FindAnyObjectByType` skips hidden objects, so the task never saw it. The check failed on it, as it should. The test clock is a plain object now.
+  - ✅ Connor's match notes (12-24). Uncommitted. Not yet driven by Connor.
+    - **The Midfield at the very end.** Connor: "they go to the middle way to early. like they should only really try last 2-3 seconds".
+      - Why: it parked as soon as the next trip plus the drive in no longer fitted. With an 18 s trip that was 25 s before the end.
+      - Now (`AiChooser`) it plays on, and sets off to get there with `arriveWith` (3 s) left: when the clock is down to the drive in plus 3 s (`ShouldPark`).
+      - Before then it starts no trip that would not be over by then (`FitsBeforeParking`, `KeepFitting`). A score or a load cannot be stopped half way. Blocking can, so it may block to the last moment.
+      - With nothing that fits, it waits just outside the Midfield (`readyDepth` 9.5 from the middle), so the drive in is short (`Readying`, "waiting by the Midfield").
+      - At the time to set off it still takes one more trip if it fits before the buzzer and pays more than parking. That was the rule before too.
+    - **No blocking at an alliance goal.** Connor: "they cannot block bots that are in the alliance goal area ... if there is someone scoring on alliance goals or near that area, they cannot block".
+      - The manual (SG9) protects alliance goals from any interaction, "strategically covering the Goal" among them. It names no area. The area is our reading.
+      - `AiBlockTask.allianceGoalArea` (6.5): an opponent with the middle of its wheels that near its own alliance goal is left alone, whatever goal it seems to head for. A v3 lines up to score 5.3 out.
+      - No guard spot that near one either (before, only follow mode had that rule).
+      - Looked at every step while blocking, not only every 0.5 s. Touching one that comes there, it backs a tile off.
+      - Before, it only let go of an opponent it read as HEADING for its alliance goal. The go-round misread (above) still stands.
+    - **Name plates.** Connor: "give them maybe a nametag above them ... just generate random numbers and letters for now".
+      - `RobotNamePlate`: a plate over every robot on the field, the player's too, in its alliance's colour (the score panels' red and blue), with a made-up team number like 654V.
+      - 1 to 5 digits (mostly 3 to 5) and a letter. No two plates share one.
+      - It floats 1.2 over the robot's highest point, rises with a lift, faces the camera, and keeps its size on screen past 30 units away.
+      - Hidden on the robot the follow camera is behind: there it would sit in the middle of the view.
+      - It is not part of the robot: its own object, made by `RobotAlliance.Set`, only in Play. Nothing that measures a robot sees it, and no scene is saved with it.
+    - **Load Zones: the opponent and the teammate.** Connor: "i think the opponent was tryint to matchload from the red side matchloads ... If it was me teammate, they shouldn't get in my way and do something else".
+      - The matchload task only ever used its own alliance's loaders. But the goal task fetched any loose piece, one lying at the other alliance's loader too. That looks like matchloading from it.
+      - `AiLoadZones` (new): every task reads the Load Zones the same way.
+      - The goal task never fetches a piece in the other alliance's Load Zone. The manual (SG13) lets a robot pass through, or retrieve a piece "momentarily", but never take from their loader. We keep out altogether.
+      - A teammate leaves your Load Zone to you: no piece fetched from a Load Zone of ours that another robot of ours is in.
+      - The matchload task skips a loader with another robot in its Load Zone (`InTheWay`). If one gets there while it is on its way or lining up, it leaves it and chooses again ("leaving it to them").
+      - So with you at a red loader, the red AI uses the other one, or does something else.
+    - Checks (12-24):
+      - Edit mode, all pass: `AiChooserValidation` 99, `AiLoadTaskValidation` 85, `AiTwoVsTwoSessionValidation.RunBatchValidate` 48, `AiBlockTaskValidation` 88, `AiGoalTaskValidation` 45.
+        - New: the end-of-match table and what fits before setting off; fetching from a Load Zone (8 cases); every loader's zone is its own alliance's; team numbers; plates red and blue; no plate outside Play.
+      - `AiChooserSessionValidation` 23/23. New: an attacker at its own alliance goal is never blocked; waits outside the Midfield, sets off at drive + 3 s (it did with 4.0 s left, drive 1.0), in with 3.6 s left.
+      - `AiTwoVsTwoSessionValidation.RunBatch` 16/17. The session now stands you in a red Load Zone and runs the match clock. New and green: plates on all four (yours hidden behind the follow camera), the teammate never at your loader, nobody in blue's zone, no blocking at an alliance goal, nobody set off early.
+        - The red: Blue 2 loses its preload. Its pin misses into GoalBlueEast's empty pocket while Blue 1 scores on the same goal beside it.
+        - NOT from these changes: HEAD (`4e0650d`) fails the same way, at the same times. The session last passed on 12-13, before the Toggle share (`a2bae6d`) and the magnet (`4e0650d`).
+      - Mutants: 12 of 15 caught.
+        - Caught: the old park rule; fits ignoring the drive; the block not kept; filtering at set-off; no waiting by the Midfield; the other alliance's zone allowed; the teammate ignored; no SG9 area in `Assess`; plates hidden, on the robot, made outside Play; leading zeros.
+        - Survived, nothing reaches them: `Decide` not using the filter (no long trip is on offer near the end in either session); the per-step SG9 check in `Guard` (`Assess` already lets go within 0.5 s); the loader in the way (the teammate preferred RedNorth anyway).
+        - Not run: the goal task fetching anywhere. No AI picks up a floor piece in the 2v2 run, so no session claim can see it.
   - ✅ What the AI is thinking, in the Inspector (12-12): keep the AI Robot Spawner selected while playing. It lists each task's newest lines (why it waits, what it chose). Each task's own Inspector on the AI robot shows its own.
   - ✅ Full suite at the end of slice 3 (12-12, on `e7a2a84`): 67 passed, 8 failed, and the 8 are the known reds with the same text (GoalEntrapment, MeshRobot, ModelStore 13/50, MovingTurn 1/4, PaintedTape 92, RobotPhysics turn 0.1°, TipOver v3 0.43 g, WheelTyre v1 RS1). All 13 Play sessions green, the chooser (19) and the pin session (8) included.
     - It ran in two parts: Claude Code stopped the first for low memory after 45 checks, and the other 30 ran by name.
   - Next: Connor drives following on purpose on the full field, then 3c-3g.
-- **Goals: real colliders, and the magnet is back** (physical 12-05 to 12-08; magnet 12-24, on `main`, uncommitted). See "Physical scoring" in BUILT.
+- **Goals: real colliders, and the magnet is back** (physical 12-05 to 12-08; magnet 12-24, committed `4e0650d`). See "Physical scoring" in BUILT.
   - A piece rests where its own colliders put it. `GoalStack` counts what it reads there.
   - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
   - Connor drove the physical version after `b98d7c9` (12-09): "it works". Full suite on it: only the 8 known reds.

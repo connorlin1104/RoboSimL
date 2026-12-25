@@ -21,6 +21,8 @@ public class RobotAlliance : MonoBehaviour
         RobotAlliance tag = robot.GetComponent<RobotAlliance>();
         if (tag == null) tag = robot.AddComponent<RobotAlliance>();
         tag.alliance = alliance;
+        // Its name plate, in the alliance's colour (Play only: RobotNamePlate).
+        RobotNamePlate.For(robot, alliance);
     }
 
     // The alliance of the robot that `part` (a collider, a link, the robot itself) belongs to.

@@ -30,7 +30,9 @@ using Option = AiLoadTask.Option;
 //   - Choice:     AiLoadTask.Choose: points a second beats points, allowing for misses; worth nothing,
 //                 left alone, or no way there, and it is not chosen.
 //   - Loaders:    every loader on both field scenes is red or blue, its spawn point just off a wall, with
-//                 a tape that tells it a robot is there.
+//                 a tape that tells it a robot is there, and a Load Zone of its own alliance (AiLoadZones).
+//   - Zones:      AiLoadZones.MayFetchAt: never a piece in the other alliance's Load Zone (SG13), nor in one
+//                 of its own another of its robots is in (Connor 12-24); anywhere else, yes.
 //   - Wiring:     every AI robot gets a match-load task, off; the test spawner can be told to take match
 //                 loads; the task moves the robot only through AiDriver and works its intakes only
 //                 through their motors.
@@ -71,6 +73,7 @@ public static class AiLoadTaskValidation
         Worth(checks, table);
         Choice(checks, table);
         Loaders(checks, table);
+        ZoneRules(checks, table);
         Wiring(checks, table);
         return checks.Report(Title, table.ToString());
     }
@@ -281,12 +284,76 @@ public static class AiLoadTaskValidation
                         $"{path}: {l.name} should be red or blue ({l.Alliance}), its spawn point just off a wall ({wall:F2}), with a tape ({taped})");
                     table.Append($"\n  {System.IO.Path.GetFileNameWithoutExtension(path),-12} {l.name,-24} {l.Alliance,-5} spawn {wall:F2} off the wall, tape {taped}");
                 }
+
+                // Its Load Zones, as every task reads them (AiLoadZones): each loader's, its alliance's, its spawn point
+                // inside, and no two loaders' zones overlapping.
+                var zones = new List<AiLoadZones.Area>();
+                AiLoadZones.Read(zones);
+                foreach (MatchLoaderController l in loaders)
+                {
+                    var own = zones.Where(z => z.Loader == l).ToList();
+                    Vector3 s = l.SpawnAnchor != null ? l.SpawnAnchor.position : Vector3.zero;
+                    checks.That(own.Count > 0 && own.All(z => z.Alliance == l.Alliance) && own.Any(z => z.Zone.Contains(new Vector2(s.x, s.z))),
+                        $"{path}: {l.name} should have a Load Zone of its alliance with its spawn point in it ({own.Count}: " +
+                        $"{string.Join(", ", own.Select(z => $"{z.Alliance} {z.Zone}"))})");
+                    table.Append($"\n  {System.IO.Path.GetFileNameWithoutExtension(path),-12} {l.name,-24} Load Zone {string.Join(", ", own.Select(z => z.Zone.ToString("F1")))}");
+                }
+                bool apart = true;
+                for (int i = 0; i < zones.Count; i++)
+                    for (int j = i + 1; j < zones.Count; j++)
+                        if (zones[i].Loader != zones[j].Loader && zones[i].Zone.Overlaps(zones[j].Zone)) apart = false;
+                checks.That(apart, $"{path}: no two loaders' Load Zones overlap");
             }
         }
         finally
         {
             if (!string.IsNullOrEmpty(restoreTo)) EditorSceneManager.OpenScene(restoreTo, OpenSceneMode.Single);
         }
+    }
+
+    // ---- What it may fetch from a Load Zone ----------------------------------------------------------
+
+    // AiLoadZones.MayFetchAt on two made-up zones, a red one and a blue one: never from the other alliance's (SG13), and
+    // not from one of its own another of its robots is in (Connor 12-24: a teammate at its loader "shouldn't get in my
+    // way and do something else"); anywhere else, yes.
+    private static void ZoneRules(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        table.Append("\n\nFetching from a Load Zone (a red zone x 0..4, z 0..4; a blue one x 10..14):");
+        var zones = new List<AiLoadZones.Area>
+        {
+            new AiLoadZones.Area { Alliance = Alliance.Red, Zone = Rect.MinMaxRect(0f, 0f, 4f, 4f) },
+            new AiLoadZones.Area { Alliance = Alliance.Blue, Zone = Rect.MinMaxRect(10f, 0f, 14f, 4f) },
+        };
+        var mate = new GameObject("Teammate (test)");
+        mate.hideFlags = HideFlags.HideAndDontSave;
+        RobotAlliance.Set(mate, Alliance.Red);
+        RobotAlliance teammate = mate.GetComponent<RobotAlliance>();
+        try
+        {
+            var nobody = new List<RobotAlliance> { null, null };
+            var mateInRed = new List<RobotAlliance> { teammate, null };
+            Fetch(checks, table, "red, in the blue zone: no (SG13)", new Vector2(12f, 2f), Alliance.Red, zones, nobody, false, "Blue's Load Zone");
+            Fetch(checks, table, "blue, in the red zone: no (SG13)", new Vector2(2f, 2f), Alliance.Blue, zones, nobody, false, "Red's Load Zone");
+            Fetch(checks, table, "red, in its own zone, nobody else there: yes", new Vector2(2f, 2f), Alliance.Red, zones, nobody, true, null);
+            Fetch(checks, table, "red, in its own zone with a teammate in it: no", new Vector2(2f, 2f), Alliance.Red, zones, mateInRed, false, teammate.name);
+            Fetch(checks, table, "red, outside both, a teammate in its zone: yes", new Vector2(7f, 2f), Alliance.Red, zones, mateInRed, true, null);
+            Fetch(checks, table, "blue, in the blue zone, a red robot in red's: yes", new Vector2(12f, 2f), Alliance.Blue, zones, mateInRed, true, null);
+            Fetch(checks, table, "red, just inside the red zone's edge, a teammate there: no", new Vector2(3.95f, 2f), Alliance.Red, zones, mateInRed, false, teammate.name);
+            Fetch(checks, table, "red, just past the blue zone's edge: yes", new Vector2(9.9f, 2f), Alliance.Red, zones, nobody, true, null);
+        }
+        finally
+        {
+            Object.DestroyImmediate(mate);
+        }
+    }
+
+    private static void Fetch(ValidationUtil.Checks checks, StringBuilder table, string what, Vector2 at, Alliance us, List<AiLoadZones.Area> zones,
+                              List<RobotAlliance> oursIn, bool expected, string whySays)
+    {
+        bool got = AiLoadZones.MayFetchAt(at, us, zones, oursIn, out string why);
+        checks.That(got == expected && (whySays == null ? why == null : why != null && why.Contains(whySays)),
+            $"fetching: {what}: expected {(expected ? "may" : "may not")}, got {(got ? "may" : "may not")} ({why ?? "no reason"})");
+        table.Append($"\n  {what}: {(got ? "may" : "may not")}{(why != null ? $" ({why})" : "")}");
     }
 
     // ---- Wiring --------------------------------------------------------------------------------

@@ -69,6 +69,10 @@ public class RobotChaseCamera : MonoBehaviour
 
     private Transform robot;
 
+    // The robot it is following (its articulation root), null before it has found one. Read by
+    // RobotNamePlate, which hides the plate of the robot this camera sits behind.
+    public Transform Following => robot;
+
     // Every link of the robot, cached at acquisition: the aim point is their mass-weighted centre
     // of mass, which needs all of them and must not re-walk a ~2700-object hierarchy every frame.
     private ArticulationBody[] robotBodies;
