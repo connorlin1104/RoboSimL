@@ -20,6 +20,9 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //   - Every spot clear of anything solid, and the four robots (the player's measured as a v3) RobotGap apart.
 //   - The teammate on red's side, the side red's loaders stand on, and the blue two on the other; each alliance's two
 //     at least PartnerApart apart; facing as the player does, and the other way.
+//   - The teammate on the driver's right, as seen standing behind red's wall looking in (Connor 12-26), and blue's
+//     second robot on its own driver's right the same way. No AI robot in a Load Zone (the teammate's first spot is
+//     in red's South one on both fields).
 //   - A crate where the teammate would stand: it is moved to a clear spot near by. A robot standing there: it is
 //     moved until the two are RobotGap apart.
 //   - Remove Test AI Robot takes all three out.
@@ -190,12 +193,44 @@ public static class AiTwoVsTwoSessionValidation
             checks.That(Side(playerAt) > 0f && Side(at[0]) > 0f && Side(at[1]) < 0f && Side(at[2]) < 0f,
                 $"{field}: sides by red's loaders: player {Side(playerAt):F1}, teammate {Side(at[0]):F1} (both > 0), " +
                 $"blue {Side(at[1]):F1} and {Side(at[2]):F1} (both < 0)");
+
+            // Right as each driver sees it, standing behind their own wall looking in: red looks away from red's
+            // loaders, blue towards them.
+            Vector3 redRight = Vector3.Cross(Vector3.up, -redWay.normalized), blueRight = -redRight;
+            float mateRight = Vector3.Dot(at[0] - playerAt, redRight), blueTwoRight = Vector3.Dot(at[2] - at[1], blueRight);
+            checks.That(mateRight > 0f && blueTwoRight > 0f,
+                $"{field}: the teammate is {mateRight:F1} to the player's right as seen from behind red's wall looking in, and blue's " +
+                $"second robot {blueTwoRight:F1} to the first's right as seen from behind blue's (both > 0)");
+            table.Append($"\n{field}: the teammate {mateRight:F1} to the player's right, blue's second {blueTwoRight:F1} to the first's");
+
+            Physics.SyncTransforms();
+            var zones = new List<AiLoadZones.Area>();
+            AiLoadZones.Read(zones);
+            string InZones(Bounds b) => string.Join(", ", zones.Where(z => z.Zone.Overlaps(Rect.MinMaxRect(b.min.x, b.min.z, b.max.x, b.max.z)))
+                .Select(z => z.Loader.name));
+            string inZone = string.Join("; ", Enumerable.Range(0, 3).Where(i => InZones(stands[i + 1]) != "")
+                .Select(i => $"{names[i]} in {InZones(stands[i + 1])}"));
+            checks.That(zones.Count > 0 && inZone == "",
+                $"{field}: no AI robot starts in a Load Zone ({zones.Count} zones; {(inZone == "" ? "none does" : inZone)})");
+            table.Append($"\n{field}: Load Zones " + string.Join("; ", zones.Select(z =>
+                             $"{z.Loader.name} x {z.Zone.xMin:F1} to {z.Zone.xMax:F1}, z {z.Zone.yMin:F1} to {z.Zone.yMax:F1}")) +
+                         $"; the player's spawn in [{InZones(stands[0])}]");
         }
         float mates = Flat(playerAt - at[0]).magnitude, blues = Flat(at[1] - at[2]).magnitude;
         checks.That(mates >= AddTestAiRobot.PartnerApart && blues >= AddTestAiRobot.PartnerApart,
             $"{field}: an alliance starts bunched: red {mates:F1} apart, blue {blues:F1} apart (at least {AddTestAiRobot.PartnerApart}); the middle " +
             $"{centre.x:F1}, {centre.z:F1}, the player {playerAt.x:F1}, {playerAt.z:F1}, the three " +
             string.Join("; ", at.Select(a => $"{a.x:F1}, {a.z:F1}")));
+        // The main field is the same turned half a turn about its middle, so the blue two stand where the red two do,
+        // turned. (Lite is not: one of each structure.)
+        if (scenePath == RoboSimPaths.MainScene)
+        {
+            Vector3 Turned(Vector3 v) => new Vector3(2f * centre.x - v.x, v.y, 2f * centre.z - v.z);
+            float offMirror = Mathf.Max(Flat(stands[2].center - Turned(stands[0].center)).magnitude,
+                                        Flat(stands[3].center - Turned(stands[1].center)).magnitude);
+            checks.That(offMirror <= 0.05f,
+                $"{field}: the blue two stand where the player and the teammate do, turned about the middle: {offMirror:F2} off at most (0.05)");
+        }
         float redFacing = Mathf.Abs(Mathf.DeltaAngle(euler[0].y, playerEuler.y));
         float blueFacing = Mathf.Max(Mathf.Abs(Mathf.DeltaAngle(euler[1].y, playerEuler.y + 180f)),
             Mathf.Abs(Mathf.DeltaAngle(euler[2].y, playerEuler.y + 180f)));

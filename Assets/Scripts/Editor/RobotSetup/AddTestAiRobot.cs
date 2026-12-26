@@ -254,7 +254,7 @@ public static class AddTestAiRobot
                 Vector3 at = so.FindProperty("spawnPosition").vector3Value;
                 return $"'{s.name}' at X {at.x:F1}, Z {at.z:F1}";
             }));
-            string what = "Add Test AI Robots (2v2): a red AI teammate on your side and two blue AI opponents across the field, " +
+            string what = "Add Test AI Robots (2v2): a red AI teammate on your right and two blue AI opponents across the field, " +
                           $"all three playing a whole match (AiChooser): {where}. Press Play. Select one of them in the Hierarchy " +
                           "while playing to see what it is doing and why. With Match Timer on (Settings) they park in the Midfield " +
                           "at the end. The scene is NOT saved — do not save it, or run Remove Test AI Robot after.";
@@ -284,13 +284,17 @@ public static class AddTestAiRobot
 
     // A 2v2 with the player (Connor 12-13): a red AI teammate and two blue AI opponents, all three playing whole
     // matches (Play Whole Match). Whatever AI robots the scene had are taken out first. Where they start:
-    //   - the teammate on the player's side: TeammateAlong further along the wall the player starts by, towards
-    //     the field's middle line, facing the way the player does;
+    //   - the teammate on the player's side: TeammateAlong further along the wall the player starts by, to the
+    //     driver's RIGHT as seen standing behind that wall looking in (Connor 12-26: "to my right of my starting
+    //     position is supposed to be a red robot"), facing the way the player does;
     //   - the two blue robots in those two spots turned half a turn about the middle of the field, facing the
-    //     other way. On both fields red's loaders stand by the wall the player starts at.
-    // A spot something solid stands on, or too near a robot already placed, moves to the nearest clear one
-    // (ClearSpot). The player's robot is measured as a v3: its own model is only chosen at Play. `problems` names
-    // any robot left with no clear spot. Not saved. Returns the teammate, then the blue two.
+    //     other way, so blue's second robot is on its own driver's right too. On both fields red's loaders stand by
+    //     the wall the player starts at.
+    // A spot something solid stands on, with any part in a Load Zone, or too near a robot already placed, moves to
+    // the nearest clear one (ClearSpot). On both fields red's South Load Zone takes the wall on the player's right
+    // from 9.7 along, closer than PartnerApart allows, so the teammate stands a little in from the wall. The player's
+    // robot is measured as a v3: its own model is only chosen at Play. `problems` names any robot left with no clear
+    // spot. Not saved. Returns the teammate, then the blue two.
     public static List<AiRobotSpawner> AddTwoVsTwo(Scene scene, out List<string> problems)
     {
         RobotSpawner playerSpawner = FindPlayerSpawner(scene);
@@ -309,30 +313,32 @@ public static class AddTestAiRobot
         Vector3 away = facing + new Vector3(0f, 180f, 0f);
         Vector3 off = p - centre;
         bool byAnXWall = Mathf.Abs(off.x) >= Mathf.Abs(off.z);
-        // Along the wall, towards (and past) the middle line: the side with more room. Both fields put the
-        // player 2.5 off that line, so a plain mirror started the two 5 apart (12-13).
-        Vector3 alongWall = byAnXWall ? Vector3.forward : Vector3.right;
-        float side = Vector3.Dot(off, alongWall);
-        Vector3 mate = p - alongWall * ((side > 0f ? 1f : -1f) * TeammateAlong);
+        // Looking in from the player's wall, and the driver's right along it (+Z on red's +X wall).
+        Vector3 inward = byAnXWall ? new Vector3(-Mathf.Sign(off.x), 0f, 0f) : new Vector3(0f, 0f, -Mathf.Sign(off.z));
+        Vector3 right = Vector3.Cross(Vector3.up, inward);
+        Vector3 mate = p + right * TeammateAlong;
+        Physics.SyncTransforms();   // the tapes' bounds are only as fresh as the last sync in edit mode
+        List<Rect> zones = LoadZones();
         Vector3 Turned(Vector3 v) => new Vector3(2f * centre.x - v.x, v.y, 2f * centre.z - v.z);
-        // Each with the alliance partner placed before it, if any, to keep PartnerApart from.
-        var plan = new (string name, Alliance alliance, Vector3 at, Vector3 euler, int partner)[]
+        var placedAt = new List<Vector3>();
+        // Each with the alliance partner placed before it, if any, to keep PartnerApart from. Blue's second is asked
+        // for where the teammate ended up, turned: two searches from mirrored spots can break ties differently.
+        var plan = new (string name, Alliance alliance, Func<Vector3> at, Vector3 euler, int partner)[]
         {
-            (TeammateName, Alliance.Red, mate, facing, -1),
-            (BlueOneName, Alliance.Blue, Turned(p), away, -2),
-            (BlueTwoName, Alliance.Blue, Turned(mate), away, 1),
+            (TeammateName, Alliance.Red, () => mate, facing, -1),
+            (BlueOneName, Alliance.Blue, () => Turned(p), away, -2),
+            (BlueTwoName, Alliance.Blue, () => Turned(placedAt[0]), away, 1),
         };
 
         var taken = new List<Bounds> { PlacedFootprint(prefab, p, facing, playerSpawner) };
         var spawners = new List<AiRobotSpawner>();
-        var placedAt = new List<Vector3>();
         problems = new List<string>();
         foreach (var robot in plan)
         {
             // -1: the player; -2: nobody; else the AI robot placed that many before.
             Vector3? partner = robot.partner == -1 ? p : robot.partner >= 0 ? placedAt[robot.partner] : (Vector3?)null;
-            Vector3 at = ClearSpot(prefab, robot.at, robot.euler, playerSpawner, taken, out Bounds stands, out string problem,
-                partner, PartnerApart);
+            Vector3 at = ClearSpot(prefab, robot.at(), robot.euler, playerSpawner, taken, out Bounds stands, out string problem,
+                partner, PartnerApart, zones);
             placedAt.Add(at);
             if (problem != null) problems.Add($"{robot.name}: {problem}");
             taken.Add(stands);
@@ -355,11 +361,12 @@ public static class AddTestAiRobot
     }
 
     // The clear spot nearest `at` for a robot heading `euler`: nothing solid inside where it would stand (Blockers'
-    // test), at least RobotGap from every footprint in `taken`, and at least `atLeast` from `keepFrom` (middle to
-    // middle) when there is one. A SearchStep grid out to SearchReach, nearest first. `stands` is where it would
-    // stand there. `at` itself when nothing is clear, `problem` saying why.
+    // test), at least RobotGap from every footprint in `taken`, at least `atLeast` from `keepFrom` (middle to
+    // middle) when there is one, and no part in any of `keepOut` (world x, z) when given. A SearchStep grid out to
+    // SearchReach, nearest first. `stands` is where it would stand there. `at` itself when nothing is clear,
+    // `problem` saying why.
     internal static Vector3 ClearSpot(GameObject prefab, Vector3 at, Vector3 euler, RobotSpawner fieldRules, List<Bounds> taken,
-        out Bounds stands, out string problem, Vector3? keepFrom = null, float atLeast = 0f)
+        out Bounds stands, out string problem, Vector3? keepFrom = null, float atLeast = 0f, IReadOnlyList<Rect> keepOut = null)
     {
         // Where it stands told `at`, before the field's rules move it: a robot told another spot is this box
         // moved by the difference, which the rules then move again.
@@ -380,14 +387,31 @@ public static class AddTestAiRobot
             Bounds moved = raw;
             moved.center += shift;
             moved.center += fieldRules.PlacementMove(moved, spot);
-            if (BlockersIn(moved).Count > 0 || taken.Any(t => Apart(t, moved) < RobotGap)) continue;
+            if (BlockersIn(moved).Count > 0 || taken.Any(t => Apart(t, moved) < RobotGap) || InAZone(moved, keepOut)) continue;
             stands = moved;
             return spot;
         }
         stands = placed;
         List<string> blockers = BlockersIn(placed);
-        problem = blockers.Count > 0 ? "it would spawn inside " + string.Join(", ", blockers) : "it would spawn too near another robot, or its partner";
+        problem = blockers.Count > 0 ? "it would spawn inside " + string.Join(", ", blockers)
+            : "it would spawn too near another robot or its partner, or in a Load Zone";
         return at;
+    }
+
+    // Every Load Zone on the open field (AiLoadZones), world x across and z up.
+    private static List<Rect> LoadZones()
+    {
+        var areas = new List<AiLoadZones.Area>();
+        AiLoadZones.Read(areas);
+        return areas.Select(a => a.Zone).ToList();
+    }
+
+    // Whether any part of a footprint (as PlacedFootprint gives) is in any of `zones` (world x, z; null: none).
+    private static bool InAZone(Bounds footprint, IReadOnlyList<Rect> zones)
+    {
+        if (zones == null || footprint.size == Vector3.zero) return false;
+        var flat = Rect.MinMaxRect(footprint.min.x, footprint.min.z, footprint.max.x, footprint.max.z);
+        return zones.Any(z => z.Overlaps(flat));
     }
 
     // Edge to edge, in the floor plane: 0 when the boxes touch or overlap.

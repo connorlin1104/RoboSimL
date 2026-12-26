@@ -35,8 +35,12 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - It lets go only for the rules: pinned against anything fixed (it backs a tile off after 1 s), your Load Zone, your own alliance goal. Then it follows a tile off.
   - ✅ A 2v2 test match (12-13, Connor: "a 2v2 match, with 3 ai bots"): a red AI teammate and two blue AI opponents, all three playing a whole match (3g). Not yet driven by Connor.
     - To try it: open SampleScene, Tools > RoboSim > AI > Add Test AI Robots (2v2), Play. Select one spawner in the Hierarchy to see its reasons. Do not save the scene.
-    - Where they start (`AddTestAiRobot.AddTwoVsTwo`): the teammate 10 along red's wall from you; the blue two are those two spots turned half a turn about the middle. A blocked spot moves to the nearest clear one, up to 12 away, and keeps partners at least 8 apart.
-    - Checks: `AiTwoVsTwoSessionValidation.RunBatchValidate` (where they start, both fields, and the plates: 48 checks) and `.RunBatch` (a Play session on the full field, the four for 90 s, with preloads, on the match clock: 17 claims). Both are in `Tools/validate-all.sh`. 12-24: the session is red on the preload claim, on HEAD too (see "Connor's match notes").
+    - Where they start (`AddTestAiRobot.AddTwoVsTwo`):
+      - The teammate is asked for 10 along red's wall, on your RIGHT as you look in from your wall (12-26, Connor: "to my right of my starting position is supposed to be a red robot").
+      - No AI robot starts in a Load Zone. Red's South zone covers that end of the wall, so the teammate stands at about 13.0, 15.4: 7.5 to your right, 3 in from the wall.
+      - Blue's first robot is your spot turned half a turn about the middle. Blue's second is the teammate's final spot turned the same way, so it is on blue's driver's right.
+      - A blocked spot moves to the nearest clear one, up to 12 away, and keeps partners at least 8 apart.
+    - Checks: `AiTwoVsTwoSessionValidation.RunBatchValidate` (where they start, both fields, and the plates: 53 checks) and `.RunBatch` (a Play session on the full field, the four for 90 s, with preloads, on the match clock: 17 claims). Both are in `Tools/validate-all.sh`. 12-24: the session is red on the preload claim, on HEAD too (see "Connor's match notes").
     - Known, and NOT from the preload: in 90 s the three AI robots strike a Toggle about once between them (with preloads 1 strike and 1 score; without, 0 and 0). Four robots crowd the Toggles; nothing shares the work yet (slice 5), and no AI robot steers round another (1e).
   - ✅ Every robot starts holding a match load (12-13, Connor: "all bots start with a matchload of their alliance color / yellow ... inside the intake for now, with yellow facing away from the intake"). `MatchPreload`.
     - Its alliance's pin alone, in its floor intake (the lowest `IntakePull`), lying along the slots, yellow end away from the mouth. The player's robot and every AI robot.
