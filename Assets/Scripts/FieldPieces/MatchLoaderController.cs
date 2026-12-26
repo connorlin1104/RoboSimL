@@ -42,8 +42,15 @@ public class MatchLoaderController : MonoBehaviour
 
     private Vector3 initialLocalPosition;
     private Vector3 targetLocalPosition;
+    private bool gateKnown;
     private bool isMovingUp = false;
     private bool isMovingDown = false;
+
+    // The gate's own solid colliders. Red South's gate has none, so it never waits.
+    private Collider[] gateColliders;
+
+    // True while the gate is held up because a loose piece is in its way down (PieceInGatePath).
+    public bool GateWaiting { get; private set; }
 
     // The robot has many child colliders, so track which of them are inside the tape and
     // treat "robot present" as count > 0. This de-dupes the flicker of colliders entering
@@ -64,15 +71,23 @@ public class MatchLoaderController : MonoBehaviour
     // The one live piece this loader has spawned (enforces the strict 1-item limit).
     private GameObject currentItem;
 
-    void Start()
-    {
-        if (movingAssembly != null)
-        {
-            initialLocalPosition = movingAssembly.localPosition;
+    void Start() => KnowGate();
 
-            // Lift straight up on the local Z axis
-            targetLocalPosition = initialLocalPosition + new Vector3(0, 0, liftHeight);
-        }
+    // Where the gate rests (as the scene has it, down) and where it lifts to. Also run by StepGate, for the
+    // edit-mode checks that have no Start.
+    private void KnowGate()
+    {
+        if (gateKnown || movingAssembly == null) return;
+        gateKnown = true;
+        initialLocalPosition = movingAssembly.localPosition;
+
+        // Lift straight up on the local Z axis
+        targetLocalPosition = initialLocalPosition + new Vector3(0, 0, liftHeight);
+
+        var solid = new List<Collider>();
+        foreach (Collider c in movingAssembly.GetComponentsInChildren<Collider>(true))
+            if (!c.isTrigger) solid.Add(c);
+        gateColliders = solid.ToArray();
     }
 
     // Called when something enters the tape trigger box
@@ -104,13 +119,16 @@ public class MatchLoaderController : MonoBehaviour
     }
 
     // Raise the arm when the first robot arrives.
+    // A gate on its way down, or waiting at the top for a piece to clear, is called off too: otherwise it would
+    // come down on this robot the moment the piece was taken.
     private void RaiseIf(bool wasEmpty)
     {
-        if (wasEmpty && !isMovingUp && movingAssembly != null && movingAssembly.localPosition != targetLocalPosition)
-        {
-            StopAllCoroutines();
-            StartCoroutine(MoveToPosition(targetLocalPosition, true));
-        }
+        if (!wasEmpty || isMovingUp || movingAssembly == null) return;
+        if (!isMovingDown && movingAssembly.localPosition == targetLocalPosition) return;
+        StopAllCoroutines();
+        isMovingDown = false;
+        GateWaiting = false;
+        StartCoroutine(MoveGate(true));
     }
 
     // Called when something exits the tape trigger box
@@ -129,7 +147,7 @@ public class MatchLoaderController : MonoBehaviour
         if (stayUpWhileOccupied && !isMovingDown)
         {
             StopAllCoroutines();
-            StartCoroutine(MoveToPosition(initialLocalPosition, false));
+            StartCoroutine(MoveGate(false));
         }
     }
 
@@ -244,17 +262,22 @@ public class MatchLoaderController : MonoBehaviour
         }
     }
 
-    private IEnumerator MoveToPosition(Vector3 destination, bool movingUp)
+    // The gate moves one PHYSICS step at a time, just after the step, where its colliders are exactly where physics
+    // has them, which is what PieceInGatePath needs to look along its way. It used to move once a rendered frame:
+    // the same ease, but in jumps that grow as the frame rate drops (a third of the way at 30 fps).
+    private IEnumerator MoveGate(bool movingUp)
     {
         if (movingUp) { isMovingUp = true; isMovingDown = false; }
         else { isMovingDown = true; isMovingUp = false; }
 
-        while (Vector3.Distance(movingAssembly.localPosition, destination) > 0.01f)
+        // Waiting, it looks again 10 times a second, not every step: a load can sit under it for the rest of a match.
+        var afterStep = new WaitForFixedUpdate();
+        var lookAgain = new WaitForSeconds(0.1f);
+        while (!StepGate(movingUp, Time.fixedDeltaTime))
         {
-            movingAssembly.localPosition = Vector3.Lerp(movingAssembly.localPosition, destination, Time.deltaTime * liftSpeed);
-            yield return null;
+            if (GateWaiting) yield return lookAgain;
+            yield return afterStep;
         }
-        movingAssembly.localPosition = destination;
 
         isMovingUp = false;
 
@@ -265,11 +288,109 @@ public class MatchLoaderController : MonoBehaviour
             // Make sure no robot drove back on in the meantime before heading down.
             if (!AnyRobotOnTape)
             {
-                StartCoroutine(MoveToPosition(initialLocalPosition, false));
+                StartCoroutine(MoveGate(false));
             }
         }
 
         if (!movingUp) isMovingDown = false;
+    }
+
+    // One physics step of the gate toward the top (up) or its rest: the ease MoveGate uses, a dt's worth. On the way
+    // DOWN it holds still while a loose piece is in its way, so it waits for the load to be taken instead of coming
+    // down onto it. PieceStickProbe (12-26), the gate let down onto a lone cup left under it: the cup ended 0.10-0.22
+    // inside the gate 5 times of 5 at each of the three loaders whose gate has colliders. True once there.
+    // Public for MatchLoadValidation, which steps physics by hand in edit mode, where there is no coroutine.
+    public bool StepGate(bool up, float dt)
+    {
+        if (movingAssembly == null) return true;
+        KnowGate();
+        Vector3 destination = up ? targetLocalPosition : initialLocalPosition;
+        GateWaiting = !up && PieceInGatePath(destination);
+        if (GateWaiting) return false;
+        movingAssembly.localPosition = Vector3.Lerp(movingAssembly.localPosition, destination, dt * liftSpeed);
+        if (Vector3.Distance(movingAssembly.localPosition, destination) > 0.01f) return false;
+        movingAssembly.localPosition = destination;
+        return true;
+    }
+
+    // Units. A piece box is looked at from this far along the sweep (up), so one ON the gate (the gate under it, about
+    // to move away) is not in its way, even just after landing on it a little way in: one following the gate down
+    // lands on it as the gate slows (0.02 held a made-up gate 15 steps). A gate part over the piece is still met: it
+    // overlaps the box from the start. The box is also shrunk this much on each side, so a piece leaning on the
+    // gate's side is not in its way either: the gate slides past those.
+    private const float RestingSlack = 0.15f;
+    private const float SideSlack = 0.006f;
+    // Units the look reaches past the gate's rest, for a piece just under where it stops.
+    private const float PastRest = 0.05f;
+
+    private static readonly Collider[] nearGate = new Collider[256];
+    private static readonly RaycastHit[] sweepHits = new RaycastHit[128];
+
+    // Would the gate, going from where it is down to `destination`, run into a loose piece? The gate moving down
+    // past a piece is the piece moving up past the gate, so each box of each loose piece near the gate is swept UP
+    // the gate's remaining travel, and anything it meets on the gate is in the way. A carried piece (kinematic) is
+    // not: two kinematic bodies do not collide, and it leaves with its robot.
+    private bool PieceInGatePath(Vector3 destination)
+    {
+        if (gateColliders == null || gateColliders.Length == 0) return false;
+        Vector3 local = destination - movingAssembly.localPosition;
+        Vector3 travel = movingAssembly.parent != null ? movingAssembly.parent.TransformVector(local) : local;
+        float distance = travel.magnitude;
+        if (distance < 1e-4f) return false;
+        Vector3 back = -travel / distance;
+
+        // Everything the gate's boxes cover from here to the bottom.
+        Bounds swept = default;
+        bool any = false;
+        foreach (Collider g in gateColliders)
+        {
+            if (g == null || !g.enabled) continue;
+            Bounds b = g.bounds;
+            if (!any) { swept = b; any = true; } else swept.Encapsulate(b);
+            swept.Encapsulate(new Bounds(b.center + travel, b.size));
+        }
+        if (!any) return false;
+
+        int n = Physics.OverlapBoxNonAlloc(swept.center, swept.extents + Vector3.one * PastRest, nearGate,
+            Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        if (n == nearGate.Length) return true;   // too much to look through: wait rather than guess
+        for (int i = 0; i < n; i++)
+        {
+            Collider c = nearGate[i];
+            Rigidbody body = c.attachedRigidbody;
+            if (body == null || body.isKinematic || !GamePiece.IsPiece(body.gameObject)) continue;
+            if (MeetsGate(c, back, distance + PastRest)) return true;
+        }
+        return false;
+    }
+
+    private bool MeetsGate(Collider piece, Vector3 dir, float distance)
+    {
+        Vector3 centre, half;
+        Quaternion turn;
+        if (piece is BoxCollider box)
+        {
+            Transform t = box.transform;
+            centre = t.TransformPoint(box.center);
+            Vector3 s = Vector3.Scale(box.size, t.lossyScale) * 0.5f;
+            half = new Vector3(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
+            turn = t.rotation;
+        }
+        else
+        {
+            Bounds b = piece.bounds;
+            centre = b.center;
+            half = b.extents;
+            turn = Quaternion.identity;
+        }
+        half = new Vector3(Mathf.Max(half.x - SideSlack, 0.001f), Mathf.Max(half.y - SideSlack, 0.001f),
+                           Mathf.Max(half.z - SideSlack, 0.001f));
+        int n = Physics.BoxCastNonAlloc(centre + dir * RestingSlack, half, dir, sweepHits, turn, distance,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        if (n == sweepHits.Length) return true;
+        for (int i = 0; i < n; i++)
+            if (System.Array.IndexOf(gateColliders, sweepHits[i].collider) >= 0) return true;
+        return false;
     }
 
     // What the Scene-view preview needs to draw the spawn, without making the tuning fields public.

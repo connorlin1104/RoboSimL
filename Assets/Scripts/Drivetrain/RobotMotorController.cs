@@ -473,6 +473,10 @@ public class RobotMotorController : MonoBehaviour
         MeasureLoadTransfer();
         ResolveTractionPair();
         RegisterTyres();
+        // A loose piece counts as heavier against this robot, so a part pressed into a cup at a wall does not go
+        // through its wall and carry it off (PieceContactMass). Here for edit-mode rigs, which run this by hand;
+        // OnEnable does it in Play.
+        PieceContactMass.RegisterRobot(rootBody);
     }
 
     private void ResolveTractionPair()
@@ -850,6 +854,7 @@ public class RobotMotorController : MonoBehaviour
         else if (!manualInput) Debug.LogWarning("RobotMotorController: 'Right Joystick Action' is not assigned in the Inspector.", this);
 
         Application.onBeforeRender += PoseForRender;
+        if (rootBody != null) PieceContactMass.RegisterRobot(rootBody);
     }
 
     void OnDisable()
@@ -859,6 +864,7 @@ public class RobotMotorController : MonoBehaviour
 
         Application.onBeforeRender -= PoseForRender;
         WheelTyreModel.Unregister(this);
+        PieceContactMass.UnregisterRobot(rootBody);
 
         // Hand the transform back exactly as physics left it. A robot despawned or disabled mid-lean
         // would otherwise keep the last frame's couple of degrees forever, and PhysX — which never

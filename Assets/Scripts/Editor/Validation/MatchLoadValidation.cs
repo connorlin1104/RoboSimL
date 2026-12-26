@@ -22,6 +22,12 @@ using Look = PieceHalves.Look;
 //   - After 3 s of physics where it was dropped (no robot under the loader), every load still reads
 //     the way it was asked for and has not tipped over, and a stack is still nested: the pin on the
 //     cup's axis with its lower end inside the cup.
+//   - The gate (12-26): with nothing under it, it goes up and comes all the way down. Let down with a lone
+//     cup left under it (dropped from the manual height, the gate starting down 0.5 s later), it waits instead
+//     of running into the cup: never more than 0.02 into the gate, where before 12-26 the cup ended 0.10-0.22
+//     inside it 5 times of 5 at each gated loader (PieceStickProbe). Once the cup is taken, it comes down.
+//   - The gate's rule on a made-up loader (a box gate over a floor): a loose piece under it holds it up; one resting
+//     on top of it, one just beside it and a carried (kinematic) one under it do not.
 //
 // Tools > RoboSim > Validate > Validate Match Loads. Batch: -executeMethod MatchLoadValidation.RunBatchValidate.
 public static class MatchLoadValidation
@@ -60,12 +66,16 @@ public static class MatchLoadValidation
         string restoreTo = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
         try
         {
-            EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
             Physics.simulationMode = SimulationMode.Script;
+            EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
             MatchLoaderController[] loaders = Object.FindObjectsByType<MatchLoaderController>(FindObjectsInactive.Exclude)
                 .OrderBy(l => l.name).ToArray();
             checks.That(loaders.Length == 4, $"Fixture: the full field has 4 match loaders, found {loaders.Length}");
             foreach (MatchLoaderController loader in loaders) Loads(checks, table, loader);
+            foreach (MatchLoaderController loader in loaders) Gate(checks, table, loader);
+            // Last, in a scene of its own: run first, it changed how two of the loads above settle (the drops are
+            // chaotic; 12-26, with PieceContactMass on and off alike).
+            GateRules(checks);
         }
         finally
         {
@@ -227,6 +237,159 @@ public static class MatchLoadValidation
                              $", tilts {pinTilt:F0}/{cupTilt:F0}{nest}");
             Object.DestroyImmediate(load);
         }
+    }
+
+    // ---- The gate ------------------------------------------------------------------------------
+
+    private const int GateSteps = 200;              // 2 s at 100 Hz, for a move or a wait
+    private const int CupLandSteps = 50;            // the cup's 0.5 s to land before the gate starts down
+    private const float IntoGate = 0.02f;           // units a piece may sit inside the gate: resting contact, not a jam
+    private const int OnTopSteps = 5;               // steps a piece riding down on the gate may hold it, landing on it
+
+    private static void Gate(ValidationUtil.Checks checks, StringBuilder table, MatchLoaderController loader)
+    {
+        Transform gate = new SerializedObject(loader).FindProperty("movingAssembly").objectReferenceValue as Transform;
+        checks.That(gate != null, $"Fixture: {loader.name} has a gate");
+        if (gate == null) return;
+        Collider[] gateColliders = gate.GetComponentsInChildren<Collider>(true).Where(c => !c.isTrigger).ToArray();
+        Vector3 rest = gate.localPosition;
+        loader.StepGate(false, 0f);   // learns where the gate rests, as its Start does in Play
+
+        int up = MoveGate(loader, true), down = MoveGate(loader, false);
+        bool home = (gate.localPosition - rest).magnitude < 1e-4f;
+        checks.That(up <= GateSteps && down <= GateSteps && home,
+            $"{loader.name}: with nothing under it the gate goes up and comes all the way back down (up in {up} steps, down in " +
+            $"{down}, at most {GateSteps}; back at its rest {home})");
+        if (gateColliders.Length == 0)
+        {
+            table.AppendLine($"  {loader.name,-58} gate: no colliders, nothing to wait for; up {up}, down {down} steps");
+            return;
+        }
+
+        MoveGate(loader, true);
+        GameObject cup = loader.Spawn(MatchLoadKind.All[6], loader.ManualSpawnExtraHeight);
+        TestRobot.WakePieces(cup);
+        for (int i = 0; i < CupLandSteps; i++) Physics.Simulate(0.01f);
+        float deepest = 0f;
+        int waited = 0;
+        for (int i = 0; i < GateSteps; i++)
+        {
+            Physics.Simulate(0.01f);
+            loader.StepGate(false, 0.01f);
+            if (loader.GateWaiting) waited++;
+            deepest = Mathf.Max(deepest, IntoGateBy(cup, gateColliders));
+        }
+        checks.That(deepest <= IntoGate && waited > 0,
+            $"{loader.name}: let down with a lone cup left under it, the gate waits for it ({waited} of {GateSteps} steps) and never " +
+            $"runs into it (deepest {deepest:F3} inside the gate, at most {IntoGate}; before 12-26, 0.10-0.22)");
+
+        Object.DestroyImmediate(cup);
+        Physics.SyncTransforms();
+        int after = MoveGate(loader, false);
+        home = (gate.localPosition - rest).magnitude < 1e-4f;
+        checks.That(after <= GateSteps && home,
+            $"{loader.name}: once the cup is taken away the gate comes all the way down ({after} steps, at most {GateSteps})");
+        table.AppendLine($"  {loader.name,-58} gate: up {up}, down {down} steps; with a cup under it waited {waited} of {GateSteps} " +
+                         $"steps, deepest {deepest:F3} inside; down {after} steps once it was taken");
+    }
+
+    // ---- The gate's rule, on a made-up loader --------------------------------------------------
+    // A flat gate (4 x 4, 0.5 thick) resting on a floor, lifted 3 along its parent's local Z (turned to world up, as
+    // the field's loaders lift along theirs), and a box piece (1 x 1.2 x 1) named as a cup. Each case: the gate up,
+    // the piece placed and left 0.5 s, then the gate let down for 2 s.
+    //   - under the gate, on the floor: it waits, the whole 2 s;
+    //   - resting on top of the raised gate: it comes down (the gate moves away from the piece, which rides down),
+    //     held at most OnTopSteps by the piece landing on it hard as it slows (1 step; with no slack, 15);
+    //   - on the floor just beside the gate (0.03 off its side): it comes down;
+    //   - carried (kinematic) under the gate: it comes down (two kinematic bodies do not collide).
+    private static void GateRules(ValidationUtil.Checks checks)
+    {
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.localScale = new Vector3(40f, 1f, 40f);
+        floor.transform.position = new Vector3(0f, -0.5f, 0f);
+        var host = new GameObject("MatchLoaderRedRuleTest");
+        host.transform.rotation = Quaternion.Euler(-90f, 0f, 0f);   // its local Z is world up
+        var gate = new GameObject("Gate");
+        gate.transform.SetParent(host.transform, false);
+        gate.transform.localPosition = new Vector3(0f, 0f, 0.25f);   // resting on the floor
+        gate.AddComponent<BoxCollider>().size = new Vector3(4f, 4f, 0.5f);   // local (x, y, z) = world (x, z, y)
+        MatchLoaderController loader = host.AddComponent<MatchLoaderController>();
+        var so = new SerializedObject(loader);
+        so.FindProperty("movingAssembly").objectReferenceValue = gate.transform;
+        so.FindProperty("liftHeight").floatValue = 3f;
+        so.FindProperty("liftSpeed").floatValue = 10f;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        Physics.SyncTransforms();
+        loader.StepGate(false, 0f);   // learns where it rests
+
+        string Case(Vector3 bottom, bool kinematic, out int waited, out bool home)
+        {
+            MoveGate(loader, true);
+            var piece = new GameObject("CupRuleTest");
+            piece.transform.position = bottom + Vector3.up * 0.6f;
+            piece.AddComponent<BoxCollider>().size = new Vector3(1f, 1.2f, 1f);
+            var body = piece.AddComponent<Rigidbody>();
+            body.mass = 0.07f;
+            body.isKinematic = kinematic;
+            Physics.SyncTransforms();
+            for (int i = 0; i < CupLandSteps; i++) Physics.Simulate(0.01f);
+            waited = 0;
+            for (int i = 0; i < GateSteps; i++)
+            {
+                Physics.Simulate(0.01f);
+                if (loader.StepGate(false, 0.01f)) break;
+                if (loader.GateWaiting) waited++;
+            }
+            home = Mathf.Abs(gate.transform.position.y - 0.25f) < 1e-3f;
+            string at = $"the piece's bottom ends {piece.GetComponent<Collider>().bounds.min.y:F2} up";
+            Object.DestroyImmediate(piece);
+            MoveGate(loader, false);
+            return at;
+        }
+
+        string under = Case(Vector3.zero, false, out int waitedUnder, out bool homeUnder);
+        checks.That(waitedUnder == GateSteps && !homeUnder,
+            $"Made-up loader: a loose piece on the floor under the gate holds it up the whole {GateSteps} steps (waited {waitedUnder}; " +
+            $"came down {homeUnder}; {under})");
+        string onTop = Case(new Vector3(0f, 3.5f, 0f), false, out int waitedTop, out bool homeTop);
+        checks.That(homeTop && waitedTop <= OnTopSteps,
+            $"Made-up loader: a piece resting on top of the raised gate does not hold it up; it comes down (came down {homeTop}, " +
+            $"waited {waitedTop} steps, at most {OnTopSteps}; {onTop})");
+        string beside = Case(new Vector3(2.53f, 0f, 0f), false, out int waitedBeside, out bool homeBeside);
+        checks.That(homeBeside && waitedBeside == 0,
+            $"Made-up loader: a piece on the floor 0.03 off the gate's side does not hold it up (came down {homeBeside}, waited " +
+            $"{waitedBeside} steps; {beside})");
+        string carried = Case(Vector3.zero, true, out int waitedCarried, out bool homeCarried);
+        checks.That(homeCarried && waitedCarried == 0,
+            $"Made-up loader: a carried (kinematic) piece under the gate does not hold it up (came down {homeCarried}, waited " +
+            $"{waitedCarried} steps; {carried})");
+    }
+
+    // Physics steps, then the loader's own gate step after each, as its coroutine runs; how many until it arrived
+    // (GateSteps + 1 if it never did).
+    private static int MoveGate(MatchLoaderController loader, bool up)
+    {
+        for (int i = 0; i < GateSteps; i++)
+        {
+            Physics.Simulate(0.01f);
+            if (loader.StepGate(up, 0.01f)) return i + 1;
+        }
+        return GateSteps + 1;
+    }
+
+    private static float IntoGateBy(GameObject load, Collider[] gateColliders)
+    {
+        float deepest = 0f;
+        foreach (Collider mine in load.GetComponentsInChildren<Collider>())
+        {
+            if (mine.isTrigger) continue;
+            foreach (Collider g in gateColliders)
+                if (Physics.ComputePenetration(mine, mine.transform.position, mine.transform.rotation,
+                                               g, g.transform.position, g.transform.rotation, out _, out float d))
+                    deepest = Mathf.Max(deepest, d);
+        }
+        return deepest;
     }
 
     private static string Asked(MatchLoadKind kind, Look colour)

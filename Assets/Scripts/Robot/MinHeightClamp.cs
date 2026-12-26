@@ -55,9 +55,21 @@ public class MinHeightClamp : MonoBehaviour
         // Every piece carries this component and nothing else of its own, so it is where a piece gets the
         // solver iterations Unity does not save (see GamePiece.ApplySolver).
         if (GamePiece.IsPiece(gameObject)) GamePiece.ApplySolver(rb);
+        // ...and where it counts as heavier against robots (PieceContactMass). Here as well as in OnEnable so an
+        // edit-mode rig, which runs this Awake by hand (TestRobot.WakePieces), gets it too.
+        RegisterContactMass();
         cols = GetComponentsInChildren<Collider>();
         if (meshRest == null || meshRest.Length != VisualRoots().Length) CaptureRest();
         ApplyVisualLift();
+    }
+
+    void OnEnable() => RegisterContactMass();
+
+    void OnDisable() => PieceContactMass.UnregisterPiece(rb);
+
+    private void RegisterContactMass()
+    {
+        if (rb != null && GamePiece.IsPiece(gameObject)) PieceContactMass.RegisterPiece(rb);
     }
 
     void FixedUpdate()
