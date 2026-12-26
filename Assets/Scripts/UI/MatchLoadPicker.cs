@@ -1,12 +1,17 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.EnhancedTouch;
 using UnityEngine.UI;
+using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+using TouchPhase = UnityEngine.InputSystem.TouchPhase;
 
 // The field screen's match-load picker: a button beside Match Load wearing a drawing of the load the
 // loaders will drop, and the panel it opens with all eight (MatchLoadKind.All): the four stacks on top,
 // the two pins and two cups under them. Tapping one chooses it and closes the panel; tapping the button
-// again closes it too. The choice is saved (MatchLoadSettings), so it holds through Reset and the next
-// session, and every loader drops it, the automatic ones included.
+// again closes it too, and so does a press anywhere outside the panel (Connor, 12-26). The choice is saved
+// (MatchLoadSettings), so it holds through Reset and the next session, and every loader drops it, the
+// automatic ones included.
 //
 // The panel's switch beside its title, Cup on bottom | Pin on bottom, flips the four stacks over
 // (Connor, 2026-12-07: "all the same options but have the pin on bottom and cup on top"). It redraws
@@ -91,8 +96,14 @@ public sealed class MatchLoadPicker : MonoBehaviour
         Redraw();
     }
 
+    // For the fingers (Touch.activeTouches). Counted, so the cameras turning it on and off leave it on.
+    void OnEnable() => EnhancedTouchSupport.Enable();
+    void OnDisable() => EnhancedTouchSupport.Disable();
+
     void Update()
     {
+        if (IsOpen && PressedOutside()) Close();
+
         // The colour of the loader the robot is at; the last one it was at otherwise.
         foreach (MatchLoaderController loader in loaders)
             if (loader != null && loader.RobotOnTape && loader.Alliance != Alliance.None && loader.Alliance != ShownAlliance)
@@ -117,6 +128,31 @@ public sealed class MatchLoadPicker : MonoBehaviour
     public void Close()
     {
         if (Choices != null) Choices.gameObject.SetActive(false);
+    }
+
+    // A mouse button or a finger coming down this frame outside the panel and outside the button. The press
+    // is not used up: it still reaches what is under it, a drive control or the field view. One on the button
+    // is the button's own: its click closes the panel (closing it here as well would let that click open it
+    // again).
+    private bool PressedOutside()
+    {
+        Mouse mouse = Mouse.current;
+        if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) &&
+            Outside(mouse.position.ReadValue()))
+            return true;
+        if (EnhancedTouchSupport.enabled)
+            foreach (Touch touch in Touch.activeTouches)
+                if (touch.phase == TouchPhase.Began && Outside(touch.screenPosition)) return true;
+        return false;
+    }
+
+    // True if `screenPoint` is outside both the panel and the button.
+    public bool Outside(Vector2 screenPoint)
+    {
+        Canvas root = GetComponentInParent<Canvas>() is Canvas c ? c.rootCanvas : null;
+        Camera eye = root == null || root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
+        return !RectTransformUtility.RectangleContainsScreenPoint(Choices, screenPoint, eye) &&
+               !RectTransformUtility.RectangleContainsScreenPoint((RectTransform)chip.transform, screenPoint, eye);
     }
 
     public void Choose(int kind)

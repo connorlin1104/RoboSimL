@@ -7,6 +7,9 @@ using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.InputSystem.OnScreen;
 using UnityEngine.UI;
 using TMPro;
@@ -268,7 +271,8 @@ public static class MatchPlaySessionValidation
               Y(stackTile, "PinLower") > Y(stackTile, "CupLower"),
             $"...and 'Cup on bottom' turns them back (saved {MatchLoadSettings.PinBottom}, caption '{Caption(stackTile).Replace("\n", " / ")}', " +
             $"{Drawn(stackTile)})");
-        picker.Chip.onClick.Invoke();
+        foreach (object _ in PressesOutside(picker)) yield return null;
+        picker.Close();
 
         Doing = "match loading at RedSouth";
         MatchLoaderController loader = Object.FindObjectsByType<MatchLoaderController>(FindObjectsInactive.Exclude)
@@ -278,6 +282,15 @@ public static class MatchPlaySessionValidation
         Button matchLoad = hud.MatchLoad != null ? hud.MatchLoad.GetComponent<Button>() : null;
         Claim(loader != null && tape != null && matchLoad != null, "Fixture: RedSouth's loader, its tape and the Match Load button");
         if (loader == null || tape == null || matchLoad == null) yield break;
+        Keyboard keys = InputSystem.AddDevice<Keyboard>("MatchPlaySessionKeys");
+        keys.MakeCurrent();
+        var lying = new HashSet<Rigidbody>(Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude));
+        foreach (object _ in PressR(keys)) yield return null;
+        Rigidbody[] early = NewPieces(lying);
+        Claim(!matchLoad.interactable && early.Length == 0,
+            $"R does nothing while Match Load is grey, the robot on no loader's tape (Match Load live {matchLoad.interactable}, " +
+            $"{early.Length} pieces dropped)");
+
         Vector3 shift = tape.bounds.center - SolidBounds(robot).center;
         foreach (object _ in Park(root, home + new Vector3(shift.x, 0f, shift.z), homeRotation)) yield return null;
         Claim(loader.CanManualSpawn, $"Fixture: the robot parked on the tape, and the loader ready to drop (robot on the tape {loader.RobotOnTape})");
@@ -302,7 +315,129 @@ public static class MatchPlaySessionValidation
             $"{GamePiece.SolverVelocityIterations} solver iterations ({pieces.Length} pieces" +
             (unlike != null ? $"; {unlike.name} runs {unlike.collisionDetectionMode}, {unlike.solverIterations}/{unlike.solverVelocityIterations})" : ")"));
 
+        // R is Match Load (Connor, 12-26). The load just dropped is taken away, so the loader is ready again.
+        Doing = "pressing R at RedSouth";
+        foreach (Rigidbody b in dropped) Object.Destroy(b.transform.root.gameObject);
+        foreach (object _ in Frames(InputFrames)) yield return null;
+        bool ready = matchLoad.interactable;
+        lying = new HashSet<Rigidbody>(Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude));
+        foreach (object _ in PressR(keys)) yield return null;
+        Rigidbody[] byKey = NewPieces(lying);
+        string keyReads = string.Join(", ", byKey.Select(b => PieceHalves.TryRead(b, Vector3.up, out Look lower, out Look upper)
+            ? $"{b.name} {lower}/{upper}" : $"{b.name} ?"));
+        Claim(ready && byKey.Length == 1 && byKey[0].name.StartsWith("Pin") && keyReads.EndsWith("Red/Yellow"),
+            $"Pressing R at the ready loader drops the chosen load, as tapping Match Load does (Match Load live before {ready}; " +
+            $"dropped: {keyReads})");
+        InputSystem.RemoveDevice(keys);
+
         foreach (object _ in Park(root, home, homeRotation)) yield return null;
+    }
+
+    // ---- Presses outside the picker; R (Connor, 12-26) ----
+
+    private const int InputFrames = 5;   // editor updates for a queued press or release to reach the game
+
+    private static IEnumerable Frames(int count)
+    {
+        for (int i = 0; i < count; i++) yield return null;
+    }
+
+    private static Rigidbody[] NewPieces(HashSet<Rigidbody> before) =>
+        Object.FindObjectsByType<Rigidbody>(FindObjectsInactive.Exclude).Where(b => !before.Contains(b) && GamePiece.IsPiece(b.gameObject)).ToArray();
+
+    private static IEnumerable PressR(Keyboard keys)
+    {
+        InputSystem.QueueStateEvent(keys, new KeyboardState(Key.R));
+        foreach (object _ in Frames(InputFrames)) yield return null;
+        InputSystem.QueueStateEvent(keys, new KeyboardState());
+        foreach (object _ in Frames(InputFrames)) yield return null;
+    }
+
+    // A left-button press at `at`, held InputFrames; `held` reads the game while it is down. Then let go.
+    private static IEnumerable Click(Mouse mouse, Vector2 at, Action held)
+    {
+        InputSystem.QueueStateEvent(mouse, new MouseState { position = at }.WithButton(MouseButton.Left));
+        foreach (object _ in Frames(InputFrames)) yield return null;
+        held();
+        InputSystem.QueueStateEvent(mouse, new MouseState { position = at });
+        foreach (object _ in Frames(InputFrames)) yield return null;
+    }
+
+    // With the panel open: a press on its title leaves it open; one on its button does not close it as it
+    // comes down (the button's click does that); one on the field view closes it, by mouse and by finger.
+    private static IEnumerable PressesOutside(MatchLoadPicker picker)
+    {
+        Doing = "pressing in and outside the match-load picker";
+        Mouse mouse = InputSystem.AddDevice<Mouse>("MatchPlaySessionMouse");
+        Touchscreen screen = InputSystem.AddDevice<Touchscreen>("MatchPlaySessionTouch");
+        mouse.MakeCurrent();
+        Canvas root = picker.GetComponentInParent<Canvas>().rootCanvas;
+        Camera eye = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
+        RectTransform panel = picker.Choices, chip = (RectTransform)picker.Chip.transform;
+        Vector2 OnScreen(RectTransform rect, Vector2 local) => RectTransformUtility.WorldToScreenPoint(eye, rect.TransformPoint(local));
+        Vector2 title = OnScreen(panel, new Vector2(panel.rect.xMin + MatchLoadPicker.Padding + 20f,
+                                                    panel.rect.yMax - MatchLoadPicker.Padding - MatchLoadPicker.TitleHeight / 2f));
+        Vector2 button = OnScreen(chip, chip.rect.center);
+        Vector2? field = NoUiAt();
+        Claim(picker.IsOpen && field.HasValue && UiAt(title) == panel.gameObject && UiAt(button) != null,
+            $"Fixture: the panel open; a point on its title hits the panel, one on its button hits the button, and a point on " +
+            $"the field view has no UI ({Screen.width}x{Screen.height}; title {title} hits {UiAt(title)?.name}, button {button} hits " +
+            $"{UiAt(button)?.name}, field {field})");
+        if (!picker.IsOpen || !field.HasValue)
+        {
+            InputSystem.RemoveDevice(mouse);
+            InputSystem.RemoveDevice(screen);
+            yield break;
+        }
+
+        bool open = false;
+        foreach (object _ in Click(mouse, title, () => open = picker.IsOpen)) yield return null;
+        Claim(open && picker.IsOpen, $"A press on the panel's title leaves it open (open while pressed {open}, after {picker.IsOpen})");
+
+        // The press reaches the button through the event system, as on the field screen: its click on letting go closes the panel.
+        foreach (object _ in Click(mouse, button, () => open = picker.IsOpen)) yield return null;
+        Claim(open && !picker.IsOpen, $"A press on its button is left to the button: still open while pressed, then its click closes " +
+                                      $"it (closing it on the press as well would let that click open it again; open while pressed " +
+                                      $"{open}, after {picker.IsOpen})");
+
+        picker.Open();
+        foreach (object _ in Click(mouse, field.Value, () => open = picker.IsOpen)) yield return null;
+        Claim(!open && !picker.IsOpen, $"A mouse press on the field view, outside the panel and its button, closes it (at {field.Value}; " +
+                                       $"open while pressed {open})");
+
+        picker.Open();
+        InputSystem.QueueStateEvent(screen, new TouchState { touchId = 1, phase = UnityEngine.InputSystem.TouchPhase.Began, position = field.Value });
+        foreach (object _ in Frames(InputFrames)) yield return null;
+        open = picker.IsOpen;
+        InputSystem.QueueStateEvent(screen, new TouchState { touchId = 1, phase = UnityEngine.InputSystem.TouchPhase.Ended, position = field.Value });
+        foreach (object _ in Frames(InputFrames)) yield return null;
+        Claim(!open, $"...and so does a finger coming down there (open while touched {open})");
+
+        InputSystem.RemoveDevice(mouse);
+        InputSystem.RemoveDevice(screen);
+    }
+
+    // The top UI object under a screen point, as the event system sees it; null if none.
+    private static GameObject UiAt(Vector2 at)
+    {
+        EventSystem events = EventSystem.current;
+        if (events == null) return null;
+        var hits = new List<RaycastResult>();
+        events.RaycastAll(new PointerEventData(events) { position = at }, hits);
+        return hits.Count > 0 ? hits[0].gameObject : null;
+    }
+
+    // A point on the field view with no UI under it, from a grid over the screen.
+    private static Vector2? NoUiAt()
+    {
+        if (EventSystem.current == null) return null;
+        for (int y = 5; y >= 1; y--)
+            for (int x = 1; x < 10; x++)
+            {
+                var at = new Vector2(Screen.width * x / 10f, Screen.height * y / 10f);
+                if (UiAt(at) == null) return at;
+            }
+        return null;
     }
 
     // Waits up to ShowWithinSeconds for the scoreboard AND the HUD to show red - blue, then says so.

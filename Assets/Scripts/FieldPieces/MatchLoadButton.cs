@@ -1,11 +1,15 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 // The field scene's "Match Load" button, shown only when Automatic Matchloading is OFF in
 // Settings — which is the default. Pressing it spawns a match load from the loader whose tape the
 // robot is currently on (the tape trigger still tracks which loader the robot is at in manual
 // mode); the manual spawn drops from extra height so it can fall into the robot.
+//
+// R on a keyboard presses it too, while it is ready (Connor, 12-26), by the same path as a tap. The key
+// is fixed for now; keybinds (later in the plan) will let the player choose it.
 //
 // The setting is read once in Start: the field scene is reloaded fresh on every entry, so a
 // one-shot read is always current (same rationale as ControlsAppearance). The onClick listener
@@ -72,6 +76,9 @@ public class MatchLoadButton : MonoBehaviour
             foreach (MatchLoaderController loader in loaders)
                 if (loader != null && loader.CanManualSpawn) { any = true; break; }
         SetReady(any);
+
+        Keyboard keys = Keyboard.current;
+        if (button.interactable && keys != null && keys.rKey.wasPressedThisFrame) OnPressed();
     }
 
     // Blue and pressable while a loader is ready, grey and inert otherwise. Written every frame
