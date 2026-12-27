@@ -16,7 +16,7 @@ using Object = UnityEngine.Object;
 // to 30 fps, so each holds 3 or 4 physics steps. Main-thread time of physics and of the scripts, ms a frame.
 //
 // RunBatchDraw is the drawing: the 2v2 field stopped, at the phone's quality level and resolution, drawn over and over
-// with the AI robots changed one way at a time. Needs a graphics device: no -nographics.
+// with the AI robots in their own bodies, in their light ones (RobotLightBody), and not drawn. Needs a graphics device: no -nographics.
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod RobotCostProbe.RunBatchAlone [-aiPlayOut <file>]
 //   Unity -batchmode -nographics -projectPath . -executeMethod RobotCostProbe.RunBatchFour  [-aiPlayOut <file>]
@@ -145,27 +145,15 @@ public static class RobotCostProbe
 
         Doing = "drawing";
         List<GameObject> ai = Object.FindObjectsByType<AiRobot>(FindObjectsSortMode.None).Select(r => r.gameObject).ToList();
-        List<Renderer> own = ai.SelectMany(r => r.GetComponentsInChildren<Renderer>()).Where(r => r.enabled).ToList();
-        var merged = new List<Renderer>();
-        foreach (GameObject robot in ai) merged.AddRange(Merged(robot));
-        var light = new List<Renderer>();
-        var showcase = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/UI/Showcase/ryan-cascaderobot_Showcase.prefab");
-        foreach (GameObject robot in ai)
-        {
-            GameObject copy = Object.Instantiate(showcase, robot.transform.position, robot.transform.rotation);
-            foreach (Renderer r in copy.GetComponentsInChildren<Renderer>())
-            {
-                r.gameObject.layer = 0;
-                r.shadowCastingMode = ShadowCastingMode.On;
-                light.Add(r);
-            }
-        }
-        Note($"{ai.Count} AI robots: as they are {Size(own)}; merged by link and material {Size(merged)}; the home screen's {Size(light)}");
+        List<Renderer> all4 = ai.SelectMany(r => r.GetComponentsInChildren<Renderer>()).ToList();
+        List<Renderer> light = all4.Where(r => r.name == RobotLightBody.PartName).ToList(), own = all4.Except(light).ToList();
+        Claim(light.Count > 0, "the AI robots wear their light bodies");
+        Note($"{ai.Count} AI robots: in their own bodies {Size(own)}; in their light ones {Size(light)}");
 
         var variants = new (string name, List<Renderer> on, bool shadows)[]
         {
-            ("as they are", own, true), ("not drawn", new List<Renderer>(), true), ("as they are, no shadows", own, false),
-            ("merged by link", merged, true), ("the home screen's, merged", light, true),
+            ("in their own bodies", own, true), ("in their light bodies", light, true), ("not drawn", new List<Renderer>(), true),
+            ("in their light bodies, no shadows", light, false),
         };
         Camera camera = Camera.main;
         var target = new RenderTexture(2532, 1170, 24);
@@ -174,13 +162,15 @@ public static class RobotCostProbe
         Vector3 centre = PlayRobot.FieldCentre();
         Vector3 at = camera.transform.position;
         Quaternion looking = camera.transform.rotation;
+        // As near as an AI robot gets to the camera: one robot's length off, from the front corner.
+        Vector3 robotAt = PlayRobot.SolidBounds(ai[0]).center, near = robotAt + new Vector3(5f, 3.5f, 5f);
         foreach ((string view, Vector3 from, Quaternion look) in new[]
                  {
                      ("the player's camera", at, looking),
                      ("the whole field", centre + new Vector3(0f, 30f, -38f), Quaternion.LookRotation(new Vector3(0f, -30f, 38f))),
+                     ("close up", near, Quaternion.LookRotation(robotAt - near)),
                  })
         {
-            camera.transform.SetPositionAndRotation(from, look);
             var cpu = variants.Select(_ => new List<float>()).ToArray();
             var all = variants.Select(_ => new List<float>()).ToArray();
             var watch = new Stopwatch();
@@ -188,12 +178,13 @@ public static class RobotCostProbe
             for (int round = 0; round < DrawRounds; round++)
                 for (int v = 0; v < variants.Length; v++)
                 {
-                    foreach (Renderer r in own.Concat(merged).Concat(light)) r.enabled = false;
+                    foreach (Renderer r in all4) r.enabled = false;
                     foreach (Renderer r in variants[v].on)
                     {
                         r.enabled = true;
                         r.shadowCastingMode = variants[v].shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
                     }
+                    camera.transform.SetPositionAndRotation(from, look);    // every time: the game's camera takes it back each frame
                     for (int k = -2; k < DrawsARound; k++)
                     {
                         watch.Restart();
@@ -209,41 +200,13 @@ public static class RobotCostProbe
                     yield return null;
                 }
             float Mid(List<float> x) => x.OrderBy(y => y).ElementAt(x.Count / 2);
+            float Quiet(List<float> x) => x.OrderBy(y => y).ElementAt(x.Count / 10);     // with the Mac least disturbed
             for (int v = 0; v < variants.Length; v++)
-                Note($"{view}, AI robots {variants[v].name}: {Mid(all[v]):F2} ms a draw until the GPU is done, {Mid(cpu[v]):F2} of it handing the draw over");
+                Note($"{view}, AI robots {variants[v].name}: {Mid(all[v]):F2} ms a draw until the GPU is done, {Mid(cpu[v]):F2} of it handing the draw over; the quickest tenth {Quiet(all[v]):F2} and {Quiet(cpu[v]):F2}");
         }
         camera.targetTexture = null;
         QualitySettings.SetQualityLevel(was, true);
         Time.timeScale = 1f;
-    }
-
-    // One mesh for every link and material of `robot`, hung on the link.
-    private static IEnumerable<Renderer> Merged(GameObject robot)
-    {
-        var parts = new Dictionary<(Transform, Material), List<CombineInstance>>();
-        foreach (MeshRenderer r in robot.GetComponentsInChildren<MeshRenderer>())
-        {
-            Mesh mesh = r.GetComponent<MeshFilter>()?.sharedMesh;
-            if (!r.enabled || mesh == null) continue;
-            ArticulationBody body = r.GetComponentInParent<ArticulationBody>();
-            Transform link = body != null ? body.transform : robot.transform;
-            for (int i = 0; i < mesh.subMeshCount; i++)
-            {
-                (Transform, Material) key = (link, r.sharedMaterials[Mathf.Min(i, r.sharedMaterials.Length - 1)]);
-                if (!parts.TryGetValue(key, out List<CombineInstance> list)) parts[key] = list = new List<CombineInstance>();
-                list.Add(new CombineInstance { mesh = mesh, subMeshIndex = i, transform = link.worldToLocalMatrix * r.transform.localToWorldMatrix });
-            }
-        }
-        foreach (KeyValuePair<(Transform, Material), List<CombineInstance>> part in parts)
-        {
-            var mesh = new Mesh { indexFormat = IndexFormat.UInt32 };
-            mesh.CombineMeshes(part.Value.ToArray(), true, true);
-            var made = new GameObject("Merged", typeof(MeshFilter), typeof(MeshRenderer));
-            made.transform.SetParent(part.Key.Item1, false);
-            made.GetComponent<MeshFilter>().sharedMesh = mesh;
-            made.GetComponent<MeshRenderer>().sharedMaterial = part.Key.Item2;
-            yield return made.GetComponent<MeshRenderer>();
-        }
     }
 
     private static string Size(List<Renderer> all) =>

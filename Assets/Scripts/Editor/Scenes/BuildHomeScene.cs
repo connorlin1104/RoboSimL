@@ -236,6 +236,8 @@ public partial class BuildHomeScene
         //     into; before the scene, which reads them. Re-bakes only a robot that has changed since its
         //     last bake, so this costs nothing on a re-run.
         string showcaseStatus = BuildShowcasePrefabs.EnsureAll(catalog);
+        // And the light body the AI's robot wears on the field, on the same terms.
+        showcaseStatus += "; " + BuildAiRobotBody.Ensure(catalog);
 
         // 2c) What the stage's chips can learn from each robot's rig — its lift, a Floating Intake, a claw —
         //     written into the catalog the scene reads at runtime. Saved only when a robot has changed.

@@ -42,6 +42,9 @@ public static class AddTestAiRobot
     // The robot the AI drives. See AiRobotSpawner's prefab tooltip for why it is this one.
     public const string AiPrefabPath = RoboSimPaths.RobotsFolder + "/654V_v3.prefab";
 
+    // What the game's AI robots are drawn as, so a test robot is drawn the same.
+    internal static RobotLightBody LightBody() => MatchLineup.AiEntry(RoboSimPaths.LoadRobotCatalog())?.aiBody;
+
     [MenuItem("Tools/RoboSim/AI/Add Test AI Robot", false, 40)]
     private static void AddInteractive()
     {
@@ -283,7 +286,7 @@ public static class AddTestAiRobot
         foreach (MatchLineup.Spot spot in MatchLineup.Plan(prefab, playerSpawner, centre))
         {
             if (spot.Problem != null) problems.Add($"{spot.Name}: {spot.Problem}");
-            AiRobotSpawner spawner = AiRobotSpawner.Make(prefab, spot, scene);
+            AiRobotSpawner spawner = AiRobotSpawner.Make(prefab, LightBody(), spot, scene);
             Undo.RegisterCreatedObjectUndo(spawner.gameObject, "Add Test AI Robots (2v2)");
             spawners.Add(spawner);
         }
@@ -355,6 +358,7 @@ public static class AddTestAiRobot
 
             var so = new SerializedObject(spawner);
             so.FindProperty("prefab").objectReferenceValue = prefab;
+            so.FindProperty("lightBody").objectReferenceValue = LightBody();
             so.FindProperty("spawnPosition").vector3Value = new Vector3(
                 2f * centre.x - playerPosition.x, playerPosition.y, 2f * centre.z - playerPosition.z);
             so.FindProperty("spawnEuler").vector3Value = playerEuler + new Vector3(0f, 180f, 0f);

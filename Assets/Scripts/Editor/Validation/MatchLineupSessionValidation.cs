@@ -156,7 +156,7 @@ public static class MatchLineupSessionValidation
             // sceneLoaded fires with the scene's Awakes run and no Start yet: as for a spawner saved in the scene.
             const string test = AddTestAiRobot.SpawnerName;
             GameObject v3 = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
-            void AddOne(Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode) => AiRobotSpawner.Make(v3,
+            void AddOne(Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode) => AiRobotSpawner.Make(v3, AddTestAiRobot.LightBody(),
                 new MatchLineup.Spot { Name = test, Alliance = Alliance.Blue, At = new Vector3(spots[1].x, 1f, spots[1].y), Euler = new Vector3(0f, 180f, 0f) }, scene);
             SceneManager.sceneLoaded += AddOne;
             foreach (object _ in PressHome(nameof(HomeScreenController.OnMatchPressed), at)) yield return null;
@@ -210,6 +210,15 @@ public static class MatchLineupSessionValidation
         int expectRed = 1 + ai.Count(n => n == MatchLineup.TeammateName);
         Claim(mine.Length == 1 && RobotAlliance.Of(mine[0].transform) == Alliance.Red && onlyMine && red == expectRed && blue == ai.Length + 1 - expectRed,
             $"...one the player's, red, alone with the player's buttons and tag ({mine.Length}; alone {onlyMine}); {red} red and {blue} blue");
+
+        // What each robot is drawn as: the light body's parts and nothing else for the AI's, its own meshes for the player's.
+        int lightParts = AddTestAiRobot.LightBody()?.parts.Length ?? 0;
+        bool Light(Renderer r) => r.name == RobotLightBody.PartName;
+        Renderer[] Drawn(GameObject robot) => robot.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled && r.gameObject.activeInHierarchy).ToArray();
+        int wearing = marked.Count(r => { Renderer[] d = Drawn(r.gameObject); return lightParts > 0 && d.Length == lightParts && d.All(Light); });
+        Renderer[] own = mine.Length == 1 ? Drawn(mine[0]) : Array.Empty<Renderer>();
+        Claim(wearing == ai.Length && own.Length > lightParts && !own.Any(Light),
+            $"...every AI robot drawn as its light body alone ({wearing} of {ai.Length}, {lightParts} parts), the player's as itself ({own.Length} meshes)");
 
         MatchPreload[] loads = Object.FindObjectsByType<MatchPreload>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         int holding = loads.Count(l => l.Pin != null);

@@ -26,8 +26,8 @@ public class AiRobot : MonoBehaviour
     public const string PlayerTag = "Player";
 
     // Instantiates `prefab` as an AI robot at a world pose. The returned robot is awake, and was
-    // never awake as anything else.
-    public static GameObject Spawn(GameObject prefab, Vector3 position, Quaternion rotation)
+    // never awake as anything else. It wears `lightBody` when given one that fits, else its own.
+    public static GameObject Spawn(GameObject prefab, Vector3 position, Quaternion rotation, RobotLightBody lightBody = null)
     {
         if (prefab == null) return null;
 
@@ -43,6 +43,8 @@ public class AiRobot : MonoBehaviour
         // the player picked the model the AI drives.
         robot.name = prefab.name + " (AI)";
         MakeAi(robot);
+        if (lightBody != null && !lightBody.PutOn(robot, out string why))
+            Debug.LogWarning($"AiRobot: '{robot.name}' keeps its full body: {why}. Run Tools > RoboSim > AI > Build AI Robot Body.", lightBody);
 
         // Out to the scene root, where a plain Instantiate would have put it. THIS is the moment it
         // wakes: Awake and OnEnable run inside this call, on a robot that is already cut off.

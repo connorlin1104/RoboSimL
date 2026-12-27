@@ -219,6 +219,11 @@ public class RobotModelCatalog : ScriptableObject
         // re-bakes whenever this stops matching, so editing a robot can't leave the menu showing the old one.
         [HideInInspector] public string showcaseSource;
 
+        // What this robot wears when the AI drives it. Null = its own body, at full cost.
+        [Tooltip("The light body an AI robot of this model wears. Written by Build AI Robot Body — " +
+                 "don't assign it by hand.")]
+        public RobotLightBody aiBody;
+
         [Tooltip("Where to fetch this robot from when it isn't compiled into the app. Leave empty " +
                  "for a built-in robot; the direct prefab reference above wins if both are set.")]
         public BundleRef bundle = new BundleRef();

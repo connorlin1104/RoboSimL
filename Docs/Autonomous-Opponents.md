@@ -1176,6 +1176,14 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - `-lineupStages reset,1v1,alone,skills,timer,test` runs only the parts named.
     - `AiTwoVsTwoSessionValidation.RunBatchValidate` holds the spots, the size and the saved scenes (60 checks). `HomeSceneValidation` holds the button.
     - The older Play sessions run on Alone (`HeadlessPlaySession.Begin`), so their robots are the ones they add.
+- ✅ **A light body for the AI robots** (12-27, before 4d. Connor's rule: "If 4 v3s don't fit, the AI robots get lighter").
+  - `RobotLightBody`: one mesh for each moving part and material, reduced like the home screen's model, no screws or spacers.
+    - 769 draws → 67 a robot, 2.36M triangles → 1.05M. 38 MB on disk (Git LFS).
+  - Only what is drawn changes. Links, colliders, masses and scripts are the same. The player's robot keeps its full body.
+  - `BuildAiRobotBody` bakes it: Tools ▸ RoboSim ▸ AI ▸ **Build AI Robot Body**, about 5 minutes. Build Home Screen does it too when v3 has changed.
+  - A body that does not fit the robot is refused: the AI robot keeps its full body and the Console says why.
+  - Checked by `AiRobotBodyValidation` (every part follows its own link) and `MatchLineupSessionValidation` (worn in the real game).
+  - Not on the phone yet. Numbers: Performance.
 - ✅ **Three AI robots thinking at once** (slice 4c, 12-27).
   - Before: the clock starts every chooser on the same step. One drawn frame held 9 prices and took 199 ms.
   - One price a DRAWN FRAME between all the AI robots, longest-waiting first (`AiPriceTurn`). Not one a physics step: at 30 fps a frame holds 3 or 4 steps.
@@ -1595,17 +1603,16 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - Next saving if it is still too much: a robot that switches task reads the field twice on that step, once to price and once as the task begins.
 - **What three AI robots cost (Mac M2, 12-27, `RobotCostProbe`): drawing is the biggest part.** Not a phone number.
   - Physics and scripts, frames held to 30 fps: Alone 4.3 ms a frame, 2v2 10.0 (physics 3.0 → 6.4, scripts' FixedUpdate 1.1 → 3.4).
-  - Drawing one frame from the player's camera (phone quality level, 2532x1170), until the GPU is done:
+  - Drawing one frame (phone quality level, 2532x1170), ms until the GPU is done, the quickest tenth of 90 draws:
 
-    | the three AI robots | draws | triangles | ms |
-    | --- | --- | --- | --- |
-    | as they are | 2,307 | 7.08M | 43.0 |
-    | as they are, no shadows | 2,307 | 7.08M | 34.5 |
-    | merged, one draw per link and material | 285 | 7.08M | 30.6 |
-    | the home screen's model, merged | 54 | 3.16M | 26.8 |
-    | not drawn | 0 | 0 | 18.1 |
+    | the three AI robots | draws | triangles | player's camera | whole field | close up |
+    | --- | --- | --- | --- | --- | --- |
+    | in their own bodies | 2,307 | 7.08M | 30.6 | 28.7 | 23.6 |
+    | in their light bodies (in the game since 12-27) | 201 | 3.16M | 22.4 | 17.2 | 12.5 |
+    | not drawn | 0 | 0 | 19.4 | 13.4 | 7.2 |
 
-  - The home screen's model is one stiff piece. It shows how much there is to save; it can't be used as it is.
+  - So the light body takes about 70% off what the AI robots cost to draw.
+  - Compare inside one run only: the same frame took 18 ms in one run and 35 in another, with other apps open.
   - A v3 draws 2.36M triangles (`3092363`), not the 946k of `3b9897e`: that one shredded its c-channels.
 - If four don't fit, make the AI robots lighter BEFORE writing more AI.
   - Options: decimated meshes (see `3b9897e`), fewer physics parts, fewer or cheaper prices.

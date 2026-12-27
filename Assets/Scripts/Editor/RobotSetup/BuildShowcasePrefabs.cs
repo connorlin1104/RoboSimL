@@ -90,7 +90,7 @@ public static class BuildShowcasePrefabs
     private static readonly Regex GenericLeafName =
         new Regex(@"^(Body|Mesh|Component|Solid)\s*\d*$", RegexOptions.IgnoreCase);
 
-    private class Stats
+    internal class Stats
     {
         public int renderersBefore;
         public int stripped;
@@ -382,7 +382,7 @@ public static class BuildShowcasePrefabs
     // tried at each of StageLookLimits until it fits TriangleLimit; the last is kept either way, and
     // MergeByMaterial refuses it if it is still over. The reduced meshes are added to `made` for the
     // caller to destroy once the merge has copied them.
-    private static void ReduceForStage(GameObject copy, Stats stats, List<Mesh> made)
+    internal static void ReduceForStage(GameObject copy, Stats stats, List<Mesh> made)
     {
         RobotShowcase.Frame frame = RobotShowcase.ComputeFrame(copy, null);
         if (!frame.IsValid) return;
@@ -511,25 +511,7 @@ public static class BuildShowcasePrefabs
         for (int i = 0; i < order.Count; i++)
         {
             Material material = order[i];
-            var merged = new Mesh { name = $"{copy.name}_{i}_{material.name}" };
-
-            // Combined CAD runs to hundreds of thousands of vertices and 16-bit indices stop at 65,535.
-            merged.indexFormat = IndexFormat.UInt32;
-            merged.CombineMeshes(groups[material].ToArray(), true, true, false);
-
-            // The robots' FBX are imported with Read/Write OFF. Reading them works here because the editor
-            // still holds the imported data — but if that ever stops being true, CombineMeshes returns an
-            // empty mesh and logs nothing, and the first screen of the app goes blank. Count the indices in
-            // and out rather than trust it.
-            long got = 0;
-            for (int sub = 0; sub < merged.subMeshCount; sub++) got += merged.GetIndexCount(sub);
-            if (got != expectedIndices[material])
-                throw new InvalidOperationException(
-                    $"merging '{material.name}' produced {got:N0} indices out of {expectedIndices[material]:N0} in — " +
-                    "the source meshes did not read back. Turn Read/Write on for this robot's FBX.");
-
-            merged.RecalculateBounds();
-            merged.Optimize();
+            Mesh merged = Combine($"{copy.name}_{i}_{material.name}", groups[material]);
             meshes.Add(merged);
 
             var part = new GameObject(merged.name, typeof(MeshFilter), typeof(MeshRenderer));
@@ -537,7 +519,7 @@ public static class BuildShowcasePrefabs
             part.GetComponent<MeshFilter>().sharedMesh = merged;
             part.GetComponent<MeshRenderer>().sharedMaterial = material;
 
-            stats.triangles += (int)(got / 3);
+            stats.triangles += (int)(expectedIndices[material] / 3);
             stats.vertices += merged.vertexCount;
         }
 
@@ -549,10 +531,34 @@ public static class BuildShowcasePrefabs
         AssetDatabase.SaveAssets();
     }
 
+    // One mesh out of `parts`, each a single submesh carried through its own transform.
+    internal static Mesh Combine(string name, List<CombineInstance> parts)
+    {
+        // Combined CAD runs to hundreds of thousands of vertices and 16-bit indices stop at 65,535.
+        var merged = new Mesh { name = name, indexFormat = IndexFormat.UInt32 };
+        merged.CombineMeshes(parts.ToArray(), true, true, false);
+
+        // The robots' FBX are imported with Read/Write OFF. Reading them works here because the editor
+        // still holds the imported data — but if that ever stops being true, CombineMeshes returns an
+        // empty mesh and logs nothing, and the first screen of the app goes blank. Count the indices in
+        // and out rather than trust it.
+        long expected = 0, got = 0;
+        foreach (CombineInstance part in parts) expected += part.mesh.GetIndexCount(part.subMeshIndex);
+        for (int sub = 0; sub < merged.subMeshCount; sub++) got += merged.GetIndexCount(sub);
+        if (got != expected)
+            throw new InvalidOperationException(
+                $"merging '{name}' produced {got:N0} indices out of {expected:N0} in — " +
+                "the source meshes did not read back. Turn Read/Write on for this robot's FBX.");
+
+        merged.RecalculateBounds();
+        merged.Optimize();
+        return merged;
+    }
+
     // Removes the renderer and mesh of every part that is a fastener or hidden. Components, not
     // GameObjects: a culled renderer can sit on a node that still has parts under it that stay, and the
     // nodes left empty go when the hierarchy is flattened.
-    private static void CullParts(Transform root, Stats stats)
+    internal static void CullParts(Transform root, Stats stats)
     {
         foreach (MeshRenderer renderer in root.GetComponentsInChildren<MeshRenderer>(true))
         {
@@ -649,7 +655,7 @@ public static class BuildShowcasePrefabs
     // Deliberately NOT checked: material alpha. An opaque URP Lit surface writes alpha 1 whatever its base
     // colour says (the URP shader library's OutputAlpha passes alpha through only for transparent
     // surfaces), and a transparent part — polycarbonate — is SUPPOSED to show the backdrop through it.
-    private static void CheckDrawable(GameObject root, Stats stats)
+    internal static void CheckDrawable(GameObject root, Stats stats)
     {
         foreach (MeshRenderer renderer in root.GetComponentsInChildren<MeshRenderer>(true))
         {

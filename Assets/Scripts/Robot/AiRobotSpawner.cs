@@ -53,6 +53,10 @@ public class AiRobotSpawner : MonoBehaviour
              "against that robot's mechanisms.")]
     [SerializeField] private GameObject prefab;
 
+    [Tooltip("What the AI robot is drawn as: the same robot, much cheaper to draw (Build AI Robot Body). " +
+             "None = its own full body.")]
+    [SerializeField] private RobotLightBody lightBody;
+
     [Tooltip("World position the AI robot's footprint is centred on. Y is ignored — the robot is " +
              "dropped onto the floor by its own lowest collider, the way RobotSpawner places the " +
              "player's.")]
@@ -135,12 +139,14 @@ public class AiRobotSpawner : MonoBehaviour
     private Vector3 sentTo;
 
     // A spawner for one robot of a match's line-up, playing a whole match, in `scene`. Its robot appears at its Start.
-    public static AiRobotSpawner Make(GameObject prefab, MatchLineup.Spot spot, UnityEngine.SceneManagement.Scene scene)
+    public static AiRobotSpawner Make(GameObject prefab, RobotLightBody lightBody, MatchLineup.Spot spot,
+        UnityEngine.SceneManagement.Scene scene)
     {
         var host = new GameObject(spot.Name);
         if (host.scene != scene) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(host, scene);
         AiRobotSpawner spawner = host.AddComponent<AiRobotSpawner>();
         spawner.prefab = prefab;
+        spawner.lightBody = lightBody;
         spawner.spawnPosition = spot.At;
         spawner.spawnEuler = spot.Euler;
         spawner.alliance = spot.Alliance;
@@ -162,7 +168,7 @@ public class AiRobotSpawner : MonoBehaviour
         // of the spawner it was made from.
         RobotSpawner fieldRules = FindAnyObjectByType<RobotSpawner>();
 
-        SpawnedRobot = AiRobot.Spawn(prefab, spawnPosition, RobotSpawner.SpawnRotation(spawnEuler, prefab));
+        SpawnedRobot = AiRobot.Spawn(prefab, spawnPosition, RobotSpawner.SpawnRotation(spawnEuler, prefab), lightBody);
         RobotAlliance.Set(SpawnedRobot, alliance);
         RobotSpawner.Watching(SpawnedRobot, spawnPosition, fieldRules, transform);
         driver = SpawnedRobot.GetComponent<AiDriver>();

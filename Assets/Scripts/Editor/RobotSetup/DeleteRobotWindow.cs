@@ -136,6 +136,7 @@ public class DeleteRobotWindow : EditorWindow
             : BuildShowcasePrefabs.ShowcasePath(id);
         AddAsset(showcase, plan);
         AddAsset(BuildShowcasePrefabs.MeshesPath(id), plan);
+        AddAsset(BuildAiRobotBody.BodyPath(id), plan);
         if (!string.IsNullOrEmpty(plan.prefabPath))
         {
             string robotName = Path.GetFileNameWithoutExtension(plan.prefabPath);

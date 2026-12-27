@@ -96,7 +96,7 @@ public sealed class MatchLineup : MonoBehaviour
         {
             if (!Plays(robots, spot.Name)) continue;
             if (spot.Problem != null) Debug.LogWarning($"MatchLineup: {spot.Name} has no clear spot: {spot.Problem}.", this);
-            spawners.Add(AiRobotSpawner.Make(prefab, spot, gameObject.scene));
+            spawners.Add(AiRobotSpawner.Make(prefab, AiEntry(catalog).aiBody, spot, gameObject.scene));
         }
         return null;
     }
@@ -106,11 +106,14 @@ public sealed class MatchLineup : MonoBehaviour
         robots == MatchRobots.TwoVsTwo || (robots == MatchRobots.OneVsOne && name == BlueOneName);
 
     // The robot the AI drives, compiled into the app, or null.
-    public static GameObject AiPrefab(RobotModelCatalog catalog)
+    public static GameObject AiPrefab(RobotModelCatalog catalog) => AiEntry(catalog)?.prefab;
+
+    // Its catalog entry, which also names the light body it wears (aiBody), or null.
+    public static RobotModelCatalog.Entry AiEntry(RobotModelCatalog catalog)
     {
         if (catalog == null) return null;
         foreach (RobotModelCatalog.Entry entry in catalog.models)
-            if (entry != null && entry.id == AiRobotId) return entry.prefab;
+            if (entry != null && entry.id == AiRobotId) return entry;
         return null;
     }
 
