@@ -109,7 +109,7 @@ public class MatchLoaderController : MonoBehaviour
         // Spawn at most one piece per robot visit, and only once the previous piece has
         // been carried out of the loader. With Automatic Matchloading off (Settings), arrival
         // only tracks/raises the arm — spawning waits for the Match Load button instead.
-        if (MatchLoadSettings.Automatic && readyToSpawn && !LoaderOccupied())
+        if (MatchLoadSettings.Automatic && readyToSpawn && MatchClock.LoadsOpen && !LoaderOccupied())
         {
             SpawnSingleMatchLoad(0f);
             readyToSpawn = false;
@@ -160,11 +160,12 @@ public class MatchLoaderController : MonoBehaviour
     public bool AnyRobotOnTape => robotColliders.Count > 0 || otherRobotColliders.Count > 0;
 
     // Could a manual spawn happen right now? Manual mode only (the button is hidden otherwise),
-    // robot on the tape, and the previous piece carried away. Deliberately does NOT consume or
+    // robot on the tape, the previous piece carried away, and the match clock letting loads in (not in
+    // the pause after autonomous, not from the buzzer on: MatchClock.LoadsOpen). Deliberately does NOT consume or
     // require the readyToSpawn leave-and-return latch: the button press is the deliberate act, and
     // leaving the latch alone means flipping the setting mid-session can't wedge a loader.
     public bool CanManualSpawn =>
-        !MatchLoadSettings.Automatic && RobotOnTape && !LoaderOccupied()
+        !MatchLoadSettings.Automatic && RobotOnTape && MatchClock.LoadsOpen && !LoaderOccupied()
         && elementPrefab != null && spawnPoint != null;
 
     // Spawn one match load from extra height so it can fall into the robot. Returns false when the
@@ -180,10 +181,10 @@ public class MatchLoaderController : MonoBehaviour
     // chooses `kind` itself and leaves the player's MatchLoadSettings choice alone. Dropped from the
     // manual height, so it falls into the robot parked under the loader. Null, and nothing spawned,
     // unless a robot is on the tape and the last load has been carried away: one live load per loader,
-    // the same rule as the player's.
+    // the same rule as the player's. Nor while the match clock keeps loads out (MatchClock.LoadsOpen).
     public GameObject RequestSpawn(MatchLoadKind kind)
     {
-        if (!AnyRobotOnTape || LoaderOccupied() || elementPrefab == null || spawnPoint == null) return null;
+        if (!AnyRobotOnTape || !MatchClock.LoadsOpen || LoaderOccupied() || elementPrefab == null || spawnPoint == null) return null;
         currentItem = Spawn(kind, manualSpawnExtraHeight);
         return currentItem;
     }

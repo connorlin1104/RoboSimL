@@ -239,8 +239,9 @@ public static class FieldSceneSettings
     }
 }
 
-// Whether Drive plays a timed match (Settings > Robot > Match). On: the field opens on a 1:45 clock
-// under the red score; at 0:00 the buzzer stops every robot and the final score comes up (MatchClock).
+// Whether Drive plays a timed match (Settings > Robot > Match). On: the field opens on the 0:15
+// autonomous clock, a 3-2-1 pause, then 1:45 of driver control; at 0:00 the buzzer stops every robot
+// and the final score comes up (MatchClock).
 // Off: free drive with no clock, as before the clock existed. Read as the field wakes, so flipping it
 // takes effect on the next Drive.
 // Every robot starts the match holding its alliance's pin in its floor intake (MatchPreload, Connor 12-13).
@@ -262,9 +263,12 @@ public static class MatchTimerSettings
     public const string PrefKey = "MatchTimer";
     public const bool DefaultOn = false;
 
-    // The driver-controlled period of a match (game manual): 1:45. The 15 s autonomous period before
-    // it is not played.
-    public const float MatchSeconds = 105f;
+    // A match (game manual): the 15 s autonomous period, a 3 s pause with every robot stopped, then the
+    // 1:45 driver-controlled period (Connor, 12-26). Autonomous is driver control for now.
+    public const float AutonomousSeconds = 15f;
+    public const float PauseSeconds = 3f;
+    public const float DriverSeconds = 105f;
+    public const float WholeSeconds = AutonomousSeconds + PauseSeconds + DriverSeconds;   // the buzzer, 2:03 in
 
     public static bool On
     {

@@ -19,8 +19,10 @@ using UnityEngine.UI;
 //
 // The text is only rewritten when a number changes. The scores hide while the scoreboard is off (a
 // scene with no field walls to score by); the clock shows only while a timed match is on
-// (MatchClock). When the match ends, the final panel comes up under Match Load with each alliance's
-// points by where they came from, and stays until Reset starts a new match.
+// (MatchClock). It reads "AUTO 0:15" in the autonomous period, the driver period's 1:45 in the pause
+// after it, and the time left in the driver period from then on. Through the pause a big 3, 2, 1
+// stands in the middle of the screen. When the match ends, the final panel comes up under Match Load
+// with each alliance's points by where they came from, and stays until Reset starts a new match.
 public sealed class MatchHud : MonoBehaviour
 {
     public const string ResetButtonName = "ResetButton";
@@ -31,7 +33,8 @@ public sealed class MatchHud : MonoBehaviour
     public const float Gap = 12f;
 
     public static readonly Vector2 ScoreSize = new Vector2(240f, 64f);
-    public static readonly Vector2 ClockSize = new Vector2(160f, 64f);
+    // Wide enough for the autonomous period's "AUTO 0:15" with room at each side (it needs 160).
+    public static readonly Vector2 ClockSize = new Vector2(200f, 64f);
     public const float NumberSize = 40f;
     public const string WordSize = "80%";   // RED and BLUE, beside the number
 
@@ -48,6 +51,16 @@ public sealed class MatchHud : MonoBehaviour
     public static readonly Vector2 FinalSize = new Vector2(720f, 380f);
     public const float FinalFontSize = 32f;
 
+    // The clock's word in the autonomous period, smaller than the time beside it.
+    public const string AutoWord = "AUTO";
+    public const string AutoSize = "60%";
+
+    // The pause's countdown, in the middle of the screen: a line saying what it counts to, and the number.
+    public static readonly Vector2 CountdownSize = new Vector2(420f, 300f);
+    public const float CountdownFontSize = 200f;
+    public const string CountdownCaption = "DRIVER CONTROL IN";
+    public const string CaptionSize = "16%";
+
     public RectTransform RedPanel { get; private set; }
     public RectTransform BluePanel { get; private set; }
     public TMP_Text RedText { get; private set; }
@@ -56,6 +69,8 @@ public sealed class MatchHud : MonoBehaviour
     public TMP_Text ClockText { get; private set; }
     public RectTransform FinalPanel { get; private set; }
     public TMP_Text FinalText { get; private set; }
+    public RectTransform CountdownPanel { get; private set; }
+    public TMP_Text CountdownText { get; private set; }
     public RectTransform MatchLoad { get; private set; }   // null in a scene without one
     public MatchLoadPicker Picker { get; private set; }     // likewise
 
@@ -64,7 +79,7 @@ public sealed class MatchHud : MonoBehaviour
     private TMP_FontAsset font;
     private Vector2 matchLoadAt;   // where Build Drive Controls put it: the clock's place
     private Vector2 pickerAt;
-    private int shownRed = -1, shownBlue = -1, shownSeconds = -1;
+    private int shownRed = -1, shownBlue = -1, shownClock = -1;
     private bool? arrangedTimed;
 
     void Start()
@@ -120,6 +135,14 @@ public sealed class MatchHud : MonoBehaviour
         FinalText.textWrappingMode = TextWrappingModes.Normal;
         FinalText.margin = new Vector4(32f, 20f, 32f, 20f);
         FinalPanel.gameObject.SetActive(false);
+
+        // The countdown: in the middle of the screen, drawn just after the final panel, over everything else here.
+        CountdownText = Panel("Countdown", FinalPanel, shape, Vector2.zero, CountdownSize, DarkColour);
+        CountdownPanel = (RectTransform)CountdownText.transform.parent;
+        CountdownPanel.anchorMin = CountdownPanel.anchorMax = CountdownPanel.pivot = new Vector2(0.5f, 0.5f);
+        CountdownPanel.anchoredPosition = Vector2.zero;
+        CountdownText.fontSize = CountdownFontSize;
+        CountdownPanel.gameObject.SetActive(false);
     }
 
     void Update()
@@ -139,8 +162,15 @@ public sealed class MatchHud : MonoBehaviour
 
         bool timed = clock.State != MatchClock.Phase.Off;
         if (arrangedTimed != timed) Arrange(timed);
-        int seconds = Mathf.CeilToInt(clock.Remaining);
-        if (timed && seconds != shownSeconds) ClockText.text = MatchClock.Show(shownSeconds = seconds);
+        int shown = Mathf.CeilToInt(clock.PhaseRemaining) * 8 + (int)clock.State;   // the period's second and the period
+        if (timed && shown != shownClock)
+        {
+            shownClock = shown;
+            ClockText.text = ClockLabel(clock.State, clock.PhaseRemaining, clock.DriverSeconds);
+            bool pause = clock.State == MatchClock.Phase.Pause;
+            if (pause) CountdownText.text = CountdownLabel(clock.PhaseRemaining);
+            if (CountdownPanel.gameObject.activeSelf != pause) CountdownPanel.gameObject.SetActive(pause);
+        }
 
         bool final = clock.State == MatchClock.Phase.Final;
         if (final && !FinalPanel.gameObject.activeSelf)
@@ -165,6 +195,17 @@ public sealed class MatchHud : MonoBehaviour
     }
 
     public static string Label(string alliance, int points) => $"<size={WordSize}>{alliance}</size> {points}";
+
+    // What the clock slot reads in `phase`, with `phaseRemaining` left in it and a `driverSeconds` driver period:
+    // AUTO and the time in autonomous, the driver period to come in the pause, the time left after.
+    public static string ClockLabel(MatchClock.Phase phase, float phaseRemaining, float driverSeconds) =>
+        phase == MatchClock.Phase.Autonomous ? $"<size={AutoSize}>{AutoWord}</size> {MatchClock.Show(phaseRemaining)}"
+        : phase == MatchClock.Phase.Pause ? MatchClock.Show(driverSeconds)
+        : MatchClock.Show(phaseRemaining);
+
+    // The countdown with `phaseRemaining` of the pause left: 3, 2, 1, never 0.
+    public static string CountdownLabel(float phaseRemaining) =>
+        $"<size={CaptionSize}>{CountdownCaption}</size>\n{Mathf.Max(1, Mathf.CeilToInt(phaseRemaining))}";
 
     // The final panel's text: the score, then each alliance's points by where they came from.
     public static string Final(MatchScoreboard.Tally red, MatchScoreboard.Tally blue)

@@ -546,17 +546,38 @@ public static class MatchPlaySessionValidation
         Clashes(canvas, canvasRect, scaler, "timer off and the picker open", choices, hud.Picker.Choices);
         hud.Picker.Close();
 
-        RectTransform[] panels = { hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel };
+        // The pause's countdown: in the middle of the screen, on nothing a finger is meant for.
+        Rect countdownOn = On(hud.CountdownPanel);
+        Vector2 middle = scaler.referenceResolution / 2f;
+        Claim(Near(countdownOn.center.x, middle.x) && Near(countdownOn.center.y, middle.y) &&
+              Near(countdownOn.width, MatchHud.CountdownSize.x) && Near(countdownOn.height, MatchHud.CountdownSize.y),
+            $"The pause's countdown is {MatchHud.CountdownSize.x} by {MatchHud.CountdownSize.y}, in the middle of the screen " +
+            $"(countdown {Show(countdownOn)}, the middle {middle.x:0}, {middle.y:0})");
+        Clashes(canvas, canvasRect, scaler, "pause", choices, hud.CountdownPanel);
+
+        // Their words fit: the clock's longest reading, in autonomous, and the countdown's.
+        TMP_Text clockText = hud.ClockText, countdownText = hud.CountdownText;
+        string autoLabel = MatchHud.ClockLabel(MatchClock.Phase.Autonomous, MatchTimerSettings.AutonomousSeconds, MatchTimerSettings.DriverSeconds);
+        Vector2 autoNeeds = clockText.GetPreferredValues(autoLabel);
+        Vector2 countdownNeeds = countdownText.GetPreferredValues(MatchHud.CountdownLabel(MatchTimerSettings.PauseSeconds));
+        Claim(autoNeeds.x <= MatchHud.ClockSize.x - 2f * TextInset && autoNeeds.y <= MatchHud.ClockSize.y &&
+              countdownNeeds.x <= MatchHud.CountdownSize.x - 2f * TextInset && countdownNeeds.y <= MatchHud.CountdownSize.y,
+            $"The words fit their panels, {TextInset} in from each side: '{autoLabel}' needs {autoNeeds.x:0} by {autoNeeds.y:0} of the " +
+            $"clock's {MatchHud.ClockSize.x} by {MatchHud.ClockSize.y}, the countdown {countdownNeeds.x:0} by {countdownNeeds.y:0} of " +
+            $"{MatchHud.CountdownSize.x} by {MatchHud.CountdownSize.y}");
+
+        RectTransform[] panels = { hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel, hud.CountdownPanel };
         Graphic[] graphics = panels.SelectMany(p => p.GetComponentsInChildren<Graphic>(true)).ToArray();
-        Claim(graphics.Length >= 8 && graphics.All(g => !g.raycastTarget),
-            $"Nothing on the scores, the clock or the final panel takes a touch ({graphics.Count(g => g.raycastTarget)} of " +
+        Claim(graphics.Length >= 10 && graphics.All(g => !g.raycastTarget),
+            $"Nothing on the scores, the clock, the final panel or the countdown takes a touch ({graphics.Count(g => g.raycastTarget)} of " +
             $"{graphics.Length} graphics would)");
         Claim(hud.RedPanel.GetSiblingIndex() == reset.GetSiblingIndex() + 1 && hud.BluePanel.GetSiblingIndex() == camera.GetSiblingIndex() + 1 &&
               hud.ClockPanel.GetSiblingIndex() == hud.BluePanel.GetSiblingIndex() + 1 &&
               hud.FinalPanel.GetSiblingIndex() == hud.ClockPanel.GetSiblingIndex() + 1 &&
+              hud.CountdownPanel.GetSiblingIndex() == hud.FinalPanel.GetSiblingIndex() + 1 &&
               panels.All(p => p.parent == reset.parent) && camera.parent == reset.parent,
-            "Each score is drawn just after its button, the clock just after the blue score and the final panel just after the " +
-            "clock, so whatever covers the buttons covers them too");
+            "Each score is drawn just after its button, the clock just after the blue score, the final panel just after the " +
+            "clock and the countdown just after that, so whatever covers the buttons covers them too");
     }
 
     // Whether any of `panels` is off the screen or on a button or stick, on each of Screens. The picker's
@@ -607,6 +628,8 @@ public static class MatchPlaySessionValidation
     }
 
     private static bool Near(float a, float b) => Mathf.Abs(a - b) < 0.5f;
+
+    private const float TextInset = 8f;   // canvas units of room a panel's words leave at each side
 
     private static string Show(Rect r) => $"x {r.xMin:0} to {r.xMax:0}, y {r.yMin:0} to {r.yMax:0}";
 }

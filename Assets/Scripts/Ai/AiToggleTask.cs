@@ -236,7 +236,7 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
     public float ShareNow(out float remaining)
     {
         if (clock == null) clock = FindAnyObjectByType<MatchClock>();
-        remaining = clock != null && clock.State == MatchClock.Phase.Running ? clock.Remaining : float.PositiveInfinity;
+        remaining = clock != null && clock.Counting ? clock.Remaining : float.PositiveInfinity;
         return ShareAt(remaining, earlyShare, lateFrom, fullFrom);
     }
 

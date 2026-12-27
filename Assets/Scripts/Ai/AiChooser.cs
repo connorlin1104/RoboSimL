@@ -228,6 +228,12 @@ public class AiChooser : MonoBehaviour
 
     // --- Pure arithmetic (AiChooserValidation checks these) -------------------------------------------
 
+    // Whether a task may be asked what it would do with the match clock in `phase`: all of them, but blocking in
+    // the autonomous period (SG7: no defence in autonomous). It offers nothing then, without being asked.
+    public static bool MayOffer(int task, MatchClock.Phase phase) => task != BlockTask || phase != MatchClock.Phase.Autonomous;
+
+    public const string NoBlockingInAutonomous = "no blocking in the autonomous period (SG7)";
+
     // The task to do: the best rate, the one being done (`doing`) counted 1 + keepBonus times over. -1 when
     // none offers anything. On a tie the one being done, then the first.
     public static int Choose(IReadOnlyList<Offer> offers, int doing, float keepBonus)
@@ -333,7 +339,10 @@ public class AiChooser : MonoBehaviour
         int next = Overdue();
         if (next < 0) return;
         watch.Restart();
-        offers[next] = tasks[next] != null ? tasks[next].Price() : Offer.Nothing("this robot has no such task");
+        offers[next] = tasks[next] == null ? Offer.Nothing("this robot has no such task")
+                     : !MayOffer(next, MatchClock.Current != null ? MatchClock.Current.State : MatchClock.Phase.Off)
+                         ? Offer.Nothing(NoBlockingInAutonomous)
+                     : tasks[next].Price();
         float priced = (float)watch.Elapsed.TotalMilliseconds;
         pricedAt[next] = Time.time;
         longestPrice[next] = Mathf.Max(longestPrice[next], priced);
@@ -453,7 +462,7 @@ public class AiChooser : MonoBehaviour
         parkPoints = 0;
         remaining = float.PositiveInfinity;
         if (clock == null) clock = FindAnyObjectByType<MatchClock>();
-        if (clock == null || clock.State != MatchClock.Phase.Running || layout == null) return false;
+        if (clock == null || !clock.Counting || layout == null) return false;
         remaining = clock.Remaining;
         // Far from the end, no route is needed to know: no drive on any field takes FarFromTheEnd seconds.
         float longest = 0f;

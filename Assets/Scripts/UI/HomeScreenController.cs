@@ -96,7 +96,7 @@ public class HomeScreenController : MonoBehaviour
     [SerializeField] private Toggle reverseDriveToggle;
     [Tooltip("Checkbox for the lite field (persisted via FieldSceneSettings). Loads the stripped-down LiteScene instead of the full field — far cheaper to run.")]
     [SerializeField] private Toggle liteFieldToggle;
-    [Tooltip("Checkbox for the match timer (persisted via MatchTimerSettings). On, Drive plays a 1:45 match that ends on a buzzer and a final score.")]
+    [Tooltip("Checkbox for the match timer (persisted via MatchTimerSettings). On, Drive plays a match (0:15 autonomous, a 3 s pause, 1:45 driver control) that ends on a buzzer and a final score.")]
     [SerializeField] private Toggle matchTimerToggle;
 
     [Header("Performance")]

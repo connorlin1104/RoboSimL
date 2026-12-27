@@ -155,6 +155,19 @@ public static class AiChooserValidation
             $"at the time to set off nothing is taken out: ShouldPark weighs the next trip then (took {late})");
         bool none2 = AiChooser.KeepFitting(offers, into, 120f, 3f, 3f, 3f);
         checks.That(!none2 && Array.TrueForAll(into, o => o.Any), $"two minutes left, everything fits (took {none2})");
+
+        // SG7, no defence in autonomous: blocking is not asked then; everything else is, and blocking is in every other period.
+        var phases = (MatchClock.Phase[])Enum.GetValues(typeof(MatchClock.Phase));
+        var wrong = new List<string>();
+        foreach (MatchClock.Phase phase in phases)
+            for (int task = 0; task < AiChooser.TaskNames.Length; task++)
+            {
+                bool expected = !(task == AiChooser.BlockTask && phase == MatchClock.Phase.Autonomous);
+                if (AiChooser.MayOffer(task, phase) != expected) wrong.Add($"{AiChooser.TaskNames[task]} in {phase}");
+            }
+        checks.That(wrong.Count == 0 && phases.Length == 6,
+            $"in autonomous every task is asked but blocking, and blocking is asked in every other period ({phases.Length} periods; " +
+            $"wrong: {(wrong.Count > 0 ? string.Join(", ", wrong) : "none")})");
         table.Append("\n  of a 20 s goal trip, a 15 s Toggle, a 25 s load worth 20 and a 40 s block, 30 s left: " +
                      string.Join(", ", Array.ConvertAll(AiChooser.TaskNames, n => n)) + " -> " +
                      (AiChooser.KeepFitting(offers, into, 30f, 3f, 3f, 3f) ? string.Join(", ", Array.ConvertAll(into, o => o.Any ? "kept" : "out")) : "all kept"));

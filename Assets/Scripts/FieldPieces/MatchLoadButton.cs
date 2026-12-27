@@ -70,7 +70,8 @@ public class MatchLoadButton : MonoBehaviour
     void Update()
     {
         // Live-enable only while some loader could actually spawn (robot on its tape, previous
-        // piece carried away) so a dead press is visibly impossible. Four loaders — a trivial poll.
+        // piece carried away, the match clock not in its pause or past the buzzer) so a dead press is
+        // visibly impossible. Four loaders — a trivial poll.
         bool any = false;
         if (loaders != null)
             foreach (MatchLoaderController loader in loaders)

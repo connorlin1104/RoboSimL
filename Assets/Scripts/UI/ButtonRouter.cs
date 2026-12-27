@@ -183,13 +183,26 @@ public class ButtonRouter : MonoBehaviour
             // opposing button still cancels a latched motor the way two opposing buttons should.
             float input = binding.latch;
             foreach (InputAction action in binding.forward)
-                if (action.IsPressed()) input += 1f;
+                if (Held(action)) input += 1f;
             foreach (InputAction action in binding.reverse)
-                if (action.IsPressed()) input -= 1f;
+                if (Held(action)) input -= 1f;
             input = Mathf.Clamp(input, -1f, 1f);
             // Drive targets persist on the joint, so only write on change.
             if (!Mathf.Approximately(binding.motor.CurrentInput, input))
                 binding.motor.SetInput(input);
         }
+    }
+
+    // Whether a button bound to `action` is down. Read off its buttons as well as the action: an action switched
+    // on while its button is already down does not count it until it comes up and goes down again, and the
+    // match clock's pause gives the buttons back that way (MatchClock). A driver holding a button through the
+    // pause expects it to run the moment driver control starts, as a real controller's would.
+    private static bool Held(InputAction action)
+    {
+        if (action.IsPressed()) return true;
+        var controls = action.controls;
+        for (int i = 0; i < controls.Count; i++)
+            if (controls[i].IsPressed()) return true;
+        return false;
     }
 }

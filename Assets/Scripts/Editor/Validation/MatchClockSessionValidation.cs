@@ -16,7 +16,12 @@ using Object = UnityEngine.Object;
 // from the first second to the final score, and Reset starting the next one.
 //
 //   - With Match Timer off there is no clock: free drive, as before the clock existed.
-//   - A 12 s match counts down on the HUD and buzzes on time.
+//   - A match of 2.5 s autonomous, the real 3 s pause and a 12 s driver period:
+//       - autonomous shows AUTO and its time; the player drives, and the AI robot plays but is offered no blocking;
+//       - the pause: a 3, 2, 1 countdown, every motor at 0 with everything held, both robots still, the AI stopped,
+//         Match Load grey with the player on a loader's tape;
+//       - then everything back: the stick, the buttons, the AI playing, Match Load;
+//       - the driver period counts down on the HUD and buzzes on time.
 //   - THE BUZZER, with everything that could keep a robot going going at once: the player holding the
 //     stick and a motor's button, another motor latched on with one press, and the AI robot driving
 //     somewhere with its intake running. From the buzzer: every motor is at 0, every wheel's command
@@ -27,7 +32,9 @@ using Object = UnityEngine.Object;
 //     never before: it equals what the field is worth, the panel shows it with its breakdown, and it
 //     stays put when the field changes after it (a Toggle knocked over: worth 10 to blue, and the
 //     final does not move).
-//   - Reset, with Match Timer on: a fresh 1:45 match, and the player's controls back.
+//   - Match Load grey from the buzzer on.
+//   - Reset, with Match Timer on: a fresh match in its 0:15 autonomous period, the buzzer 2:03 after its
+//     start, and the player's controls back.
 //   - And two short matches with a piece kept turning in place, so its centre goes nowhere and only the
 //     turn counts: at 2 rad/s the field never comes to rest and the final comes on time, 5 s after the
 //     buzzer; at half RestSpin the field is at rest and the final does not wait for the turn.
@@ -51,7 +58,14 @@ public static class MatchClockSessionValidation
 
     private const float SettleSeconds = 4f;           // the goals pull their starting pins into place (MatchPlaySession)
     private const float ArriveSeconds = 8f;
-    private const float ClockSeconds = 12f;
+    private const float ClockSeconds = 12f;           // the first match's driver period...
+    private const float AutoSeconds = 2.5f;           // ...after this much autonomous and the real 3 s pause
+    private const float AutoDriveFor = 0.8f;          // the player drives the end of autonomous...
+    private const float AutoThrottle = 0.3f;          // ...at this, so the pause has a moving robot to stop
+    private const float LatchInPauseAt = 0.5f;        // seconds into the pause the latch button is pressed...
+    private const float RInPauseAt = 1f;              // ...and R
+    private const float StillFrom = 2.2f;             // seconds into the pause the robots are watched from, to its end
+    private const float ReturnWithin = 0.2f;          // seconds into driver control by which everything is back
     private const float AiGoesAt = 1.2f;              // seconds left when the AI robot is sent off and its intake started...
     private const float AiDriveUnits = 10f;           // ...this far toward the middle (it drives 10 units in 2 s)
     private const float PlayerGoesAt = 1f;            // ...and when the player starts holding the stick and R1
@@ -69,6 +83,7 @@ public static class MatchClockSessionValidation
     private const float SlowSpinRadPerSec = 0.5f * MatchClock.RestSpin;   // ...and turning slowly enough to be at rest in the third
 
     private static Gamepad pad;
+    private static Keyboard keys;
 
     static MatchClockSessionValidation() => Register(Name, Session, Restore, 360);
 
@@ -125,6 +140,18 @@ public static class MatchClockSessionValidation
         InputSystem.QueueStateEvent(pad, state);
     }
 
+    // R on the keyboard, down or up.
+    private static void PressR(bool down)
+    {
+        keys.MakeCurrent();
+        InputSystem.QueueStateEvent(keys, down ? new KeyboardState(Key.R) : new KeyboardState());
+    }
+
+    // Whether the HUD's clock slot shows what `clock` says, this frame or the last.
+    private static bool SlotShows(MatchHud hud, MatchClock clock) =>
+        hud.ClockText.text == MatchHud.ClockLabel(clock.State, clock.PhaseRemaining, clock.DriverSeconds) ||
+        hud.ClockText.text == MatchHud.ClockLabel(clock.State, clock.PhaseRemaining + Time.deltaTime, clock.DriverSeconds);
+
     // --- The session ---------------------------------------------------------------------------
 
     private static IEnumerator Session()
@@ -180,19 +207,184 @@ public static class MatchClockSessionValidation
         foreach (object _ in Hold(0.5f)) yield return null;
         Claim(board.Red == 5 && board.Blue == 0, $"Fixture: the pin on RedSouth makes it 5 - 0 before the match (red {board.Red}, blue {board.Blue})");
 
-        // ---- The match ----
-        Doing = "the match";
+        // ---- The match: a short autonomous period, the pause, then the driver period ----
+        Doing = "the autonomous period";
         Vector3 centre = FieldCentre();
         float inward = Vector3.Dot(player.DriveForwardWorld, centre - At(player)) >= 0f ? 1f : -1f;
-        Vector3 aiTo = At(ai) + (new Vector3(centre.x, 0f, centre.z) - new Vector3(At(ai).x, 0f, At(ai).z)).normalized * AiDriveUnits;
-        clock.StartMatch(ClockSeconds);
+        AiChooser chooser = aiRobot.GetComponent<AiChooser>();
+        Claim(chooser != null && chooser.Begin(), "Fixture: the test AI robot plays the match through its chooser from the start");
+        // The player told it is on a loader's tape, so Match Load would light whenever the clock lets it.
+        MatchLoaderController loader = Object.FindObjectsByType<MatchLoaderController>().OrderBy(l => l.name).FirstOrDefault();
+        Collider onTape = RobotRoot.Chassis(player).GetComponentsInChildren<Collider>()
+            .FirstOrDefault(c => !c.isTrigger && c.attachedArticulationBody != null && c.attachedArticulationBody.CompareTag("Player"));
+        Button matchLoad = hud.MatchLoad != null ? hud.MatchLoad.GetComponent<Button>() : null;
+        keys = InputSystem.AddDevice<Keyboard>("MatchClockSessionKeys");
+        Claim(loader != null && onTape != null && matchLoad != null,
+            "Fixture: a loader, a collider on the player's robot to put on its tape, and the Match Load button");
+        if (chooser == null || loader == null || onTape == null || matchLoad == null) yield break;
+        loader.OnTapeEntered(onTape);
+
+        clock.StartMatch(AutoSeconds, ClockSeconds);
         float started = Time.time;
         yield return null;
         yield return null;
-        Claim(clock.State == MatchClock.Phase.Running && hud.ClockPanel.gameObject.activeInHierarchy &&
-              hud.ClockText.text == MatchClock.Show(ClockSeconds),
-            $"A {ClockSeconds} s match starts at {MatchClock.Show(ClockSeconds)} in the slot under the red score (clock {clock.State}, " +
-            $"slot '{hud.ClockText.text}')");
+        float matchSeconds = AutoSeconds + MatchTimerSettings.PauseSeconds + ClockSeconds;
+        Claim(clock.State == MatchClock.Phase.Autonomous && hud.ClockPanel.gameObject.activeInHierarchy && SlotShows(hud, clock) &&
+              hud.ClockText.text.Contains(MatchHud.AutoWord) && Mathf.Abs(clock.Remaining + (Time.time - started) - matchSeconds) < 0.01f,
+            $"A match of {AutoSeconds} s autonomous starts with {MatchHud.AutoWord} and its time in the slot under the red score, and the " +
+            $"buzzer {matchSeconds} s away: the pause and the {ClockSeconds} s driver period counted in ({clock.State}, slot " +
+            $"'{hud.ClockText.text}', {clock.Remaining + (Time.time - started):0.00} s to the buzzer from the start)");
+
+        int wrongClock = 0, frames = 0;
+        string firstWrong = null;
+        Vector3 autoFrom = Vector3.zero;
+        bool autoDriving = false, chooserPlayed = true, lit = false, couldLoad = false;
+        float heldInAuto = 0f;
+        string blockOffer = "not asked";
+        while (clock.State == MatchClock.Phase.Autonomous && Time.time - started < AutoSeconds + 1f)
+        {
+            if (!autoDriving && clock.PhaseRemaining <= AutoDriveFor)
+            {
+                autoDriving = true;
+                autoFrom = At(player);
+            }
+            Hands(autoDriving ? AutoThrottle * inward : 0f, autoDriving, false);
+            frames++;
+            if (!SlotShows(hud, clock))
+            {
+                wrongClock++;
+                firstWrong ??= $"'{hud.ClockText.text}' with {clock.PhaseRemaining:0.00} s left of autonomous";
+            }
+            // The last look before the pause.
+            chooserPlayed &= chooser.State != AiChooser.Phase.Off;
+            blockOffer = chooser.Offers[AiChooser.BlockTask].What ?? "not asked";
+            heldInAuto = held.CurrentInput;
+            lit = matchLoad.interactable;
+            couldLoad = loader.CanManualSpawn;
+            yield return null;
+        }
+        float pausedAfter = Time.time - started;
+        float autoDrove = Along(autoFrom, At(player), player.DriveForwardWorld * inward);
+        Claim(clock.State == MatchClock.Phase.Pause && Mathf.Abs(pausedAfter - AutoSeconds) < Mathf.Max(0.1f, 3f * Time.deltaTime),
+            $"The autonomous period ends on time, into the pause: {pausedAfter:0.00} s after the start ({clock.State})");
+        Claim(wrongClock == 0, $"...the slot showed {MatchHud.AutoWord} and the time left of it on every frame ({wrongClock} of {frames} " +
+            $"frames wrong{(firstWrong != null ? ", first " + firstWrong : string.Empty)})");
+        Claim(autoDrove > Moved && Mathf.Abs(heldInAuto) > 0.5f,
+            $"...the player drove in it ({autoDrove:0.00} units in its last {AutoDriveFor} s, at {AutoThrottle}) and held a motor on R1 " +
+            $"(input {heldInAuto:0.0}): driver control, for now");
+        Claim(chooserPlayed && blockOffer == AiChooser.NoBlockingInAutonomous,
+            $"...the AI robot played all through it, and was offered no blocking (SG7: its last block offer '{blockOffer}')");
+        Claim(lit && couldLoad, $"Control: ...and Match Load was lit by the loader's tape (button {(lit ? "lit" : "grey")}, " +
+            $"loader {(couldLoad ? "ready" : "not ready")})");
+
+        // ---- The pause ----
+        Doing = "the pause";
+        float pauseFrom = Time.time;
+        yield return null;
+        MotorActuator[] allMotors = Object.FindObjectsByType<MotorActuator>();
+        InputActionAsset robotControls = player.leftJoystickAction != null ? player.leftJoystickAction.action.actionMap.asset : null;
+        InputAction[] liveInPause = robotControls != null
+            ? robotControls.actionMaps.SelectMany(m => m.actions).Where(a => a.enabled).ToArray() : new InputAction[0];
+        string[] onInPause = Object.FindObjectsByType<MonoBehaviour>()
+            .Where(b => b.enabled && (b is ButtonRouter || b is RobotSpawner || b is AiRobotSpawner)).Select(b => b.GetType().Name).ToArray();
+        Claim(robotControls != null && liveInPause.Length == 0 && onInPause.Length == 0,
+            $"In the pause the robot controls are off ({liveInPause.Length} still on" +
+            $"{(liveInPause.Length > 0 ? ": " + string.Join(", ", liveInPause.Select(x => x.name)) : string.Empty)}), and so is every " +
+            $"ButtonRouter and spawner ({string.Join(", ", onInPause)})");
+
+        var countdown = new List<string>();
+        int runningFrames = 0, aiFrames = 0, slotWrong = 0, pauseFrames = 0;
+        string firstRunning = null, aiWhat = null, slotSeen = null;
+        bool litInPause = false, loadedInPause = false;
+        int piecesBefore = Object.FindObjectsByType<Rigidbody>().Length;
+        Snapshot playerStill = null, aiStill = null;
+        string playerDetail = "not watched", aiDetail = "not watched";
+        bool playerStayed = false, aiStayed = false;
+        while (clock.State == MatchClock.Phase.Pause && Time.time - pauseFrom < MatchTimerSettings.PauseSeconds + 1f)
+        {
+            float since = Time.time - pauseFrom;
+            Hands(inward, true, since >= LatchInPauseAt && since < LatchInPauseAt + 0.3f);
+            PressR(since >= RInPauseAt && since < RInPauseAt + 0.1f);
+            pauseFrames++;
+            MotorActuator going = allMotors.FirstOrDefault(m => m != null && Mathf.Abs(m.CurrentInput) > 1e-4f);
+            if (going != null) { runningFrames++; firstRunning ??= $"{going.name} at {since:0.00} s"; }
+            if (chooser.State != AiChooser.Phase.Off || aiDriver.State != AiDriver.DriveState.Idle)
+            {
+                aiFrames++;
+                aiWhat ??= $"chooser {chooser.State}, driver {aiDriver.State} at {since:0.00} s";
+            }
+            if (hud.CountdownPanel.gameObject.activeInHierarchy)
+            {
+                string number = hud.CountdownText.text.Split('\n').Last();
+                if (countdown.Count == 0 || countdown[countdown.Count - 1] != number) countdown.Add(number);
+            }
+            else if (since > 0.1f) countdown.Add("hidden");
+            if (hud.ClockText.text != MatchClock.Show(ClockSeconds)) { slotWrong++; slotSeen ??= hud.ClockText.text; }
+            litInPause |= matchLoad.interactable;
+            if (Object.FindObjectsByType<Rigidbody>().Length != piecesBefore) loadedInPause = true;
+            if (playerStill == null && since >= StillFrom)
+            {
+                playerStill = new Snapshot(player);
+                aiStill = new Snapshot(ai);
+            }
+            if (playerStill != null)
+            {
+                playerStayed = playerStill.StayedPut(out playerDetail);
+                aiStayed = aiStill.StayedPut(out aiDetail);
+            }
+            yield return null;
+        }
+        float drivenAfter = Time.time - started;
+        Claim(clock.State == MatchClock.Phase.Running &&
+              Mathf.Abs(drivenAfter - AutoSeconds - MatchTimerSettings.PauseSeconds) < Mathf.Max(0.1f, 3f * Time.deltaTime),
+            $"The pause lasts {MatchTimerSettings.PauseSeconds} s: driver control starts {drivenAfter:0.00} s after the start ({clock.State})");
+        Claim(string.Join(" ", countdown) == "3 2 1",
+            $"...through it a countdown in the middle of the screen reads 3, 2, 1 (it read: {string.Join(", ", countdown)})");
+        Claim(slotWrong == 0, $"...and the slot shows the driver period to come, {MatchClock.Show(ClockSeconds)} ({slotWrong} of {pauseFrames} " +
+            $"frames wrong{(slotSeen != null ? $", first '{slotSeen}'" : string.Empty)})");
+        Claim(runningFrames == 0, $"...every motor stays at 0 with the player holding the stick and R1 and pressing the latch button " +
+            $"({runningFrames} of {pauseFrames} frames had one running{(firstRunning != null ? ", first " + firstRunning : string.Empty)})");
+        Claim(aiFrames == 0, $"...the AI robot is stopped: its chooser off and its driver idle ({aiFrames} of {pauseFrames} frames not" +
+            $"{(aiWhat != null ? ", first " + aiWhat : string.Empty)})");
+        Claim(playerStill != null && playerStayed && aiStayed,
+            $"...nothing on either robot moves from {StillFrom} s into it to its end (player: {playerDetail}; AI: {aiDetail})");
+        Claim(!litInPause && !loadedInPause,
+            $"...and Match Load stays grey with the player still on the loader's tape, and R loads nothing " +
+            $"(button {(litInPause ? "lit" : "grey")}, {(loadedInPause ? "a load came" : "no load")})");
+
+        // ---- Driver control ----
+        Doing = "the driver period";
+        float drivenFrom = Time.time;
+        while (Time.time - drivenFrom < ReturnWithin)
+        {
+            Hands(0f, true, false);
+            yield return null;
+        }
+        bool stickBack = player.leftJoystickAction != null && player.leftJoystickAction.action.enabled;
+        string[] offAfter = Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include)
+            .Where(b => !b.enabled && b.gameObject.activeInHierarchy && (b is ButtonRouter || b is RobotSpawner || b is AiRobotSpawner))
+            .Select(b => b.GetType().Name).ToArray();
+        Claim(stickBack && offAfter.Length == 0 && Mathf.Abs(held.CurrentInput) > 0.5f && !hud.CountdownPanel.gameObject.activeInHierarchy,
+            $"Within {ReturnWithin} s of driver control everything is back: the stick action {(stickBack ? "on" : "off")}, R1 runs its " +
+            $"motor (input {held.CurrentInput:0.0}), the ButtonRouters and spawners on ({string.Join(", ", offAfter)} still off), and " +
+            $"the countdown gone");
+        Claim(chooser.State != AiChooser.Phase.Off && chooser.Offers[AiChooser.BlockTask].What != AiChooser.NoBlockingInAutonomous,
+            $"...the AI robot plays again ({chooser.State}, doing {chooser.DoingName}), and is asked about blocking again (its block " +
+            $"offer '{chooser.Offers[AiChooser.BlockTask]}')");
+        Claim(matchLoad.interactable && loader.CanManualSpawn, $"...and Match Load is lit again (button {(matchLoad.interactable ? "lit" : "grey")})");
+        Vector3 backFrom = At(player), back = -player.DriveForwardWorld * inward;
+        float pushedAt = Time.time;
+        while (Along(backFrom, At(player), back) < Moved && Time.time - pushedAt < DriveFor)
+        {
+            Hands(-AutoThrottle * inward, false, false);
+            yield return null;
+        }
+        float droveBack = Along(backFrom, At(player), back);
+        Claim(droveBack >= Moved, $"...and the player's stick drives the robot ({droveBack:0.00} units in {Time.time - pushedAt:0.00} s)");
+        // The test drives the AI robot from here, as before the clock had an autonomous period.
+        chooser.Stop();
+        aiDriver.Stop();
+        foreach (object _ in Hold(0.5f, () => Hands(0f, false, false))) yield return null;
 
         // One press latches the second motor on, well before the buzzer.
         foreach (object _ in Hold(0.3f, () => Hands(0f, false, true))) yield return null;
@@ -210,20 +402,22 @@ public static class MatchClockSessionValidation
             $"{Time.time - started:0.0} s into the match, Match Load is still centred {MatchHud.Gap} under the clock and not on it, with " +
             $"the picker {MatchHud.Gap} right of it (canvas units: clock {Show(clockAt)}, Match Load {Show(loadAt)}, picker {Show(pickerAt)})");
 
-        int wrongClock = 0, frames = 0;
-        string firstWrong = null;
+        wrongClock = 0;
+        frames = 0;
+        firstWrong = null;
         bool aiSent = false, playerGoing = false;
         FieldWatch watch = null;
-        Vector3 aiFrom = Vector3.zero, playerFrom = Vector3.zero;
+        Vector3 aiFrom = Vector3.zero, playerFrom = Vector3.zero, aiTo = Vector3.zero;
         float heldInput = 0f, latchedInput = 0f, aiIntakeInput = 0f;
         AiDriver.DriveState aiState = AiDriver.DriveState.Idle;
         Vector3 aiAtBuzzer = Vector3.zero, playerAtBuzzer = Vector3.zero;
-        while (clock.State == MatchClock.Phase.Running && Time.time - started < ClockSeconds + 2f)
+        while (clock.State == MatchClock.Phase.Running && Time.time - started < matchSeconds + 2f)
         {
             if (!aiSent && clock.Remaining <= AiGoesAt)
             {
                 aiSent = true;
                 aiFrom = At(ai);
+                aiTo = aiFrom + (new Vector3(centre.x, 0f, centre.z) - new Vector3(aiFrom.x, 0f, aiFrom.z)).normalized * AiDriveUnits;
                 aiDriver.DriveTo(aiTo);
                 aiIntake.intakeMotor.SetInput(aiIntake.reverseDirection ? -1f : 1f);
             }
@@ -237,11 +431,10 @@ public static class MatchClockSessionValidation
             Hands(playerGoing ? inward : 0f, playerGoing, false);
 
             frames++;
-            string shown = hud.ClockText.text;
-            if (shown != MatchClock.Show(clock.Remaining) && shown != MatchClock.Show(clock.Remaining + Time.deltaTime))
+            if (!SlotShows(hud, clock))
             {
                 wrongClock++;
-                firstWrong ??= $"'{shown}' with {clock.Remaining:0.00} s left";
+                firstWrong ??= $"'{hud.ClockText.text}' with {clock.Remaining:0.00} s left";
             }
             // The last look before the buzzer.
             heldInput = held.CurrentInput;
@@ -253,9 +446,9 @@ public static class MatchClockSessionValidation
             yield return null;
         }
         float buzzedAfter = clock.BuzzedAt - started;
-        Claim(clock.State != MatchClock.Phase.Running && Mathf.Abs(buzzedAfter - ClockSeconds) < Mathf.Max(0.1f, 3f * Time.deltaTime),
-            $"The buzzer goes on time: {buzzedAfter:0.00} s of game time after the {ClockSeconds} s match started");
-        Claim(wrongClock == 0, $"...and the slot showed the time left on every frame of it ({wrongClock} of {frames} frames wrong" +
+        Claim(clock.State != MatchClock.Phase.Running && Mathf.Abs(buzzedAfter - matchSeconds) < Mathf.Max(0.1f, 3f * Time.deltaTime),
+            $"The buzzer goes on time: {buzzedAfter:0.00} s of game time after the {matchSeconds} s match started");
+        Claim(wrongClock == 0, $"...and the slot showed the time left on every frame of the driver period ({wrongClock} of {frames} frames wrong" +
             $"{(firstWrong != null ? ", first " + firstWrong : string.Empty)})");
 
         // ---- What was going at the buzzer ----
@@ -288,6 +481,8 @@ public static class MatchClockSessionValidation
 
         Snapshot playerWas = null, aiWas = null;
         float playerStopped = -1f, aiStopped = -1f, restAt = -1f;
+        bool litAfter = false;
+        int piecesAtBuzzer = Object.FindObjectsByType<Rigidbody>().Length, piecesAfter = piecesAtBuzzer;
         string atFinal = null;
         // Each frame from the buzzer: where everything is, when it first all stood still (by this
         // test's own measure, with the clock's allowances), and whether the final, once it comes, came
@@ -307,6 +502,9 @@ public static class MatchClockSessionValidation
         {
             float since = Time.time - clock.BuzzedAt;
             Hands(inward, true, since >= RepressAt && since < RepressAt + 0.3f);
+            PressR(since >= RepressAt && since < RepressAt + 0.1f);
+            litAfter |= matchLoad.interactable;
+            piecesAfter = Object.FindObjectsByType<Rigidbody>().Length;
             if (playerStopped < 0f && WheelCommands(player) < WheelStopped) playerStopped = since;
             if (aiStopped < 0f && WheelCommands(ai) < WheelStopped) aiStopped = since;
             if (playerWas == null && since >= WatchFrom)
@@ -325,6 +523,9 @@ public static class MatchClockSessionValidation
             $"After the buzzer nothing on the player's robot moves, with the stick and R1 still held and the latch button pressed again ({detail})");
         detail = "not watched";
         Claim(aiWas != null && aiWas.StayedPut(out detail), $"...and nothing on the AI robot moves ({detail})");
+        Claim(!litAfter && piecesAfter == piecesAtBuzzer,
+            $"Match Load is grey from the buzzer on, the player still on the loader's tape, and R loads nothing " +
+            $"(button {(litAfter ? "lit" : "grey")}, {piecesAfter - piecesAtBuzzer} new bodies)");
 
         // ---- The final score ----
         Doing = "the final score";
@@ -396,13 +597,18 @@ public static class MatchClockSessionValidation
         MatchClock next = reloaded.Clock;
         float pressed = reloaded.PressedAt;
         MatchHud nextHud = next != null ? next.GetComponent<MatchHud>() : null;
-        float expected = MatchTimerSettings.MatchSeconds - (Time.time - pressed);
-        Claim(next != null && next.State == MatchClock.Phase.Running && next.Remaining <= MatchTimerSettings.MatchSeconds &&
-              next.Remaining >= expected - 0.5f && nextHud != null && nextHud.ClockPanel.gameObject.activeInHierarchy &&
-              !nextHud.FinalPanel.gameObject.activeInHierarchy,
-            $"With Match Timer on, Reset starts a new {MatchClock.Show(MatchTimerSettings.MatchSeconds)} match by itself " +
-            $"({(next != null ? $"{next.State}, {next.Remaining:0.0} s left, slot '{nextHud?.ClockText?.text}'" : "no new clock")}; " +
-            $"the final panel gone)");
+        float sincePress = Time.time - pressed;
+        Claim(next != null && next.State == MatchClock.Phase.Autonomous && next.PhaseRemaining <= MatchTimerSettings.AutonomousSeconds &&
+              next.PhaseRemaining >= MatchTimerSettings.AutonomousSeconds - sincePress - 0.5f &&
+              next.DriverSeconds == MatchTimerSettings.DriverSeconds && nextHud != null && nextHud.ClockPanel.gameObject.activeInHierarchy &&
+              SlotShows(nextHud, next) && !nextHud.FinalPanel.gameObject.activeInHierarchy,
+            $"With Match Timer on, Reset starts a new match by itself, in its {MatchClock.Show(MatchTimerSettings.AutonomousSeconds)} " +
+            $"autonomous period with {MatchClock.Show(MatchTimerSettings.DriverSeconds)} of driver control to come " +
+            $"({(next != null ? $"{next.State}, {next.PhaseRemaining:0.0} s of it left {sincePress:0.0} s after the press, driver period {next.DriverSeconds} s, slot '{nextHud?.ClockText?.text}'" : "no new clock")}; " +
+            "the final panel gone)");
+        Claim(next != null && next.Remaining <= MatchTimerSettings.WholeSeconds && next.Remaining >= MatchTimerSettings.WholeSeconds - sincePress - 0.5f,
+            $"...and its buzzer is {MatchClock.Show(MatchTimerSettings.WholeSeconds)} after its start, the pause counted in " +
+            $"({(next != null ? $"{next.Remaining:0.0}" : "-")} s to go, {sincePress:0.0} s after the press)");
 
         RobotMotorController again = Object.FindObjectsByType<RobotMotorController>()
             .FirstOrDefault(m => m.GetComponentInParent<AiRobot>() == null);
@@ -422,8 +628,9 @@ public static class MatchClockSessionValidation
         }
         float drove = Along(from, At(again), facing), took = Time.time - pushed;
         foreach (object _ in Hold(Rest, () => Hands(0f, false, false))) yield return null;
-        Claim(stickOn && drove >= Moved, $"...and the player's stick drives the robot again ({drove:0.00} units in {took:0.00} s of " +
-            $"holding it; stick action {(stickOn ? "on" : "off")})");
+        Claim(stickOn && drove >= Moved && next.State == MatchClock.Phase.Autonomous,
+            $"...and the player's stick drives the robot again, in the autonomous period ({drove:0.00} units in {took:0.00} s of " +
+            $"holding it; stick action {(stickOn ? "on" : "off")}; clock {next.State})");
 
         // ---- Two more short matches, a piece turning in place in each ----
         // Turned fast, the field never settles and the final waits for the 5 s cap...

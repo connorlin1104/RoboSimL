@@ -7,7 +7,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - AI ally: on the human's alliance, works around the human.
   - 2 AI opponents: work as a pair; how well they coordinate is a user knob.
 - AI robots are 654V_v3 only for now (the one meta robot).
-- The autonomous period is deferred — handled later as its own scripted routine.
+- The autonomous period exists (15 s, 12-26), but it is driver control for now. Scripted routines come later (the autonomous planner).
 
 ## Where we are (2026-12-12)
 - **Slice 3 started: one AI v3 plays a whole match for points.** Plan: `~/.claude/plans/slice3-task-controllers.md`.
@@ -172,7 +172,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - The LiteScene test AI robot was removed (`7555146`). To try the AI: Tools > RoboSim > AI > Add Test AI Robot. It comes with a cup, a goal and a drive target already set.
 - **Slice 2 — score counter, match clock, alliances: built and checked** (11-30 to 12-01, `0927666` to `b181067`). See BUILT.
   - The live score is on the field screen: RED left of Reset, BLUE right of Camera.
-  - Match Timer (Home > Robot) plays a 1:45 match: buzzer, every robot stopped, then the final score.
+  - Match Timer (Home > Robot) plays a match: 0:15 autonomous, a 3 s pause, 1:45 of driver control, the buzzer, then the final score (autonomous since 12-26).
   - Every robot plays for red or blue. Every goal and Toggle knows its quadrant.
   - Field HUD changes after Connor's test (12-02, `5a39785`, `e6b45a1`): icon buttons, navy blue score, clock under Home, Match Load under the clock, and a picker of 8 match loads.
 - **`AiScoreSessionValidation` flaked after the HUD work (12-02): the TEST, not the AI.**
@@ -606,6 +606,22 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - What it taught:
     - A piece resting on the floor cannot be kept spinning by setting its angular velocity, even every frame: friction stops it within a physics step. A test poses it kinematic about its centre of mass instead.
     - A fixed stop limit (1.5 s) was 0.03 s from failing. Limits come from the drivetrain's own numbers now.
+- ✅ **The autonomous period and the pause** (12-26, Connor's list item 4).
+  - A timed match: 0:15 autonomous, a 3 s pause, then 1:45 of driver control. The buzzer is 2:03 after the start.
+    - Autonomous is driver control for now. The AI plays as in the driver period, but never blocks (SG7).
+    - `MatchClock.Remaining` is the time to the buzzer, the pause counted in. `PhaseRemaining` is the time left in this period.
+  - The pause stops every robot, and gives everything back after:
+    - every `ButtonRouter`, every robot control that was on, and fall recovery off; every motor at 0;
+    - each AI robot stopped where it is (chooser, pickup, score, driver);
+    - after: everything back on, and each chooser that was playing starts afresh (`AiChooser.Begin`).
+    - A button held through the pause runs its motor as soon as driver control starts. `ButtonRouter` reads the button itself: the Input System ignores a button already down when its action is switched on.
+  - No loader feeds anyone in the pause or from the buzzer on (`MatchClock.LoadsOpen`). Match Load greys out, R does nothing, and the AI and Automatic Matchloading get nothing.
+  - HUD: the clock reads "AUTO 0:15" in autonomous, then 1:45 in the pause. A big "DRIVER CONTROL IN 3, 2, 1" stands in the middle of the screen. The clock panel is 200 wide (was 160) to fit "AUTO 0:15".
+  - The Home label still says "Match Timer (1:45)". It changes with Step 9's Home rebuild, so HomeScene is regenerated once.
+  - Checks:
+    - `MatchClockSessionValidation` (56 claims): its first match is now 2.5 s autonomous, the real 3 s pause, then the 12 s driver period. Reset gives 0:15 autonomous and a buzzer 2:03 in.
+    - `MatchPlaySessionValidation`: the countdown is centred, on no button or stick (iPad and iPhone 13), and the words fit their panels.
+    - `AiChooserValidation`: blocking is asked in every period but autonomous.
 - ✅ **2g — close-out** (12-01): both match Play sessions are in `Tools/validate-all.sh`, and every check was run once on the finished code.
   - 46 pass, 11 fail. All 11 were failing before slice 2, with the same messages and numbers as the 11-29 baseline:
     - FieldAtRest, GoalEntrapment, LiftMotion, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotBundle (layout pin), RobotPhysics, TipOver, WheelTyre.
@@ -938,7 +954,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       - **Two readings for Connor to confirm:** that Pinning means this, and the strict count (it runs on after touching stops).
       - Touching a pinned robot, it does not drive into it. At `holdLimit` (1 s) it backs off a tile and a unit at 12 units/s, along the clearest of 7 ways. It then leaves that robot alone for 5 s.
     - SG10: it pushes only from between the opponent and the goal, so it never pushes anyone into a goal.
-    - SG7 (no defence in autonomous): the game has no autonomous period yet.
+    - SG7 (no defence in autonomous): in the autonomous period the chooser never asks the block task (12-26, `AiChooser.MayOffer`).
   - What it does:
     1. Looks every 0.5 s for a robot of the other alliance carrying a piece.
     2. Guesses the goal it is heading for: the goals that piece is worth something on, the nearest along its way (`HeadingCost`). A goal already guessed is kept until another is clearly nearer.
@@ -1075,7 +1091,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
-  - 🔨 The Autonomous Bonus (12) and the autonomous period.
+  - The autonomous period is built (12-26), as driver control. 🔨 The Autonomous Bonus (12) and real autonomous routines.
   - 🔨 The match loaders still guess their side from the transform (`MatchLoaderController.AllianceSign`). `RobotAlliance` does not reach them.
   - 🔨 Conduct rules: protected alliance goals (SG9), the possession limit (SG6). Nothing enforces them on a player.
     - The AI keeps SG9 itself: `AiGoalValue.MayScoreOn` (3b). SG6: Connor, 12-09, "2 is fine", which is all v3 holds.
@@ -1274,7 +1290,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Not against the September table: the field was decimated since.
   - On the phone, for both runs:
     - Follow "Before each run" and "Turning it on" in `Docs/Device-Performance.md`.
-    - Settings ▸ Robot: Lite Field ON, **Match Timer OFF**. With it on, the buzzer stops everything at 1:45.
+    - Settings ▸ Robot: Lite Field ON, **Match Timer OFF**. With it on, the buzzer stops everything 2:03 in.
   - Run A, ONE robot (main as it is):
     - Build main to the iPhone 13 the usual way. Nothing to change first.
     - Do run 4 in `Docs/Device-Performance.md`: Drive, 10 minutes of normal driving.
