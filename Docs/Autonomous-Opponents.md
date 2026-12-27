@@ -1176,6 +1176,26 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - `-lineupStages reset,1v1,alone,skills,timer,test` runs only the parts named.
     - `AiTwoVsTwoSessionValidation.RunBatchValidate` holds the spots, the size and the saved scenes (60 checks). `HomeSceneValidation` holds the button.
     - The older Play sessions run on Alone (`HeadlessPlaySession.Begin`), so their robots are the ones they add.
+- ✅ **Three AI robots thinking at once** (slice 4c, 12-27).
+  - Before: the clock starts every chooser on the same step. One drawn frame held 9 prices and took 199 ms.
+  - One price a DRAWN FRAME between all the AI robots, longest-waiting first (`AiPriceTurn`). Not one a physics step: at 30 fps a frame holds 3 or 4 steps.
+    - A robot that stops wanting its turn loses its place, so it holds nobody up.
+    - A robot waits up to 0.2 s for its turn in the 2v2. At the start, each needs four turns before its first choice: about 0.4 s for all three at 30 fps.
+  - One shared set of fixed obstacles (`AiNavGrid.OfField`): found once a field (about 20 ms), read only.
+    - Each robot keeps its own costs and search arrays. A robot of another size gets its own obstacles.
+  - Measured with `AiChooserProbe.RunBatchFour` (Mac editor, 2v2, frames held to 1/30 s, 60 s of game):
+
+    | ms a drawn frame | before | after |
+    |---|---|---|
+    | prices in one frame, most | 9 | 1 |
+    | asking, 99% of the frames that ask | 59 | 18-22 |
+    | asking, worst after the first 2 s | 74 | 20-31 |
+    | all scripts, worst in the first 2 s | 199 | 83-120 |
+    | all scripts, mean | 3.1 | 3.0-3.3 |
+
+    - It spreads the work out. It does not do less of it.
+    - Still slow: a robot switching task (20-30 ms: it reads the field twice), and one step a minute of 54-74 ms that no robot's log explains.
+  - Checks: `AiChooserValidation` (turns), `AiNavigationValidation` (shared obstacles, both fields), `AiTwoVsTwoSessionValidation.RunBatch` (all of it in a real 2v2).
 - ✅ **A 2v2 test match** (12-13, `9f83fe7`, Connor: "a 2v2 match, with 3 ai bots"): a red AI teammate and two blue AI opponents, all three playing a whole match (3g). Connor played it 12-24 (his match notes, below).
   - To try it: open SampleScene, Tools > RoboSim > AI > Add Test AI Robots (2v2), Play. Select one spawner in the Hierarchy to see its reasons. Do not save the scene.
   - Where they start (`MatchLineup.Plan` since 12-27):
@@ -1376,9 +1396,9 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - each opponent to block. Follow and pin are test modes, not slots.
 - What asking costs (measured 12-12, Mac editor, full field):
   - goal task 15-47 ms a price, matchload 11-38, Toggle 2.6-10, block 3-7;
-  - the chooser asks ONE task a physics step: 7.4 ms on average, 33 ms the worst step.
+  - 7.4 ms on average, 33 ms the worst step. Since 4c, one asking a drawn frame between ALL the AI robots (`AiPriceTurn`).
   - Assignment needs more than each robot's best: its next best too, for when a teammate takes the best. Each task gives its top few from the same reading, not one.
-  - Two AI robots on an alliance ask twice as much. Keep to one price a step per alliance, and share what both read (the loose pieces, the route floods from each goal).
+  - Two AI robots on an alliance ask twice as much. Keep to one price a drawn frame, and share what both read (the loose pieces, the route floods from each goal).
 - Replan every 2 s (`priceEvery`), every 0.5 s for blocking (`lookEvery`), and at once when a task ends. Move only robots whose task `MayStop`.
 - AI ally:
   - Put the human in as a FIXED row: guess the human's task, then give the ally the best of what is left.
@@ -1570,9 +1590,9 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - `cpu_main_ms`: each robot is another set of physics, and each AI robot asks its tasks for prices;
     - `gpu_ms`: each robot is more to draw;
     - both in the first 2.5 minutes, while the phone is cool, and how long each run takes to reach `Serious` (it was 4:10 in September).
-- The AI's own cost (Mac editor, full field, 12-12): one AI robot's chooser averages 7.4 ms a price, 33 ms the worst step, one task a step.
-  - Three AI robots ask three times as much. Their prices must not land on the same step.
-  - Each builds its own grid (about 5000 PhysX queries, once at the start).
+- The AI's own cost (Mac editor, full field, 12-12): one AI robot's chooser averages 7.4 ms a price, 33 ms the worst step.
+  - Three AI robots ask three times as much. Since 4c they take turns, one price a drawn frame (see BUILT).
+  - Next saving if it is still too much: a robot that switches task reads the field twice on that step, once to price and once as the task begins.
 - If four don't fit, make the AI robots lighter BEFORE writing more AI.
   - Options: decimated meshes (see `3b9897e`), fewer physics parts, fewer or cheaper prices.
 
@@ -1590,8 +1610,9 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
    - Since: the 2v2 test match, preloads, field stacks, late Toggles (12-13); Connor's match notes (12-24).
 4. **Slice 4 — four robots in a real match:**
    1. ✅ AI robots in the game (4a, 12-27): Match Robots, Alone / 1v1 / 2v2. Skills stays one robot.
-   2. Other robots as moving cost zones (Layer 2). One shared grid. The blocker's wedge on loose pins.
-   3. Perf Gate 2 on the phone (with Gate 1): alone, then four.
+   2. ✅ Three AI robots thinking at once (4c, 12-27): one price a drawn frame, one shared set of fixed obstacles.
+   3. Other robots as moving cost zones (Layer 2, 4d). The blocker's wedge on loose pins (4e).
+   4. Perf Gate 2 on the phone (with Gate 1): alone, then four.
       - If four don't fit: lighter AI robots first.
 5. **Slice 5 — assignment (Hungarian) with the Communication knob** (Layer 1).
    - Replaces each robot's own pick (`AiChooser`). Slots: each trip, Toggle, loader and opponent; one robot at a goal at a time.

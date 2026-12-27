@@ -1214,6 +1214,30 @@ public static class AiNavigationValidation
         cup.name = was;
         cup.isKinematic = false;
         Hold(crated.IsSolid(cx, cz), $"{name}: CONTROL: a fixed (kinematic) body that is not a game piece should be part of the field");
+
+        // Two robots of one size on one field share its fixed obstacles, found once (slice 4c), and nothing else.
+        int built = AiNavGrid.FieldsBuilt;
+        AiNavGrid one = AiNavGrid.OfField(halfWidth + clearance, cellSize, bottom, top);
+        AiNavGrid two = AiNavGrid.OfField(halfWidth + clearance, cellSize, bottom, top + 0.01f);
+        Hold(one != null && two != null && one != two && one.SharesFieldWith(two) && AiNavGrid.FieldsBuilt == built + 1,
+            $"{name}: two robots of one size should plan on the same fixed obstacles, found once (found {AiNavGrid.FieldsBuilt - built} times)");
+        int differ = 0;
+        for (int z = 0; z < grid.Height; z++)
+            for (int x = 0; x < grid.Width; x++)
+                if (one.IsBlocked(x, z) != grid.IsBlocked(x, z) || one.IsSolid(x, z) != grid.IsSolid(x, z)) differ++;
+        Hold(differ == 0 && one.Width == grid.Width && one.Height == grid.Height && one.Min == grid.Min,
+            $"{name}: the shared obstacles should be the ones a robot finds for itself ({differ} cells differ)");
+        one.ClearCost();
+        two.ClearCost();
+        one.AddCost(aiSpot, 2f, 4f);
+        Hold(one.ExtraCost(aiSpot) == 4f && two.ExtraCost(aiSpot) == 0f,
+            $"{name}: floor one robot prices should cost another nothing (got {one.ExtraCost(aiSpot)} and {two.ExtraCost(aiSpot)})");
+        bool refused = false;
+        try { one.SetSolid(cx, cz, true); } catch (System.InvalidOperationException) { refused = true; }
+        Hold(refused, $"{name}: a robot should not be able to change the obstacles it shares");
+        AiNavGrid wide = AiNavGrid.OfField(halfWidth + clearance + 1f, cellSize, bottom, top);
+        Hold(!wide.SharesFieldWith(one) && AiNavGrid.FieldsBuilt == built + 2,
+            $"{name}: a robot a unit wider should have obstacles of its own");
     }
 
     // --- The driver's rules ---------------------------------------------------------------------

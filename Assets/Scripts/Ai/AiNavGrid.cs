@@ -14,6 +14,11 @@ using UnityEngine;
 // scenes are not the same field: LiteScene has three goals where SampleScene has nine. Nothing here
 // knows what a goal is. The rule is only "solid, and not on a body that moves".
 //
+// ONE FIELD, SEVERAL ROBOTS (OfField, slice 4c): finding what is fixed asks PhysX about every cell (~20 ms), and
+// is the same for every robot of a size. So it is done once a field and the robots share it, read only. The costs
+// and the search's working arrays are each robot's own: a task keeps its grid and floods it again and again, and
+// one robot's snags are nothing to another.
+//
 // The grid and the search are plain arrays with no Unity objects in them, so a validator can build
 // one by hand (the constructor, SetSolid, Inflate) and ask it for a route with no scene at all.
 //
@@ -27,6 +32,7 @@ public sealed class AiNavGrid
 
     private readonly bool[] solid;      // something fixed is IN this cell
     private readonly bool[] blocked;    // a robot centred here would touch something fixed
+    private readonly bool shared;       // those two belong to other robots too: not to be changed
     private readonly float[] extra;     // cost multiplier added to the cell: 0 is open floor
 
     // The search's own working arrays, kept so that a route costs no garbage.
@@ -41,15 +47,23 @@ public sealed class AiNavGrid
 
     private const float Diagonal = 1.41421356f;
 
-    public AiNavGrid(Vector2 min, Vector2 max, float cellSize)
+    public AiNavGrid(Vector2 min, Vector2 max, float cellSize) : this(min, Mathf.Max(cellSize, 0.05f),
+        Mathf.Max(1, Mathf.CeilToInt((max.x - min.x) / Mathf.Max(cellSize, 0.05f))),
+        Mathf.Max(1, Mathf.CeilToInt((max.y - min.y) / Mathf.Max(cellSize, 0.05f))), null) { }
+
+    // A grid with `of`'s fixed obstacles, shared, and costs and searches of its own.
+    private AiNavGrid(AiNavGrid of) : this(of.Min, of.CellSize, of.Width, of.Height, of) { }
+
+    private AiNavGrid(Vector2 min, float cellSize, int width, int height, AiNavGrid of)
     {
         Min = min;
-        CellSize = Mathf.Max(cellSize, 0.05f);
-        Width = Mathf.Max(1, Mathf.CeilToInt((max.x - min.x) / CellSize));
-        Height = Mathf.Max(1, Mathf.CeilToInt((max.y - min.y) / CellSize));
+        CellSize = cellSize;
+        Width = width;
+        Height = height;
         int n = Width * Height;
-        solid = new bool[n];
-        blocked = new bool[n];
+        shared = of != null;
+        solid = shared ? of.solid : new bool[n];
+        blocked = shared ? of.blocked : new bool[n];
         extra = new float[n];
         reached = new float[n];
         cameFrom = new int[n];
@@ -70,7 +84,16 @@ public sealed class AiNavGrid
     }
 
     public bool IsSolid(int x, int z) => InGrid(x, z) && solid[z * Width + x];
-    public void SetSolid(int x, int z, bool value) { if (InGrid(x, z)) solid[z * Width + x] = value; }
+    public void SetSolid(int x, int z, bool value)
+    {
+        NotShared();
+        if (InGrid(x, z)) solid[z * Width + x] = value;
+    }
+
+    private void NotShared()
+    {
+        if (shared) throw new System.InvalidOperationException("AiNavGrid: this grid's fixed obstacles are shared with other robots.");
+    }
 
     // Off the grid counts as blocked: the edge of the grid is the inside face of the field's walls.
     public bool IsBlocked(int x, int z) => !InGrid(x, z) || blocked[z * Width + x];
@@ -99,6 +122,7 @@ public sealed class AiNavGrid
     // AiNavigationValidation checks that on the real fields.
     public void Inflate(float radius)
     {
+        NotShared();
         float reach = Mathf.Max(radius, 0f) + CellSize * 0.5f;
         int span = Mathf.CeilToInt(reach / CellSize);
         for (int z = 0; z < Height; z++)
@@ -191,6 +215,42 @@ public sealed class AiNavGrid
         grid.Inflate(radius);
         return grid;
     }
+
+    // The field's fixed obstacles as found for one size of robot, and what they were found for.
+    private sealed class Found
+    {
+        public Object Field;    // the walls it was found between: gone once its scene is
+        public float Radius, CellSize, Bottom, Top;
+        public AiNavGrid Grid;
+    }
+    private static readonly List<Found> fields = new List<Found>();
+    private const float SameSize = 0.05f;   // units: two robots of one model, one of them still settling
+
+    // How many times a field has been searched for its fixed obstacles (OfField), for the checks.
+    public static int FieldsBuilt { get; private set; }
+
+    // As FromScene, sharing the fixed obstacles with every other robot of this size on this field: they are found
+    // for the first one and never again while the field is loaded, so what is fixed must stay where it is.
+    public static AiNavGrid OfField(float radius, float cellSize, float bottom, float top)
+    {
+        fields.RemoveAll(f => f.Field == null);
+        GameObject walls = GameObject.Find("Perimeter");
+        if (walls == null) return null;
+        Found found = fields.Find(f => f.Field == walls && f.CellSize == cellSize && Mathf.Abs(f.Radius - radius) <= SameSize &&
+                                       Mathf.Abs(f.Bottom - bottom) <= SameSize && Mathf.Abs(f.Top - top) <= SameSize);
+        if (found == null)
+        {
+            AiNavGrid grid = FromScene(radius, cellSize, bottom, top);
+            if (grid == null) return null;
+            FieldsBuilt++;
+            found = new Found { Field = walls, Radius = radius, CellSize = cellSize, Bottom = bottom, Top = top, Grid = grid };
+            fields.Add(found);
+        }
+        return new AiNavGrid(found.Grid);
+    }
+
+    // Whether the two plan on the same fixed obstacles: the same arrays, not equal ones.
+    public bool SharesFieldWith(AiNavGrid other) => other != null && other.solid == solid && other.blocked == blocked;
 
     private readonly Dictionary<Rigidbody, Bounds> loose = new Dictionary<Rigidbody, Bounds>();
 

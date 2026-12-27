@@ -15,8 +15,8 @@ using static MatchRules;
 //   1. ASK. Every task offers its points a second; nothing worth doing offers nothing. The block task every
 //      lookEvery seconds (an opponent can pick something up at any moment), the other three every
 //      priceEvery (what they offer changes slowly, and asking reads the whole field: measured 12-12 on the
-//      full field, the goal task 19-47 ms, the matchload task 11-28 ms). One task a physics step, never
-//      two, so a step costs one task's asking at most. When the task it is running runs out of things to
+//      full field, the goal task 19-47 ms, the matchload task 11-28 ms). One task at a time, and one
+//      between all the AI robots a drawn frame: they take turns (AiPriceTurn). When the task it is running runs out of things to
 //      do, it asks all four again before it chooses.
 //   2. CHOOSE the best (Choose). The task it is already doing counts keepBonus more, so two tasks worth
 //      about the same do not take turns, each throwing away the other's drive.
@@ -140,6 +140,8 @@ public class AiChooser : MonoBehaviour
     public float LongestStepMs { get; private set; }
     // ...and the longest asking of each task, in TaskNames' order.
     public IReadOnlyList<float> LongestPriceMs => longestPrice;
+    // The longest it has waited for its turn to ask, in seconds of game time (AiPriceTurn).
+    public float LongestWait { get; private set; }
 
     // What it has decided and what has happened, oldest first, in words: for the Inspector and the checks.
     public IReadOnlyList<string> Log => log;
@@ -170,6 +172,7 @@ public class AiChooser : MonoBehaviour
     private float parkRouteAt = float.NegativeInfinity;
     private float parkRouteSeconds;
     private bool wasIdle;
+    private float wantedAt = -1f;   // when it began waiting for its turn to ask; -1: it is not waiting
     private float since;
     private readonly Stopwatch watch = new Stopwatch();
 
@@ -203,7 +206,8 @@ public class AiChooser : MonoBehaviour
         switches.Clear();
         Doing = -1;
         ParkStartedAt = ParkStartedWith = ParkSecondsEstimate = -1f;
-        LongestStepMs = TotalPriceMs = 0f;
+        LongestStepMs = TotalPriceMs = LongestWait = 0f;
+        wantedAt = -1f;
         Prices = 0;
         System.Array.Clear(longestPrice, 0, longestPrice.Length);
         for (int i = 0; i < pricedAt.Length; i++) pricedAt[i] = float.NegativeInfinity;
@@ -334,10 +338,14 @@ public class AiChooser : MonoBehaviour
         bool idle = current == null || current.Idle;
         if (idle && !wasIdle) staleFrom = Time.time;    // it ran out: ask everyone again
         wasIdle = idle;
-        if (current != null && !current.MayStop) return;    // let it finish; asks again after
+        if (current != null && !current.MayStop) { wantedAt = -1f; return; }    // let it finish; asks again after
 
         int next = Overdue();
-        if (next < 0) return;
+        if (next < 0) { wantedAt = -1f; return; }
+        if (wantedAt < 0f) wantedAt = Time.time;
+        if (!AiPriceTurn.Shared.Take(this, Time.frameCount, Time.time, Time.fixedDeltaTime)) return;
+        LongestWait = Mathf.Max(LongestWait, Time.time - wantedAt);
+        wantedAt = -1f;
         watch.Restart();
         offers[next] = tasks[next] == null ? Offer.Nothing("this robot has no such task")
                      : !MayOffer(next, MatchClock.Current != null ? MatchClock.Current.State : MatchClock.Phase.Off)

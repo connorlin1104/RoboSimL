@@ -387,7 +387,7 @@ public class AiDriver : MonoBehaviour
         if (grid != null) return true;
         if (gridTried) return false;
         gridTried = true;
-        grid = AiNavGrid.FromScene(HalfWidth + clearance, cellSize, BandBottom, BandTop);
+        grid = AiNavGrid.OfField(HalfWidth + clearance, cellSize, BandBottom, BandTop);
         if (grid == null)
             Debug.LogWarning("AiDriver: this scene has no Perimeter/WallColliders, so there is no field to plan on. Driving straight lines.", this);
         return grid != null;

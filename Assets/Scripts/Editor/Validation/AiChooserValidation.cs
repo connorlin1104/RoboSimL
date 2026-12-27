@@ -62,6 +62,7 @@ public static class AiChooserValidation
         TheEnd(checks, table);
         Parking(checks, table);
         Stopping(checks, table);
+        Turns(checks, table);
         Wiring(checks, table);
         return checks.Report(Title, table.ToString());
     }
@@ -281,6 +282,55 @@ public static class AiChooserValidation
 
     private static void Stop(ValidationUtil.Checks checks, string what, bool got, bool expected)
         => checks.That(got == expected, $"stopping: {what}: expected {(expected ? "may stop" : "must finish")}, got {(got ? "may stop" : "must finish")}");
+
+    // ---- Turns (AiPriceTurn, slice 4c) -----------------------------------------------------------
+
+    // Runs `robots` robots that want their turn on every step, `perFrame` steps to a drawn frame, and says who got
+    // it in each frame. A robot wants none on the steps `quiet` names.
+    private static List<List<int>> TakeTurns(int robots, int frames, int perFrame, Func<int, int, bool> quiet = null)
+    {
+        var turn = new AiPriceTurn();
+        object[] who = new object[robots];
+        for (int i = 0; i < robots; i++) who[i] = new object();
+        var got = new List<List<int>>();
+        int step = 0;
+        for (int f = 0; f < frames; f++)
+        {
+            got.Add(new List<int>());
+            for (int s = 0; s < perFrame; s++, step++)
+                for (int i = 0; i < robots; i++)
+                    if ((quiet == null || !quiet(i, step)) && turn.Take(who[i], f, step * 0.01f, 0.01f)) got[f].Add(i);
+        }
+        return got;
+    }
+
+    private static void Turns(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        string Said(List<List<int>> got) => string.Join(" ", got.ConvertAll(f => f.Count == 0 ? "-" : string.Join("+", f)));
+        foreach (int perFrame in new[] { 1, 3, 4 })
+        {
+            List<List<int>> three = TakeTurns(3, 12, perFrame);
+            checks.That(three.TrueForAll(f => f.Count == 1),
+                $"three robots wanting to ask all the time, {perFrame} steps a frame: exactly one should in each drawn frame (got {Said(three)})");
+            bool inOrder = true;
+            for (int f = 3; f < three.Count; f++) inOrder &= three[f].Count == 1 && three[f - 3].Count == 1 && three[f][0] == three[f - 3][0];
+            for (int f = 2; f < three.Count; f++) inOrder &= new HashSet<int> { three[f - 2][0], three[f - 1][0], three[f][0] }.Count == 3;
+            checks.That(inOrder, $"...and each should get every third turn, {perFrame} steps a frame (got {Said(three)})");
+        }
+        List<List<int>> alone = TakeTurns(1, 6, 3);
+        checks.That(alone.TrueForAll(f => f.Count == 1), $"a robot on its own should get a turn every drawn frame (got {Said(alone)})");
+
+        // The robot next in line stops wanting its turn, from the second frame on: the others go on without it.
+        List<List<int>> gone = TakeTurns(3, 10, 3, (who, step) => who == 1 && step >= 1);
+        checks.That(gone.TrueForAll(f => !f.Contains(1)) && gone.TrueForAll(f => f.Count == 1),
+            $"a robot that stops wanting its turn should hold nobody up (got {Said(gone)})");
+
+        // A robot that starts wanting a turn late waits for the two before it, and no longer.
+        List<List<int>> late = TakeTurns(3, 10, 1, (who, step) => who == 2 && step < 4);
+        int first = late.FindIndex(f => f.Contains(2));
+        checks.That(first >= 4 && first <= 6, $"a robot that joins at frame 4 should have its turn by frame 6 (got {Said(late)})");
+        table.Append("\n\nTurns: one asking a drawn frame at 1, 3 and 4 steps a frame, the robots in rotation; one that stops wanting its turn holds nobody up.");
+    }
 
     // ---- Wiring ---------------------------------------------------------------------------------
 

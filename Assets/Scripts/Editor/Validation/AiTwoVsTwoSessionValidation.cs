@@ -67,6 +67,8 @@ public static class AiTwoVsTwoSessionValidation
     private const float PlateOver = 1.5f;     // units the plate's middle may be off the robot's middle, seen from above
     private const float PlateFacing = 1f;     // degrees off the camera's own turn
     private static float startedAt;
+    private const int AskedAtLeast = 10;        // a chooser that is never held off asks 3.5 times a second
+    private const float WaitedAtMost = 1.5f;    // three turns, in frames as long as this machine's slowest (0.33 s)
 
     // ---- Edit mode -----------------------------------------------------------------------------
 
@@ -486,6 +488,13 @@ public static class AiTwoVsTwoSessionValidation
         return off <= 10f ? "" : $"{off:F0} degrees off the line of the intake's slots";
     }
 
+    private static AiChooser[] allChoosers = new AiChooser[0];
+    private static AiChooser[] AllChoosers()
+    {
+        if (allChoosers.Length < 3 || allChoosers.Any(c => c == null)) allChoosers = Object.FindObjectsByType<AiChooser>(FindObjectsSortMode.None);
+        return allChoosers;
+    }
+
     private static IEnumerator Session()
     {
         KeepTheGameRunning();
@@ -493,7 +502,23 @@ public static class AiTwoVsTwoSessionValidation
         // Each robot's preload, read the step it is given (MatchPreload gives it on the robot's first physics step):
         // "" when it is right.
         var preloads = new Dictionary<GameObject, string>();
-        EachStep(() => SeePreloads(preloads));
+        // How many times the AI robots ask their tasks in one drawn frame (slice 4c: one at a time between them), from
+        // the step they all start on.
+        int mostPrices = 0, framePrices = 0, frame = -1;
+        var pricesWere = new Dictionary<AiChooser, int>();
+        string crowded = "";
+        void CountPrices()
+        {
+            if (Time.frameCount != frame) { frame = Time.frameCount; framePrices = 0; }
+            foreach (AiChooser c in AllChoosers())
+            {
+                pricesWere.TryGetValue(c, out int had);
+                framePrices += c.Prices >= had ? c.Prices - had : c.Prices;     // Begin counts from 0 again
+                pricesWere[c] = c.Prices;
+            }
+            if (framePrices > mostPrices) { mostPrices = framePrices; crowded = $"{Time.time:F2} s"; }
+        }
+        EachStep(() => { SeePreloads(preloads); CountPrices(); });
         foreach (object _ in Hold(Rest)) yield return null;
         StopEachStep();
 
@@ -574,6 +599,7 @@ public static class AiTwoVsTwoSessionValidation
         var inZone = zones.Select(_ => new List<RobotAlliance>()).ToList();
         EachStep(() =>
         {
+            CountPrices();
             for (int z = 0; z < zones.Count; z++) AiLoadZones.RobotsIn(zones[z], inZone[z]);
             foreach (Ai a in ais)
             {
@@ -666,6 +692,15 @@ public static class AiTwoVsTwoSessionValidation
         Claim(ais.All(a => a.Chose && a.Travelled >= DroveAtLeast),
             $"each AI robot chose a task and drove at least {DroveAtLeast} units in {PlaySeconds} s: " +
             string.Join("; ", ais.Select(a => $"{a.Name} {(a.Chose ? "chose" : "never chose")}, {a.Travelled:F1} units")));
+        // --- Three AI robots thinking at once (slice 4c) ---
+        Claim(mostPrices == 1, $"never two askings of a task in one drawn frame between the AI robots (the most was {mostPrices}, at {crowded})");
+        float longestWait = ais.Max(a => a.Chooser.LongestWait);
+        Claim(ais.All(a => a.Chooser.Prices >= AskedAtLeast) && longestWait <= WaitedAtMost,
+            $"each AI robot went on asking its tasks, at least {AskedAtLeast} times, and waited no more than {WaitedAtMost} s for its turn: " +
+            string.Join("; ", ais.Select(a => $"{a.Name} {a.Chooser.Prices} times, {a.Chooser.LongestWait:F2} s")));
+        AiNavGrid[] grids = ais.Select(a => a.Robot.GetComponent<AiDriver>().PricedGrid()).ToArray();
+        Claim(grids.All(g => g != null && g.SharesFieldWith(grids[0])) && grids.Distinct().Count() == 3 && AiNavGrid.FieldsBuilt == 1,
+            $"the three plan on grids of their own that share one set of fixed obstacles, found once (found {AiNavGrid.FieldsBuilt} times)");
         Claim(ownBlocked == "", $"no AI robot blocked a robot of its own alliance ({(ownBlocked == "" ? "none did" : ownBlocked)})");
         // Scoring the preload is a choice, not a must: v3 lands it yellow end up with its alliance half hidden in the goal
         // (SC3), and a yellow half is worth 10 only to the alliance whose colour that quadrant's Toggle shows (SC5), so at
