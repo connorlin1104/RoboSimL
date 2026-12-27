@@ -1,225 +1,99 @@
 # RoboSimL — Autonomous Robots: Complete Plan
 
-Planned 2026-10-26. Line numbers are from that date — check them against the code before relying on them.
+Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12-24 batches and the 12-26 list found. Check line numbers against the code before relying on them.
 
 ## Goal
 - A match is 4 robots: 1 human + 3 AI.
   - AI ally: on the human's alliance, works around the human.
   - 2 AI opponents: work as a pair; how well they coordinate is a user knob.
 - AI robots are 654V_v3 only for now (the one meta robot).
+- Skills is one robot alone, with no AI robots (12-26).
 - The autonomous period exists (15 s, 12-26), but it is driver control for now. Scripted routines come later (the autonomous planner).
 
-## Where we are (2026-12-12)
-- **Slice 3 started: one AI v3 plays a whole match for points.** Plan: `~/.claude/plans/slice3-task-controllers.md`.
-  - Order (Connor, 12-09): goal task, Toggle, matchload, block, then a chooser for one robot.
-  - Rules for the AI (Connor, 12-09): it never scores on the OTHER alliance's alliance goal (SG9). Holding 2 pieces is fine (SG6).
-  - ✅ 3a measured (`AiPieceProbe`, no game change). See "Slice 3a: what the goal task plans with" in BUILT.
-  - ✅ 3b built: `AiGoalValue`, what one more piece on a goal is worth to the AI. See "Slice 3b" in BUILT.
-  - ✅ 3c built (12-10, not yet driven by Connor): `AiGoalTask`, the AI chooses a piece and a goal, picks it up, scores it, and tries again. See "Slice 3c" in BUILT.
-    - To watch it: Tools > RoboSim > AI > Add Test AI Robot (On Its Own). Do not save the scene.
-  - ✅ 3d built (12-10, not yet driven by Connor): `AiToggleTask`, the AI strikes a Toggle with its nose until it shows its colour. See "Slice 3d" in BUILT.
-    - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Toggles). Do not save the scene.
-  - ✅ 3e built (12-10, not yet driven by Connor): `AiLoadTask`, the AI takes match loads from its alliance's loader to the goals. See "Slice 3e" in BUILT.
-    - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Match Loads). It makes the AI red (the lite field's one loader is red). Do not save the scene.
-    - The loader's gate now rises for ANY robot on its tape, an AI one too. The player's Match Load button still answers only to the player's robot.
-  - ✅ 3f built (12-11, not yet driven by Connor): `AiBlockTask`, the AI stands between an opponent carrying a piece and the goal it is heading for, and keeps the rules on Holding and protected zones. See "Slice 3f" in BUILT.
-    - The Blocks menu item now starts "following on purpose" (below), not this. A whole match (3g) still blocks this way.
-    - 12-12, Connor: "doesn't seem to be blocking me or even moving". On the stock field it never could: both lite neutral goals start with a yellow pin, and it priced only the first piece the opponent carried (a pin on a pin, or a cup on a yellow pin nobody owns, is 0). It now prices the whole load (see "Slice 3f").
-    - The rules come from the PUBLIC manual v1.1 (Connor's copy is v2.1). Two readings, what counts as Pinning and that the Holding count runs until a tile apart (see "Slice 3f"): Connor 12-12, "deal with pinning and holding later".
-  - ✅ 3g built (12-12, not yet driven by Connor): `AiChooser`, one AI robot plays a whole match: it asks the four tasks what each is worth a second, runs the best, and parks in the Midfield at the end when that pays more. See "Slice 3g" in BUILT.
-    - To watch it: Tools > RoboSim > AI > Add Test AI Robot (Whole Match). It makes the AI blue. Start the Match Timer to see it park at the end. Do not save the scene.
-  - ✅ Pinning on purpose (12-12, a test mode Connor asked for, to record it): the AI pushes your robot against the nearest wall, holds it 1.3 s, backs a tile off, waits 5 s and comes again. See "Pinning on purpose" in BUILT.
-    - To record it: Tools > RoboSim > AI > Add Test AI Robot (Pins You). Pin Seconds is on the spawner. Do not save the scene.
-  - ✅ Following on purpose (12-12, a test mode Connor asked for: "make it constant so that once it starts it always pushes against me and just follows me around"): the AI follows your robot everywhere, carrying or not, and pushes you away from the goal you are heading for, all the time. See "Following on purpose" in BUILT.
-    - To try it: open SampleScene (or LiteScene), Tools > RoboSim > AI > Add Test AI Robot (Blocks), Play. Do not save the scene.
-    - It lets go only for the rules: pinned against anything fixed (it backs a tile off after 1 s), your Load Zone, your own alliance goal. Then it follows a tile off.
-  - ✅ A 2v2 test match (12-13, Connor: "a 2v2 match, with 3 ai bots"): a red AI teammate and two blue AI opponents, all three playing a whole match (3g). Not yet driven by Connor.
-    - To try it: open SampleScene, Tools > RoboSim > AI > Add Test AI Robots (2v2), Play. Select one spawner in the Hierarchy to see its reasons. Do not save the scene.
-    - Where they start (`AddTestAiRobot.AddTwoVsTwo`):
-      - The teammate is asked for 10 along red's wall, on your RIGHT as you look in from your wall (12-26, Connor: "to my right of my starting position is supposed to be a red robot").
-      - No AI robot starts in a Load Zone. Red's South zone covers that end of the wall, so the teammate stands at about 13.0, 15.4: 7.5 to your right, 3 in from the wall.
-      - Blue's first robot is your spot turned half a turn about the middle. Blue's second is the teammate's final spot turned the same way, so it is on blue's driver's right.
-      - A blocked spot moves to the nearest clear one, up to 12 away, and keeps partners at least 8 apart.
-    - Checks: `AiTwoVsTwoSessionValidation.RunBatchValidate` (where they start, both fields, and the plates: 53 checks) and `.RunBatch` (a Play session on the full field, the four for 90 s, with preloads, on the match clock: 17 claims). Both are in `Tools/validate-all.sh`. 12-24: the session is red on the preload claim, on HEAD too (see "Connor's match notes").
-    - Known, and NOT from the preload: in 90 s the three AI robots strike a Toggle about once between them (with preloads 1 strike and 1 score; without, 0 and 0). Four robots crowd the Toggles; nothing shares the work yet (slice 5), and no AI robot steers round another (1e).
-  - ✅ Every robot starts holding a match load (12-13, Connor: "all bots start with a matchload of their alliance color / yellow ... inside the intake for now, with yellow facing away from the intake"). `MatchPreload`.
-    - Its alliance's pin alone, in its floor intake (the lowest `IntakePull`), lying along the slots, yellow end away from the mouth. The player's robot and every AI robot.
-    - On v3 that lands it yellow UP when scored, its alliance half hidden in the goal. So it is worth 10 only on a goal whose Toggle shows your colour, and 0 at the start: the AI scores the pin once that quadrant's Toggle is its colour. (Before 12-13 it turned a Toggle first; Toggles now count a fifth early.) Flipping it (alliance colour up, 5 points anywhere) is one line in `MatchPreload.Give`.
-    - A robot with no `IntakePull` holds it in its claw instead (12-26, see "Claw robots get their preload" below).
-    - `MatchPreloadSettings.On` (no menu yet) switches it off. The older Play sessions start empty: `HeadlessPlaySession.Begin(name, preload: false)` is the default, and the setting is put back after.
-  - ✅ The AI grabs field stacks (12-13, Connor: "irl its better to grab a stack"). Not yet driven by Connor.
-    - A standing cup with a pin in it (16 on the full field at the start) is ONE choice for the goal task, fetched by the cup. Priced as both pieces: the pin lands first, turned over, then the cup, turned over.
-    - `IntakePull`: a piece riding in place on the one it catches comes in with it, in the same step (`GoalStack.RidesOn`: in its place, moving with it within 3 u/s). This applies to every robot's intake, the player's too: drive a v3 into a stack and both come in.
-      - Why: the robot tips the stack as it rolls on. At the catch the pin sat 0.01 from its place but moved at 5 u/s, so "at rest" missed it.
-    - `AiScore`: holding two, it lets go ONE AT A TIME, as a driver does. The lift stays still, the bottom piece goes, the next is lowered to its place on it, then let go.
-      - Why: v3 holds pieces 1.5 apart, a cup nests 0.835 above a pin, and IntakePull waits 0.2 s between drops. With the lift rising, the cup left 1.0 above its place and wedged on the pin's tip, leaning 30, for good.
-    - Measured (`AiPieceProbe.RunBatchStacks`): a stack each way up (cup opaque up/down, pin yellow up/down), 4 in all. Each came in whole in one pickup, and each scored both pieces.
-    - Checks:
-      - `AiGoalTaskValidation`: a field stack lands as read, and its cup counts (45 checks).
-      - `AiGoalTaskSessionValidation`, new last part (or `.RunBatchStack` alone): it chooses the stack, takes the pin in the same step as the cup, and one trip puts both in place, counted.
-      - Mutants, all 7 killed. Edit mode: the cup not priced, the stack not landed as read. Session: no ride-along capture, stacks not seen, the bottom piece predicted, the stack not turned over, and the old let-go (lift rising, cup from its slot).
-      - `AiScoreSessionValidation` 50/50, `AiPickupSessionValidation` 36/36, `AiPlaySessionValidation` 23/23 re-run on it.
-    - Knock-on: the lite field's Cup1 has a pin in it, and both now come in together.
-      - AiScore's and AiPickup's sessions fetch Cup1 to score or carry a lone cup, so they take its pin out of play first (the test arranging the field).
-      - So does `AiDriveSessionValidation.RunBatchStuck` before its pickup and score that stick. Without that, the pin would land first on the central goal's pin, and the score was refused (NoGoal) before it could stick. The full suite caught it (1 of 15).
-      - Add Test AI Robot gives the robot a goal for what lands FIRST. For a cup with a pin in it, that is the pin, so an empty goal. Before, it picked a goal topped with a pin, where the pin cannot go, and the score was refused. `AiNavigationValidation` (478) checks the new rule; the old rule fails it.
-  - Full suite on batch 2 (12-13, uncommitted): 69 passed, 9 failed, out of 78 entries.
-    - 8 of the 9 are the known reds. RobotPhysics turned 1.0° this time (0.1° before), still far below its 15°. TipOver failed v3's roll-travel check (2.3 against 2, first seen 11-16) where it usually fails the 0.43 g one. Both run edit-mode physics only, where none of batch 2's code runs.
-    - It ran in parts: Claude Code stopped the first for low memory after 34 entries. The rest ran by name in five batches.
-    - The suite caught `AiDriveSessionValidation.RunBatchStuck` (Cup1's pin, above). Fixed, 15/15.
-    - **New red: `AiBlockTaskSessionValidation`**, "with it between, the attacker never got to lower its pin". It fails every run on this code. Green twice that morning, before batch 2.
-      - The gentle pull touched the attacker's pin for 0.13 s as it dropped into the north goal in the unblocked practice score, 25 s before the block part. That small change sends the run down another path.
-      - In that path, the blocker takes 14.9 s to get between (3.5 s before). It pushes the attacker back until the attacker's tail is on the north wall (z = -11.94; this entry said south before). The attacker's side starts 2.15 from that wall. The hold count (GG17) starts, the blocker backs off a tile and keeps hands off for 5 s, and the attacker scores. Before, the attacker's stuck watchdog gave up first.
-      - With the pull switched off, the block claim passed (between in 3.4 s), but the run failed a later claim: the attacker read as heading for its own goal before the shove. So the session is sensitive to small changes at the start.
-      - Connor picked "start the attacker away from the wall" (12-13). Moving it found two real block-task weaknesses:
-        - **Shaking on the spot: FIXED (uncommitted).** On the guard spot, turning to face the attacker moves the middle of its wheels 0.44 to 0.6 off the spot. At 0.6 (`onSpotWithin`) it went back to reaching the spot, which turned it the other way. It shook between the two, turn +1 then -1, 36-53 degrees short of facing, for the whole 25 s. 5 runs of 5, from three starts. Very likely what made the 14.9 s above.
-          - Fix: `AiBlockTask.OnSpotSlack` (0.3). Once turning on the spot, it reaches again only past 0.9. Only plain blocking (`Guard`) uses it, so the chooser's blocks change; pin and follow modes don't.
-          - With it: between in 3.5 s from the same start (nose 7 degrees off). `AiBlockTaskValidation` 88/88.
-        - **Going round the blocker: NOT fixed, Connor's call.** In open floor the attacker (AiScore) drives round the blocker. While it does, its velocity points at red's own alliance goal, so the heading guess (`HeadingFor`) reads it as going there. The task leaves it alone (SG9) and drops the block. Reading the north goal again, the attacker is too near to get between ("block over"), and it scores. Against the wall it had no room to go round. The pull-off run above failed on the same misread.
-        - Starts tried: (-4, -3.5) touched nose to nose on the spot (11.8 from the goal is needed; a v3 reaches 2.71 ahead); (-5.8, -6.06) stalled like the others. The session now starts it at (-5.5, -3.5): its side 6.6 off the north wall.
-        - Also seen once with the fix: the shove glanced off (the blocker slid past the attacker, 7.2, turned 154). After part 2 failed, so not yet known whether it is linked to the fix.
-  - ✅ Toggles are a late-game job (12-13, Connor: "toggle play is more towards the end because if you do at the beginning then the opponents could toggle them as well and just waste time where you could score more"). Uncommitted. Not yet driven by Connor.
-    - Why it always went for Toggles: on the full field a Toggle offered 10 in 10.5 s (0.95 a second) at the start, a goal trip 5 in 18.3 s (0.27). Nothing allowed for a Toggle counting only at the buzzer.
-    - Now the Toggle task offers the chooser a SHARE of a Toggle's points (`AiToggleTask.ShareAt`):
-      - a fifth (`earlyShare` 0.2) until 50 s are left on the match clock (`lateFrom`);
-      - rising in a straight line to all of it at 30 s left (`fullFrom`);
-      - a fifth all the time with the Match Timer off: there is no late game.
-    - Which Toggle it picks does not change, only how a Toggle compares with scoring, matchloads and blocking. A Toggle is still a trip when nothing else is worth one.
-    - With those 2v2 offers: at the start the Toggle counts 0.19 a second, so it takes the goal trip. It takes the Toggle from about 48 s left.
-    - The reasons say so: "the East Toggle (counted at 20%: no match clock): 2.0 in 10.5 s (0.19 a second)".
-    - To tune it: the AI robot's `AiToggleTask` > When in the match, during Play. It goes back to the defaults next Play.
-    - Checks: `AiToggleTaskValidation` 54 (16 new).
-      - The share at 8 times, never falling as the match runs down, and the edges.
-      - With the 2v2 offers, the chooser takes the goal trip at the start and with no clock, and the Toggle with 35 s left.
-      - On SampleScene, `Price` counts the share with no clock (0.2) and with 40 s left (0.6), against 10 s left: the West Toggle, 10 in 9.2 s.
-      - Mutants, all 6 caught: always all of it (the old way); the ramp turned round; no clock counted as the end; `Price` not counting the share; counting it in points a second but not in points; an early share of 0.3.
-      - `AiChooserSessionValidation` 19/19 on it. On the lite field (no clock) it still sets the North Toggle first: 0.15 a second against the goal task's 0.12, a thin margin, because the lite field's only goal trip is 40 s long.
-      - Not run: the 2v2 session. Nothing yet watches the AI turn Toggles late in a timed match on the full field: Connor driving it is that check.
-      - The first try of the `Price` check used a hidden test clock, and `FindAnyObjectByType` skips hidden objects, so the task never saw it. The check failed on it, as it should. The test clock is a plain object now.
-  - ✅ Connor's match notes (12-24). Uncommitted. Not yet driven by Connor.
-    - **The Midfield at the very end.** Connor: "they go to the middle way to early. like they should only really try last 2-3 seconds".
-      - Why: it parked as soon as the next trip plus the drive in no longer fitted. With an 18 s trip that was 25 s before the end.
-      - Now (`AiChooser`) it plays on, and sets off to get there with `arriveWith` (3 s) left: when the clock is down to the drive in plus 3 s (`ShouldPark`).
-      - Before then it starts no trip that would not be over by then (`FitsBeforeParking`, `KeepFitting`). A score or a load cannot be stopped half way. Blocking can, so it may block to the last moment.
-      - With nothing that fits, it waits just outside the Midfield (`readyDepth` 9.5 from the middle), so the drive in is short (`Readying`, "waiting by the Midfield").
-      - At the time to set off it still takes one more trip if it fits before the buzzer and pays more than parking. That was the rule before too.
-    - **No blocking at an alliance goal.** Connor: "they cannot block bots that are in the alliance goal area ... if there is someone scoring on alliance goals or near that area, they cannot block".
-      - The manual (SG9) protects alliance goals from any interaction, "strategically covering the Goal" among them. It names no area. The area is our reading.
-      - `AiBlockTask.allianceGoalArea` (6.5): an opponent with the middle of its wheels that near its own alliance goal is left alone, whatever goal it seems to head for. A v3 lines up to score 5.3 out.
-      - No guard spot that near one either (before, only follow mode had that rule).
-      - Looked at every step while blocking, not only every 0.5 s. Touching one that comes there, it backs a tile off.
-      - Before, it only let go of an opponent it read as HEADING for its alliance goal. The go-round misread (above) still stands.
-    - **Name plates.** Connor: "give them maybe a nametag above them ... just generate random numbers and letters for now".
-      - `RobotNamePlate`: a plate over every robot on the field, the player's too, in its alliance's colour (the score panels' red and blue), with a made-up team number like 654V.
-      - 1 to 5 digits (mostly 3 to 5) and a letter. No two plates share one.
-      - It floats 1.2 over the robot's highest point, rises with a lift, faces the camera, and keeps its size on screen past 30 units away.
-      - Hidden on the robot the follow camera is behind: there it would sit in the middle of the view.
-      - It is not part of the robot: its own object, made by `RobotAlliance.Set`, only in Play. Nothing that measures a robot sees it, and no scene is saved with it.
-    - **Load Zones: the opponent and the teammate.** Connor: "i think the opponent was tryint to matchload from the red side matchloads ... If it was me teammate, they shouldn't get in my way and do something else".
-      - The matchload task only ever used its own alliance's loaders. But the goal task fetched any loose piece, one lying at the other alliance's loader too. That looks like matchloading from it.
-      - `AiLoadZones` (new): every task reads the Load Zones the same way.
-      - The goal task never fetches a piece in the other alliance's Load Zone. The manual (SG13) lets a robot pass through, or retrieve a piece "momentarily", but never take from their loader. We keep out altogether.
-      - A teammate leaves your Load Zone to you: no piece fetched from a Load Zone of ours that another robot of ours is in.
-      - The matchload task skips a loader with another robot in its Load Zone (`InTheWay`). If one gets there while it is on its way or lining up, it leaves it and chooses again ("leaving it to them").
-      - So with you at a red loader, the red AI uses the other one, or does something else.
-    - Checks (12-24):
-      - Edit mode, all pass: `AiChooserValidation` 99, `AiLoadTaskValidation` 85, `AiTwoVsTwoSessionValidation.RunBatchValidate` 48, `AiBlockTaskValidation` 88, `AiGoalTaskValidation` 45.
-        - New: the end-of-match table and what fits before setting off; fetching from a Load Zone (8 cases); every loader's zone is its own alliance's; team numbers; plates red and blue; no plate outside Play.
-      - `AiChooserSessionValidation` 23/23. New: an attacker at its own alliance goal is never blocked; waits outside the Midfield, sets off at drive + 3 s (it did with 4.0 s left, drive 1.0), in with 3.6 s left.
-      - `AiTwoVsTwoSessionValidation.RunBatch` 16/17. The session now stands you in a red Load Zone and runs the match clock. New and green: plates on all four (yours hidden behind the follow camera), the teammate never at your loader, nobody in blue's zone, no blocking at an alliance goal, nobody set off early.
-        - The red: Blue 2 loses its preload. Its pin misses into GoalBlueEast's empty pocket while Blue 1 scores on the same goal beside it.
-        - NOT from these changes: HEAD (`4e0650d`) fails the same way, at the same times. The session last passed on 12-13, before the Toggle share (`a2bae6d`) and the magnet (`4e0650d`).
-      - Mutants: 12 of 15 caught.
-        - Caught: the old park rule; fits ignoring the drive; the block not kept; filtering at set-off; no waiting by the Midfield; the other alliance's zone allowed; the teammate ignored; no SG9 area in `Assess`; plates hidden, on the robot, made outside Play; leading zeros.
-        - Survived, nothing reaches them: `Decide` not using the filter (no long trip is on offer near the end in either session); the per-step SG9 check in `Guard` (`Assess` already lets go within 0.5 s); the loader in the way (the teammate preferred RedNorth anyway).
-        - Not run: the goal task fetching anywhere. No AI picks up a floor piece in the 2v2 run, so no session claim can see it.
-  - ✅ What the AI is thinking, in the Inspector (12-12): keep the AI Robot Spawner selected while playing. It lists each task's newest lines (why it waits, what it chose). Each task's own Inspector on the AI robot shows its own.
-  - ✅ Full suite at the end of slice 3 (12-12, on `e7a2a84`): 67 passed, 8 failed, and the 8 are the known reds with the same text (GoalEntrapment, MeshRobot, ModelStore 13/50, MovingTurn 1/4, PaintedTape 92, RobotPhysics turn 0.1°, TipOver v3 0.43 g, WheelTyre v1 RS1). All 13 Play sessions green, the chooser (19) and the pin session (8) included.
-    - It ran in two parts: Claude Code stopped the first for low memory after 45 checks, and the other 30 ran by name.
-  - Next: Connor drives following on purpose on the full field, then 3c-3g.
-- **Goals: real colliders, and the magnet is back** (physical 12-05 to 12-08; magnet 12-24, committed `4e0650d`). See "Physical scoring" in BUILT.
-  - A piece rests where its own colliders put it. `GoalStack` counts what it reads there.
-  - `AiScore` scores as a real v3 does: it lowers the held piece INTO the goal, then outtakes while the lift rises.
-  - Connor drove the physical version after `b98d7c9` (12-09): "it works". Full suite on it: only the 8 known reds.
-  - ✅ **The magnet, back** (12-24, Connor: "right now its super hard to score, just add it back. It was the thing to make it so that when dropping a stack to a goal it like floats towards it easier"). `GoalStack.StepPull`. Not yet driven by Connor.
-    - It is the old `GoalStackMagnet` (removed in `c97f846`), rebuilt on the measured heights. It replaces the 12-13 gentle pull.
-      - The old magnet's heights were about half the real ones, so a piece only counted when its 3 s timer ran out.
-      - Now a piece counts as soon as it is in: the slowest of 72 test drops after 0.59 s.
-    - **Catch:** a loose piece that nests on the goal's top held piece (a pin over the empty pocket, a cup over a pin, a pin over a cup).
-      - It must be inside a funnel over the next place: 0.25 across at the place, widening to 0.6 at 3.5 above it.
-      - Not caught: flying past (over 3 u/s across or up), falling faster than 20 u/s, tumbling (over 4 rad/s), lying down (over 45 degrees).
-      - Only the lowest loose piece in the funnel is caught, one a step. So a cup on a cup keeps out the pin over it.
-    - **Float:** its sideways speed is taken off. It glides onto the axis and stands up, lifted clear of the rim. Only then does it go down, braked so it lands in its place.
-    - **Hold:** each step it is put back in its place, at most 25 u/s a step. A bump barely shows.
-      - A ram that carries it 1.2 off knocks it, and everything above it, loose. A box at 9 u/s still knocks a stack apart above the hit.
-      - The pin in the pocket is held by the pocket: free within 0.1 across, 6 degrees and its height band. The pieces above stand on it where it is.
-      - A held piece left still is left alone, so the stack falls asleep (costs nothing).
-    - **Ghosting, as before:** held pieces do not collide with the other pieces held on the same goal. Above the pocket pin they have no gravity.
-      - They stay solid to everything else, robots included.
-      - Both come back when the magnet lets go.
-    - **Letting go:** when an intake or claw takes a piece (`GoalStack.ReleaseIfHeld`, called from `IntakePull.Capture` and `ClawGrab.Capture` before they switch its colliders off), when it turns kinematic, or when it is not in after 3 s. Everything above it goes too.
-    - Measured:
-      - dropped 1.5 up, 0.15-0.3 off the axis: 48 of 48 counted (19 with no help, 42 with the gentle pull; `GoalPullProbe.RunBatchSweep`, the 12-13 drops);
-      - lowered onto the rim within AiScore's line-up and let go: 94 of 96 counted, none over 0.038 inside anything (82 with no help; `PhysicalScoringValidation` 7).
-    - Checks: `PhysicalScoringValidation` (180 checks). Claims 1-6 run with the magnet OFF: they check the colliders it takes its places from. Claim 7 is the magnet.
-      - Mutants: 16 of 17 caught. The survivor: the magnet never turning a piece about its own axis. It is a precaution with no measured effect.
-      - Play sessions: AiScore 50/50, MatchPlay 54/54. AiGoalTask fails 2 of 25, the same way twice:
-        - a floor cup pushed 1.01 before the intake had it (limit 1.00);
-        - a third go with no room to back off.
-      - Neither trial is at a goal. An earlier version of the magnet passed it 25/25, so the likely cause is that the magnet changes where the robot is when those trials start. Not proven.
-    - Found on the way, NOT from the pull: claims 4 and 5 were nine and 72 lucky samples. Lowered rigidly onto a rim 0.06-0.12 off and let go, about 1 in 5 ends stuck in a 0.01 wall, pull or no pull; dropped from 3.2, the colliders alone graze a wall 2 in 120. Both are now rates over a spread (claim 4: at least 68 of 96; claim 5: at most 4 of 72, none past 0.05).
-- Work is on `main`. Slice 1 and the refactor merged in `8b26447` (11-30, pushed).
-  - The LiteScene test AI robot was removed (`7555146`). To try the AI: Tools > RoboSim > AI > Add Test AI Robot. It comes with a cup, a goal and a drive target already set.
-- **Slice 2 — score counter, match clock, alliances: built and checked** (11-30 to 12-01, `0927666` to `b181067`). See BUILT.
-  - The live score is on the field screen: RED left of Reset, BLUE right of Camera.
-  - Match Timer (Home > Robot) plays a match: 0:15 autonomous, a 3 s pause, 1:45 of driver control, the buzzer, then the final score (autonomous since 12-26).
-  - Every robot plays for red or blue. Every goal and Toggle knows its quadrant.
-  - Field HUD changes after Connor's test (12-02, `5a39785`, `e6b45a1`): icon buttons, navy blue score, clock under Home, Match Load under the clock, and a picker of 8 match loads.
-- **`AiScoreSessionValidation` flaked after the HUD work (12-02): the TEST, not the AI.**
-  - AiScore runs the scoring intake forwards for one physics step to take the cup, and backwards for one step to drop it.
-  - The session looked once per editor frame, and one frame can hold up to 32 steps, so it sometimes missed those steps.
-  - Fixed: `HeadlessPlaySession.EachStep` measures at the end of every physics step. 3 of 3 runs green; 5 mutants caught.
-- **Refactor done** (11-29 to 11-30): same behaviour, robot fields frozen.
-  - Scripts 79,887 -> 77,051 lines; the biggest files split (BuildHomeScene, ClawBuilder, RobotMotorController).
-  - Shared helpers: `Checks.Report`, `TestRobot`, `EditorUtil`, `MechanismRegistry`, `RobotSelfCollision`, `RobotRoot`.
-- **Slice 1 — one AI v3 scores on its own: 1a to 1e are built and checked. 1f is left.**
-  - 1e (the stuck watchdog) was finished 11-27: all seven AI checks green on the final code, and its 16 mutants all killed.
-  - 1f is a measurement on the iPhone 13, so it is Connor's to run. Steps are under Performance.
-    - No code waits on it. It decides whether the AI robots must be made lighter before four of them share a field.
-- What ONE AI robot can do today:
-  - drive anywhere on the field, round the goals, the walls and the loose pieces (A* + pure pursuit, 1b);
-  - pick a cup up off the floor (1c);
-  - carry it to a goal and score it (1d);
-  - get itself unstuck when it runs into something its plan did not know about (1e).
-- **What it scores is worth nothing.** Slice 1's AI scores CUPS, and cups score 0 (manual SC3).
-  - A cup can even cost points: its opaque (grey) half hides the pin half inside it, and v3 delivers cups upside down.
-  - Slice 3's goal controller must score PINS, and mind which way up each piece goes on.
-- What decides WHAT it does: nothing yet.
-  - The test fixture (`AiRobotSpawner`) hands it one cup, one goal and one point to drive to.
-- A* is built. **Hungarian (task assignment) is not started**, and neither is anything else in "STILL TO BUILD".
-- Next, in order (see Build order):
-  1. 1f: 2 robots on the phone.
-  2. The other task controllers (matchload, Toggle, goal, block). The goal one scores pins.
-  3. Four robots, and the second performance gate.
-  4. Assignment (Hungarian) with the Communication knob.
-- **v3 turning a cup upside down is REAL, not a bug** (Connor, 12-03: his real v3 does the same).
-  - Slice 3's goal controller plans for it: which half of a cup ends up down decides which pin half it hides.
-  - ✅ Closed by physical scoring (12-06): lowered onto a pin, an upside-down cup rests within 0.02 of where a right-way-up one does, and counts at once.
-- 🔨 Waiting on Connor:
+## Where we are (2026-12-27)
+- **Slices 1 to 3 of the 9 in the Build order are done.** One AI v3 plays a whole match on its own, for points. It:
+  - drives round the goals, the walls and the loose pieces (A* + pure pursuit), and gets itself unstuck (slice 1);
+  - picks up pins, cups and whole field stacks, and scores them the right way up (3a to 3c);
+  - strikes Toggles, mostly late in the match (3d);
+  - takes match loads from its own alliance's loaders (3e);
+  - blocks an opponent carrying something worth blocking (3f);
+  - chooses between those every few seconds, and parks in the Midfield to get there with 3 s left (3g).
+  - It keeps the rules it knows:
+    - never the other alliance's alliance goal (SG9);
+    - no blocking at an alliance goal;
+    - no fetching from the other alliance's Load Zone;
+    - no blocking in autonomous (SG7);
+    - a tile off after a 3-count (GG17).
+- Built round it since slice 3, all committed, each in BUILT:
+  - 12-13: the 2v2 test match, preloads, field stacks, Toggles late (`9f83fe7`, `31aab4f`, `a2bae6d`).
+  - 12-24: the goal magnet back, and Connor's match notes (`4e0650d`, `9ce1ec1`).
+    - The notes: the Midfield at the very end, no blocking at alliance goals, name plates, Load Zones.
+  - The 12-26 list (`d508998` to `f0838a6`):
+    - 0:15 autonomous and a 3 s pause;
+    - match-load limits;
+    - Match and Skills on Home, the lite field out of the game;
+    - the driver's view camera;
+    - claw preloads;
+    - pieces no longer sticking to robots.
+- **The game itself has no AI robots yet.** They come only from the Editor.
+  - The menu is Tools ▸ RoboSim ▸ AI ▸ Add Test AI Robot, then Play. Each version adds one AI robot doing one thing:
+    - On Its Own: the goal task (3c). Toggles: the Toggle task (3d). Match Loads: the matchload task (3e), red.
+    - Whole Match: the chooser (3g), blue. Turn Match Timer on to see it park at the end.
+    - Blocks: following on purpose. Pins You: pinning on purpose. Both are test modes.
+  - Add Test AI Robots (2v2) adds three, all playing whole matches.
+  - To see why it does what it does: keep its spawner selected while playing.
+  - Home's Match plays you alone. Skills switches any AI robot off.
+  - Never save a field scene with one in it: a saved spawner ships in the game.
+- **Hungarian (slice 5) is not started.** Each AI robot chooses only for itself (`AiChooser`).
+  - So in the 2v2 the three AI robots crowd the same Toggles, and nothing shares out the work.
+- **The phone has never run more than one robot.** Slice 1f was never measured.
+  - The lite field is out of the game, so every phone run is now on the full field.
+- **Known AI problems, parked** (Connor 12-26: "i think later on in the plan it will get fixed"). Each with where it gets fixed:
+  - **It does not steer round other robots.** It drives into them: the player's parked robot was shoved 14 units (1e).
+    - → Slice 4: other robots as cost zones (Layer 2).
+  - **A blocker wedges on loose pins.** It sat on pins just off its guard spot for all 15 s of a trial (`AiFollowSession`, red since 12-27).
+    - → Slice 4, with the robots (Layer 2).
+  - **Nothing shares out the work.** In 90 s of the 2v2, the three AI robots strike a Toggle about once between them.
+    - → Slice 5.
+  - **A task's price ignores other robots:** an opponent nearer the piece, or a teammate already going for it.
+    - → Slice 5.
+  - **Blue 2 loses its preload** (`AiTwoVsTwoSession`, red since 12-24). Its pin misses into an empty pocket while Blue 1 scores on the same goal.
+    - → Likely slice 5: one robot at a goal at a time. Not proven.
+  - **A blocker drops its block** (`AiBlockTaskSession`, red since 12-13). An attacker driving round it reads as heading for its own alliance goal.
+    - → Connor's call: fix the heading guess while blocking, go back to the start against the wall, or leave it.
+  - **Two floor-pickup trials fail** (`AiGoalTaskSession`, red since 12-24):
+    - a cup pushed 1.01 before the intake had it (limit 1.00);
+    - no room to back off.
+    - Likely the magnet changes where those trials start. Not proven.
+  - **Rule readings deferred** (Connor 12-12: "deal with pinning and holding later"):
+    - what counts as Pinning;
+    - whether the Holding count runs until a tile apart.
+- Smaller, waiting on Connor:
   - A parked v3 drifts 0.0011 units/s. Not looked into.
-  - **An AI robot does not go round another robot. It hits it** (see 1e): measured, the player's parked robot was shoved 14 units.
-    - Worth doing before four robots share a field: "other robots as cost zones" under Layer 2.
-  - On LiteScene the red South goal's quadrant has no Toggle, so yellow on that goal can never be owned there.
-  - The final-score panel cannot be closed: it stays until Reset. A close button is a small addition.
-- How to check the AI code (all headless; quit the editor first, or the run silently does nothing):
-  - Every check in the project, one Unity launch each: `Tools/validate-all.sh` (1.5 to 2.5 hours). `Tools/validate-all.sh Ai` runs only the AI ones, `Tools/validate-all.sh Match` only the scoring ones.
-  - Edit mode, with `-quit`: `-executeMethod AiInputIsolationValidation.RunBatchValidate`, and the same for `AiNavigationValidation` and `MatchValidation`.
-  - Real Play sessions, WITHOUT `-quit`: `-executeMethod X.RunBatch` for `AiPlaySessionValidation`, `AiDriveSessionValidation`, `AiPickupSessionValidation`, `AiScoreSessionValidation`, `MatchPlaySessionValidation`, `MatchClockSessionValidation`; and `AiDriveSessionValidation.RunBatchStuck`.
-    - Add `-aiPlayOut <file>` to get every claim, one per line.
-    - A Play session that is killed part-way leaves its test settings behind (the selected robot, a button map, Match Timer). One that ends on its own puts them back.
-  - Each Play session is 1.5 to 2.5 minutes on a quiet machine, and several times that on this Mac when it is busy.
+  - The final-score panel cannot be closed. It stays until Reset.
+  - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
+- **Next: slice 4 or slice 5** (see Build order).
+  - The plan has slice 4 first:
+    - four robots in a real match;
+    - robots steering round robots;
+    - then 4 v3s measured on the phone. If the phone cannot run four, the AI robots get lighter before more AI is written.
+  - Slice 5 (Hungarian) could go first instead: the Editor's 2v2 already puts four robots on the field to build and test it on.
+  - Open for Connor, for slice 4:
+    - Is Match always a 2v2, or does Home offer alone, 1v1 and 2v2?
+    - Are there AI robots with Match Timer off (free driving) too?
+- How to check the AI code (headless; quit the editor first, or the run silently does nothing):
+  - Everything: `Tools/validate-all.sh`, 84 entries, a few hours.
+    - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
+  - Expected reds (12-27): 12.
+    - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
+    - 4 AI sessions, listed above: AiBlockTask, AiGoalTask (the floor pair), AiTwoVsTwo, AiFollow.
+  - One check alone:
+    - edit mode: `-executeMethod X.RunBatchValidate`, with `-quit`;
+    - a Play session: `-executeMethod X.RunBatch`, WITHOUT `-quit`;
+    - `-aiPlayOut <file>` lists every claim, one per line.
+  - A Play session killed part-way leaves its test settings behind (the selected robot, a button map, Match Timer). One that ends on its own puts them back.
+  - A Play session takes 2 to 3 minutes on a quiet machine. One took 23 minutes on a busy one.
   - This Mac has 8 GB. Quit Spotify, the iOS Simulator and spare Rider windows first.
-    - On 11-27 a run was killed for lack of memory with those open. With them shut, the seven checks took 11 minutes between them.
 
 ## ✅ BUILT
 - ✅ **Slice 1a — a second v3 that only code can drive** (2026-11-23, branch `ai-slice1`).
@@ -538,6 +412,9 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - NOT covered:
     - Beached on a cup, or hooked on a Toggle: the two things the watchdog was asked for. Neither could be made to happen on purpose. The crate stands in for both.
     - A snag in a place with no way round except through it.
+- ✅ **Refactor done** (11-29 to 11-30, merged with slice 1 in `8b26447`): same behaviour, robot fields frozen.
+  - Scripts 79,887 -> 77,051 lines; the biggest files split (BuildHomeScene, ClawBuilder, RobotMotorController).
+  - Shared helpers: `Checks.Report`, `TestRobot`, `EditorUtil`, `MechanismRegistry`, `RobotSelfCollision`, `RobotRoot`.
 - ✅ **Slice 2 — score counter, match clock, alliances** (2026-11-30 to 12-01, on `main`).
   - The rules are the game manual's (VEX V5 2026-27 "Override", v2.1), confirmed by Connor 11-30:
     - pin half in an alliance colour 5, to that colour; yellow pin half 10, to its owner (nobody: 0); robot in the Midfield at the end 8. Cups 0.
@@ -784,8 +661,14 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - `HomeSceneValidation` passes again: it failed on the baseline because Home was out of date, and 2f rebuilt it.
   - All 7 Play sessions pass: AiPlay 23, AiDrive 22, AiDriveStuck 15, AiPickup 36, AiScore 45, MatchPlay 29, MatchClock 33.
   - The first run was stopped for low memory after 40 checks; the other 17 ran in a second launch (`Tools/validate-all.sh` takes names to filter by).
+- ✅ **The field HUD after Connor's test** (12-02, `5a39785`, `e6b45a1`): icon buttons, navy blue score, clock under Home, Match Load under the clock, and a picker of 8 match loads.
+- ✅ **`AiScoreSessionValidation` flaked after the HUD work (12-02): the TEST, not the AI.**
+  - AiScore runs the scoring intake forwards for one physics step to take the cup, and backwards for one step to drop it.
+  - The session looked once per editor frame, and one frame can hold up to 32 steps, so it sometimes missed those steps.
+  - Fixed: `HeadlessPlaySession.EachStep` measures at the end of every physics step. 3 of 3 runs green; 5 mutants caught.
 - ✅ **Physical scoring — goals are real colliders, no magnets** (12-05 to 12-06, on `main`).
-  - 12-24: the magnet is back, on top of these colliders. See "Goals: real colliders, and the magnet is back" above.
+  - 12-09, Connor drove it after `b98d7c9`: "it works". The full suite on it: only the 8 known reds.
+  - 12-24: the magnet is back, on top of these colliders. See "The goal magnet, back" below.
   - Connor 12-05: "remove the ghost objects stuff and actually just use the colliders we made for them to score."
   - Step 1, measured (`PhysicalScoringProbe`, `3e446ad`): the old magnet heights were about half what the colliders give. Every piece counted only through its 3 s pull-in timer.
   - Step 2 (`c43e5b1`, `296612f`): pieces are ContinuousDynamic. A dropped piece is solid to the world at once and passes only through its own robot until clear.
@@ -898,6 +781,33 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       - `PhysicalScoringValidation` 161: a tower bent 8 degrees at two joints, a pin 0.3 into its cup and a pin 0.2 across it are counted.
         - Checked last, on the five-stack: moving pieces and putting them back changes later simulations by more than claim 4's 0.02 allows.
       - 8 mutants, all caught.
+- ✅ **The goal magnet, back** (12-24, `4e0650d`, Connor: "right now its super hard to score, just add it back. It was the thing to make it so that when dropping a stack to a goal it like floats towards it easier"). `GoalStack.StepPull`. Connor drove it 12-26.
+  - It is the old `GoalStackMagnet` (removed in `c97f846`), rebuilt on the measured heights. It replaces the 12-13 gentle pull.
+    - The old magnet's heights were about half the real ones, so a piece only counted when its 3 s timer ran out.
+    - Now a piece counts as soon as it is in: the slowest of 72 test drops after 0.59 s.
+  - **Catch:** a loose piece that nests on the goal's top held piece (a pin over the empty pocket, a cup over a pin, a pin over a cup).
+    - It must be inside a funnel over the next place: 0.25 across at the place, widening to 0.6 at 3.5 above it.
+    - Not caught: flying past (over 3 u/s across or up), falling faster than 20 u/s, tumbling (over 4 rad/s), lying down (over 45 degrees).
+    - Only the lowest loose piece in the funnel is caught, one a step. So a cup on a cup keeps out the pin over it.
+  - **Float:** its sideways speed is taken off. It glides onto the axis and stands up, lifted clear of the rim. Only then does it go down, braked so it lands in its place.
+  - **Hold:** each step it is put back in its place, at most 25 u/s a step. A bump barely shows.
+    - A ram that carries it 1.2 off knocks it, and everything above it, loose. A box at 9 u/s still knocks a stack apart above the hit.
+    - The pin in the pocket is held by the pocket: free within 0.1 across, 6 degrees and its height band. The pieces above stand on it where it is.
+    - A held piece left still is left alone, so the stack falls asleep (costs nothing).
+  - **Ghosting, as before:** held pieces do not collide with the other pieces held on the same goal. Above the pocket pin they have no gravity.
+    - They stay solid to everything else, robots included.
+    - Both come back when the magnet lets go.
+  - **Letting go:** when an intake or claw takes a piece (`GoalStack.ReleaseIfHeld`, called from `IntakePull.Capture` and `ClawGrab.Capture` before they switch its colliders off), when it turns kinematic, or when it is not in after 3 s. Everything above it goes too.
+  - Measured:
+    - dropped 1.5 up, 0.15-0.3 off the axis: 48 of 48 counted (19 with no help, 42 with the gentle pull; `GoalPullProbe.RunBatchSweep`, the 12-13 drops);
+    - lowered onto the rim within AiScore's line-up and let go: 94 of 96 counted, none over 0.038 inside anything (82 with no help; `PhysicalScoringValidation` 7).
+  - Checks: `PhysicalScoringValidation` (180 checks). Claims 1-6 run with the magnet OFF: they check the colliders it takes its places from. Claim 7 is the magnet.
+    - Mutants: 16 of 17 caught. The survivor: the magnet never turning a piece about its own axis. It is a precaution with no measured effect.
+    - Play sessions: AiScore 50/50, MatchPlay 54/54. AiGoalTask fails 2 of 25, the same way twice:
+      - a floor cup pushed 1.01 before the intake had it (limit 1.00);
+      - a third go with no room to back off.
+    - Neither trial is at a goal. An earlier version of the magnet passed it 25/25, so the likely cause is that the magnet changes where the robot is when those trials start. Not proven.
+  - Found on the way, NOT from the pull: claims 4 and 5 were nine and 72 lucky samples. Lowered rigidly onto a rim 0.06-0.12 off and let go, about 1 in 5 ends stuck in a 0.01 wall, pull or no pull; dropped from 3.2, the colliders alone graze a wall 2 in 120. Both are now rates over a spread (claim 4: at least 68 of 96; claim 5: at most 4 of 72, none past 0.05).
 - **Slice 3a: what the goal task plans with** (12-09, `AiPieceProbe`, a probe: it changes nothing in the game).
   - How to run it:
     - census: `-batchmode -quit -executeMethod AiPieceProbe.RunBatchCensus`;
@@ -1179,6 +1089,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - It parks once there is no longer time for the next trip AND the drive to the Midfield after it, unless that one trip still fits and is worth more.
     - With nothing to do it waits, and sets off when the drive and `parkMargin` (3 s) are left.
     - Parked, it stays; pushed out, it drives back in.
+    - Changed 12-24: it now plays on and sets off to get there with 3 s left (see "Connor's match notes").
   - The buzzer now switches off the chooser and all four tasks too (`MatchClock.Buzz`).
   - Full field, one blue robot, a 75 s match: all four Toggles (S, W, N, E) by 44 s, one match load, then parked with 11 s left (the next load did not fit). Blue 68.
     - That was before Toggles became a late-game job (12-13): a Toggle now counts a fifth of its points until 50 s are left.
@@ -1212,6 +1123,8 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 
 - **Following on purpose: a test mode** (12-12, Connor: "make it constant so that once it starts it always pushes against me and just follows me around. Also i want to do it on main field").
   - `AiBlockTask.followOnPurpose`, set by the spawner's Block Opponents box (Add Test AI Robot (Blocks)). Not something the chooser picks.
+  - To try it: open SampleScene (or LiteScene), Tools > RoboSim > AI > Add Test AI Robot (Blocks), Play. Do not save the scene.
+  - It lets go only for the rules: pinned against anything fixed (it backs a tile off after 1 s), your Load Zone, your own alliance goal. Then it follows a tile off.
   - The nearest opponent at the start, then that one for good, carrying or not.
   - Where it stands: nose to the opponent, on the line to the goal it is heading for (the nearest it may guard, along its way).
     - That spot blocked by something fixed (the goal itself, or another goal in between): the nearest clear spot round the opponent, up to 60 degrees either way, the side it took last time first. A push from there still takes the opponent away from the goal.
@@ -1244,6 +1157,109 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - 17 mutants against the session, 15 caught: no follow mode, never pushes, no GG17, touches while keeping off, stands still in hands-off, gives up far away, no SG13, no SG9, the farthest robot, straight through without a route, the narrow pin reading, no turn round anything fixed, no turning further out, other robots ignored, the old back-off.
     - 2 survive, both about getting to the opponent's front: pushing from anywhere on the goal's side (not only within 45 degrees of in front), and no going round first. Blue gets in front and pushes in time either way. Both fixed real failures in the first runs, before the other fixes. On a long approach its route does not steer round robots, so it can bump the opponent before it lines up (the session saw red shoved 3.4 units that way).
   - Known: it pushes the opponent away from one goal, which can be into another (the session pushed red into the blue goal). Against a goal it stops within about a second (GG17 above); pieces on that goal can still be knocked.
+- ✅ **What the AI is thinking, in the Inspector** (12-12): keep the AI Robot Spawner selected while playing. It lists each task's newest lines (why it waits, what it chose). Each task's own Inspector on the AI robot shows its own.
+- ✅ **Full suite at the end of slice 3** (12-12, on `e7a2a84`): 67 passed, 8 failed, and the 8 are the known reds with the same text (GoalEntrapment, MeshRobot, ModelStore 13/50, MovingTurn 1/4, PaintedTape 92, RobotPhysics turn 0.1°, TipOver v3 0.43 g, WheelTyre v1 RS1). All 13 Play sessions green, the chooser (19) and the pin session (8) included.
+  - It ran in two parts: Claude Code stopped the first for low memory after 45 checks, and the other 30 ran by name.
+- ✅ **A 2v2 test match** (12-13, `9f83fe7`, Connor: "a 2v2 match, with 3 ai bots"): a red AI teammate and two blue AI opponents, all three playing a whole match (3g). Connor played it 12-24 (his match notes, below).
+  - To try it: open SampleScene, Tools > RoboSim > AI > Add Test AI Robots (2v2), Play. Select one spawner in the Hierarchy to see its reasons. Do not save the scene.
+  - Where they start (`AddTestAiRobot.AddTwoVsTwo`):
+    - The teammate is asked for 10 along red's wall, on your RIGHT as you look in from your wall (12-26, Connor: "to my right of my starting position is supposed to be a red robot").
+    - No AI robot starts in a Load Zone. Red's South zone covers that end of the wall, so the teammate stands at about 13.0, 15.4: 7.5 to your right, 3 in from the wall.
+    - Blue's first robot is your spot turned half a turn about the middle. Blue's second is the teammate's final spot turned the same way, so it is on blue's driver's right.
+    - A blocked spot moves to the nearest clear one, up to 12 away, and keeps partners at least 8 apart.
+  - Checks: `AiTwoVsTwoSessionValidation.RunBatchValidate` (where they start, both fields, and the plates: 53 checks) and `.RunBatch` (a Play session on the full field, the four for 90 s, with preloads, on the match clock: 17 claims). Both are in `Tools/validate-all.sh`. 12-24: the session is red on the preload claim, on HEAD too (see "Connor's match notes").
+  - Known, and NOT from the preload: in 90 s the three AI robots strike a Toggle about once between them (with preloads 1 strike and 1 score; without, 0 and 0). Four robots crowd the Toggles; nothing shares the work yet (slice 5), and no AI robot steers round another (1e).
+- ✅ **Every robot starts holding a match load** (12-13, `9f83fe7`, Connor: "all bots start with a matchload of their alliance color / yellow ... inside the intake for now, with yellow facing away from the intake"). `MatchPreload`.
+  - Its alliance's pin alone, in its floor intake (the lowest `IntakePull`), lying along the slots, yellow end away from the mouth. The player's robot and every AI robot.
+  - On v3 that lands it yellow UP when scored, its alliance half hidden in the goal. So it is worth 10 only on a goal whose Toggle shows your colour, and 0 at the start: the AI scores the pin once that quadrant's Toggle is its colour. (Before 12-13 it turned a Toggle first; Toggles now count a fifth early.) Flipping it (alliance colour up, 5 points anywhere) is one line in `MatchPreload.Give`.
+  - A robot with no `IntakePull` holds it in its claw instead (12-26, see "Claw robots get their preload" below).
+  - `MatchPreloadSettings.On` (no menu yet) switches it off. The older Play sessions start empty: `HeadlessPlaySession.Begin(name, preload: false)` is the default, and the setting is put back after.
+- ✅ **The AI grabs field stacks** (12-13, `9f83fe7`, Connor: "irl its better to grab a stack").
+  - A standing cup with a pin in it (16 on the full field at the start) is ONE choice for the goal task, fetched by the cup. Priced as both pieces: the pin lands first, turned over, then the cup, turned over.
+  - `IntakePull`: a piece riding in place on the one it catches comes in with it, in the same step (`GoalStack.RidesOn`: in its place, moving with it within 3 u/s). This applies to every robot's intake, the player's too: drive a v3 into a stack and both come in.
+    - Why: the robot tips the stack as it rolls on. At the catch the pin sat 0.01 from its place but moved at 5 u/s, so "at rest" missed it.
+  - `AiScore`: holding two, it lets go ONE AT A TIME, as a driver does. The lift stays still, the bottom piece goes, the next is lowered to its place on it, then let go.
+    - Why: v3 holds pieces 1.5 apart, a cup nests 0.835 above a pin, and IntakePull waits 0.2 s between drops. With the lift rising, the cup left 1.0 above its place and wedged on the pin's tip, leaning 30, for good.
+  - Measured (`AiPieceProbe.RunBatchStacks`): a stack each way up (cup opaque up/down, pin yellow up/down), 4 in all. Each came in whole in one pickup, and each scored both pieces.
+  - Checks:
+    - `AiGoalTaskValidation`: a field stack lands as read, and its cup counts (45 checks).
+    - `AiGoalTaskSessionValidation`, new last part (or `.RunBatchStack` alone): it chooses the stack, takes the pin in the same step as the cup, and one trip puts both in place, counted.
+    - Mutants, all 7 killed. Edit mode: the cup not priced, the stack not landed as read. Session: no ride-along capture, stacks not seen, the bottom piece predicted, the stack not turned over, and the old let-go (lift rising, cup from its slot).
+    - `AiScoreSessionValidation` 50/50, `AiPickupSessionValidation` 36/36, `AiPlaySessionValidation` 23/23 re-run on it.
+  - Knock-on: the lite field's Cup1 has a pin in it, and both now come in together.
+    - AiScore's and AiPickup's sessions fetch Cup1 to score or carry a lone cup, so they take its pin out of play first (the test arranging the field).
+    - So does `AiDriveSessionValidation.RunBatchStuck` before its pickup and score that stick. Without that, the pin would land first on the central goal's pin, and the score was refused (NoGoal) before it could stick. The full suite caught it (1 of 15).
+    - Add Test AI Robot gives the robot a goal for what lands FIRST. For a cup with a pin in it, that is the pin, so an empty goal. Before, it picked a goal topped with a pin, where the pin cannot go, and the score was refused. `AiNavigationValidation` (478) checks the new rule; the old rule fails it.
+- ✅ **Full suite on the 12-13 batch** (12-13): 69 passed, 9 failed, out of 78 entries.
+  - 8 of the 9 are the known reds. RobotPhysics turned 1.0° this time (0.1° before), still far below its 15°. TipOver failed v3's roll-travel check (2.3 against 2, first seen 11-16) where it usually fails the 0.43 g one. Both run edit-mode physics only, where none of batch 2's code runs.
+  - It ran in parts: Claude Code stopped the first for low memory after 34 entries. The rest ran by name in five batches.
+  - The suite caught `AiDriveSessionValidation.RunBatchStuck` (Cup1's pin, above). Fixed, 15/15.
+  - **New red: `AiBlockTaskSessionValidation`**, "with it between, the attacker never got to lower its pin". It fails every run on this code. Green twice that morning, before batch 2.
+    - The gentle pull touched the attacker's pin for 0.13 s as it dropped into the north goal in the unblocked practice score, 25 s before the block part. That small change sends the run down another path.
+    - In that path, the blocker takes 14.9 s to get between (3.5 s before). It pushes the attacker back until the attacker's tail is on the north wall (z = -11.94; this entry said south before). The attacker's side starts 2.15 from that wall. The hold count (GG17) starts, the blocker backs off a tile and keeps hands off for 5 s, and the attacker scores. Before, the attacker's stuck watchdog gave up first.
+    - With the pull switched off, the block claim passed (between in 3.4 s), but the run failed a later claim: the attacker read as heading for its own goal before the shove. So the session is sensitive to small changes at the start.
+    - Connor picked "start the attacker away from the wall" (12-13). Moving it found two real block-task weaknesses:
+      - **Shaking on the spot: FIXED (`31aab4f`).** On the guard spot, turning to face the attacker moves the middle of its wheels 0.44 to 0.6 off the spot. At 0.6 (`onSpotWithin`) it went back to reaching the spot, which turned it the other way. It shook between the two, turn +1 then -1, 36-53 degrees short of facing, for the whole 25 s. 5 runs of 5, from three starts. Very likely what made the 14.9 s above.
+        - Fix: `AiBlockTask.OnSpotSlack` (0.3). Once turning on the spot, it reaches again only past 0.9. Only plain blocking (`Guard`) uses it, so the chooser's blocks change; pin and follow modes don't.
+        - With it: between in 3.5 s from the same start (nose 7 degrees off). `AiBlockTaskValidation` 88/88.
+      - **Going round the blocker: NOT fixed, Connor's call.** In open floor the attacker (AiScore) drives round the blocker. While it does, its velocity points at red's own alliance goal, so the heading guess (`HeadingFor`) reads it as going there. The task leaves it alone (SG9) and drops the block. Reading the north goal again, the attacker is too near to get between ("block over"), and it scores. Against the wall it had no room to go round. The pull-off run above failed on the same misread.
+      - Starts tried: (-4, -3.5) touched nose to nose on the spot (11.8 from the goal is needed; a v3 reaches 2.71 ahead); (-5.8, -6.06) stalled like the others. The session now starts it at (-5.5, -3.5): its side 6.6 off the north wall.
+      - Also seen once with the fix: the shove glanced off (the blocker slid past the attacker, 7.2, turned 154). After part 2 failed, so not yet known whether it is linked to the fix.
+- ✅ **Toggles are a late-game job** (12-13, `a2bae6d`, Connor: "toggle play is more towards the end because if you do at the beginning then the opponents could toggle them as well and just waste time where you could score more").
+  - Why it always went for Toggles: on the full field a Toggle offered 10 in 10.5 s (0.95 a second) at the start, a goal trip 5 in 18.3 s (0.27). Nothing allowed for a Toggle counting only at the buzzer.
+  - Now the Toggle task offers the chooser a SHARE of a Toggle's points (`AiToggleTask.ShareAt`):
+    - a fifth (`earlyShare` 0.2) until 50 s are left on the match clock (`lateFrom`);
+    - rising in a straight line to all of it at 30 s left (`fullFrom`);
+    - a fifth all the time with the Match Timer off: there is no late game.
+  - Which Toggle it picks does not change, only how a Toggle compares with scoring, matchloads and blocking. A Toggle is still a trip when nothing else is worth one.
+  - With those 2v2 offers: at the start the Toggle counts 0.19 a second, so it takes the goal trip. It takes the Toggle from about 48 s left.
+  - The reasons say so: "the East Toggle (counted at 20%: no match clock): 2.0 in 10.5 s (0.19 a second)".
+  - To tune it: the AI robot's `AiToggleTask` > When in the match, during Play. It goes back to the defaults next Play.
+  - Checks: `AiToggleTaskValidation` 54 (16 new).
+    - The share at 8 times, never falling as the match runs down, and the edges.
+    - With the 2v2 offers, the chooser takes the goal trip at the start and with no clock, and the Toggle with 35 s left.
+    - On SampleScene, `Price` counts the share with no clock (0.2) and with 40 s left (0.6), against 10 s left: the West Toggle, 10 in 9.2 s.
+    - Mutants, all 6 caught: always all of it (the old way); the ramp turned round; no clock counted as the end; `Price` not counting the share; counting it in points a second but not in points; an early share of 0.3.
+    - `AiChooserSessionValidation` 19/19 on it. On the lite field (no clock) it still sets the North Toggle first: 0.15 a second against the goal task's 0.12, a thin margin, because the lite field's only goal trip is 40 s long.
+    - Not run: the 2v2 session. Nothing yet watches the AI turn Toggles late in a timed match on the full field: Connor driving it is that check.
+    - The first try of the `Price` check used a hidden test clock, and `FindAnyObjectByType` skips hidden objects, so the task never saw it. The check failed on it, as it should. The test clock is a plain object now.
+- ✅ **Connor's match notes** (12-24, `9ce1ec1`). Connor drove them 12-26.
+  - **The Midfield at the very end.** Connor: "they go to the middle way to early. like they should only really try last 2-3 seconds".
+    - Why: it parked as soon as the next trip plus the drive in no longer fitted. With an 18 s trip that was 25 s before the end.
+    - Now (`AiChooser`) it plays on, and sets off to get there with `arriveWith` (3 s) left: when the clock is down to the drive in plus 3 s (`ShouldPark`).
+    - Before then it starts no trip that would not be over by then (`FitsBeforeParking`, `KeepFitting`). A score or a load cannot be stopped half way. Blocking can, so it may block to the last moment.
+    - With nothing that fits, it waits just outside the Midfield (`readyDepth` 9.5 from the middle), so the drive in is short (`Readying`, "waiting by the Midfield").
+    - At the time to set off it still takes one more trip if it fits before the buzzer and pays more than parking. That was the rule before too.
+  - **No blocking at an alliance goal.** Connor: "they cannot block bots that are in the alliance goal area ... if there is someone scoring on alliance goals or near that area, they cannot block".
+    - The manual (SG9) protects alliance goals from any interaction, "strategically covering the Goal" among them. It names no area. The area is our reading.
+    - `AiBlockTask.allianceGoalArea` (6.5): an opponent with the middle of its wheels that near its own alliance goal is left alone, whatever goal it seems to head for. A v3 lines up to score 5.3 out.
+    - No guard spot that near one either (before, only follow mode had that rule).
+    - Looked at every step while blocking, not only every 0.5 s. Touching one that comes there, it backs a tile off.
+    - Before, it only let go of an opponent it read as HEADING for its alliance goal. The go-round misread (above) still stands.
+  - **Name plates.** Connor: "give them maybe a nametag above them ... just generate random numbers and letters for now".
+    - `RobotNamePlate`: a plate over every robot on the field, the player's too, in its alliance's colour (the score panels' red and blue), with a made-up team number like 654V.
+    - 1 to 5 digits (mostly 3 to 5) and a letter. No two plates share one.
+    - It floats 1.2 over the robot's highest point, rises with a lift, faces the camera, and keeps its size on screen past 30 units away.
+    - Hidden on the robot the follow camera is behind: there it would sit in the middle of the view.
+    - It is not part of the robot: its own object, made by `RobotAlliance.Set`, only in Play. Nothing that measures a robot sees it, and no scene is saved with it.
+  - **Load Zones: the opponent and the teammate.** Connor: "i think the opponent was tryint to matchload from the red side matchloads ... If it was me teammate, they shouldn't get in my way and do something else".
+    - The matchload task only ever used its own alliance's loaders. But the goal task fetched any loose piece, one lying at the other alliance's loader too. That looks like matchloading from it.
+    - `AiLoadZones` (new): every task reads the Load Zones the same way.
+    - The goal task never fetches a piece in the other alliance's Load Zone. The manual (SG13) lets a robot pass through, or retrieve a piece "momentarily", but never take from their loader. We keep out altogether.
+    - A teammate leaves your Load Zone to you: no piece fetched from a Load Zone of ours that another robot of ours is in.
+    - The matchload task skips a loader with another robot in its Load Zone (`InTheWay`). If one gets there while it is on its way or lining up, it leaves it and chooses again ("leaving it to them").
+    - So with you at a red loader, the red AI uses the other one, or does something else.
+  - Checks (12-24):
+    - Edit mode, all pass: `AiChooserValidation` 99, `AiLoadTaskValidation` 85, `AiTwoVsTwoSessionValidation.RunBatchValidate` 48, `AiBlockTaskValidation` 88, `AiGoalTaskValidation` 45.
+      - New: the end-of-match table and what fits before setting off; fetching from a Load Zone (8 cases); every loader's zone is its own alliance's; team numbers; plates red and blue; no plate outside Play.
+    - `AiChooserSessionValidation` 23/23. New: an attacker at its own alliance goal is never blocked; waits outside the Midfield, sets off at drive + 3 s (it did with 4.0 s left, drive 1.0), in with 3.6 s left.
+    - `AiTwoVsTwoSessionValidation.RunBatch` 16/17. The session now stands you in a red Load Zone and runs the match clock. New and green: plates on all four (yours hidden behind the follow camera), the teammate never at your loader, nobody in blue's zone, no blocking at an alliance goal, nobody set off early.
+      - The red: Blue 2 loses its preload. Its pin misses into GoalBlueEast's empty pocket while Blue 1 scores on the same goal beside it.
+      - NOT from these changes: HEAD (`4e0650d`) fails the same way, at the same times. The session last passed on 12-13, before the Toggle share (`a2bae6d`) and the magnet (`4e0650d`).
+    - Mutants: 12 of 15 caught.
+      - Caught: the old park rule; fits ignoring the drive; the block not kept; filtering at set-off; no waiting by the Midfield; the other alliance's zone allowed; the teammate ignored; no SG9 area in `Assess`; plates hidden, on the robot, made outside Play; leading zeros.
+      - Survived, nothing reaches them: `Decide` not using the filter (no long trip is on offer near the end in either session); the per-step SG9 check in `Guard` (`Assess` already lets go within 0.5 s); the loader in the way (the teammate preferred RedNorth anyway).
+      - Not run: the goal task fetching anywhere. No AI picks up a floor piece in the 2v2 run, so no session claim can see it.
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
@@ -1251,14 +1267,20 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - 🔨 The match loaders still guess their side from the transform (`MatchLoaderController.AllianceSign`). `RobotAlliance` does not reach them.
   - 🔨 Conduct rules: protected alliance goals (SG9), the possession limit (SG6). Nothing enforces them on a player.
     - The AI keeps SG9 itself: `AiGoalValue.MayScoreOn` (3b). SG6: Connor, 12-09, "2 is fine", which is all v3 holds.
-- 🔨 **Multi-robot spawning.** `RobotSpawner` spawns ONE robot (plus the one-robot test fixture above).
-  - Needed: 4 start poses, alliance per slot, AI vs human per slot.
-  - Reuse `RobotSpawner.Watching` (one watcher per robot) for footprint placement and fall recovery.
-- 🔨 **AI brain** — everything in Layers 1, 3 and 4 below. Layer 2 (getting there) is built, less the list under it.
+- 🔨 **AI robots in the game** (slice 4). `RobotSpawner` spawns ONE robot, the player's. AI robots come only from the Editor's test menus.
+  - What exists, Editor only: `AddTestAiRobot.AddTwoVsTwo` finds the 4 start spots (see "A 2v2 test match" in BUILT).
+    - The teammate is on the driver's right. Blue is the point mirror. No robot starts in a Load Zone. A blocked spot moves to the nearest clear one.
+    - Each AI robot is an `AiRobotSpawner`, which makes its own `RobotSpawner.Watching` for placement and fall recovery.
+    - Alliances (`RobotAlliance.Set`), preloads (`MatchPreload`) and name plates (`RobotNamePlate`) already work for every robot.
+  - Needed: Home's Match makes the three AI robots at runtime, from the same spots. Skills stays one robot (`SkillsSetup` already switches AI spawners off).
+  - Open for Connor: Match always a 2v2, or a choice on Home (alone, 1v1, 2v2)? AI robots in free driving (Match Timer off) too?
+  - A saved field scene must still never hold a test spawner: it would ship.
+- 🔨 **AI brain**: Layers 1 (assignment) and 4 (tuning) below. Layer 3 (the tasks) is built (slice 3). Layer 2 (getting there) is built, less the list under it.
 - 🔨 **Difficulty knobs + UI** (Communication etc.) and presets on a settings screen.
 - 🔨 **Headless self-play runner** in batch mode, for SPSA and for regression tests.
-  - Proven possible: `AiPlaySessionValidation` already runs a real Play session headless.
-- 🔨 **Keybinds** (Connor 12-26: "setting up keybinds so they can map whichever button they want to be each of the buttons on screen"). Build order 8.
+  - Proven possible: `AiTwoVsTwoSessionValidation.RunBatch` already runs four robots for 90 s on the full field, headless, on the match clock.
+  - Missing: running many matches in a row, and reading the score margin out of each.
+- 🔨 **Keybinds** (Connor 12-26: "setting up keybinds so they can map whichever button they want to be each of the buttons on screen"). Build order 10.
   - On Home's Controls tab, beside Configure Controller: a key for each of the 2 sticks' directions, the 12 buttons, and Match Load.
   - Today's keys are fixed in `RobotControls.inputactions`: W/S, A/D, 1 to 4, the arrows, Q, C, Z, E.
     - R (Match Load) is hard-coded in `MatchLoadButton.Update`. It becomes an action, so it can be rebound too.
@@ -1267,14 +1289,14 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Check: `AiInputIsolationValidation` still finds no route from the controls into an AI robot.
   - Open for Connor: one set for every robot, or one per robot like the button map (`ButtonMap_<robotId>`)? Game-controller buttons too, or keys only?
   - It needs nothing from the AI, so it can be built at any time.
-- 🔨 **Macros** (Connor 12-26: "so that the user can code what buttons to do"). Build order 9, after keybinds.
+- 🔨 **Macros** (Connor 12-26: "so that the user can code what buttons to do"). Build order 11, after keybinds.
   - A macro is a timed list: which of the 12 buttons go down and up, and where the sticks are, over time.
   - A key or button plays it, so it needs keybinds first.
   - It plays through the virtual gamepad the on-screen controls write (`OnScreenButton`, `<Gamepad>/...`).
     - So it reaches only the player's robot, the way a thumb does, and the AI input isolation still holds.
   - It is driver control: the pause and the buzzer switch it off with every other control.
   - Open for Connor: made by recording a run, or by editing the list, or both?
-- 🔨 **Autonomous planner** (Connor 12-26: "so that in the future users can sort of block code their autonomous"). First under Build order 11.
+- 🔨 **Autonomous planner** (Connor 12-26: "so that in the future users can sort of block code their autonomous"). First part of slice 9 (Build order 9).
   - The player lines up blocks, and their robot runs them in the 15 s autonomous (built 12-26 as driver control).
   - The blocks are the AI's built skills:
     - drive to a point (A* and `AiDriver`);
@@ -1301,7 +1323,20 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - `MatchScoreboard.Red` / `Blue`, `Goals` (each goal's points), `TallyFor(alliance)`.
   - `MatchClock.State` (Off / Autonomous / Pause / Running / Buzzed / Final), `Remaining` (to the buzzer), `PhaseRemaining`, `StartMatch(autonomous, driver)`, `StartSkills(seconds)`, `Supply`.
   - `RobotAlliance.Of(robot)`, `FieldLayout` (quadrants, their goals and Toggle, the Midfield), `MatchRules.ScoreGoal`.
+  - The pause: `MatchClock` holds every robot and AI chooser, and gives them back after. `MatchClock.Current` and `LoadsOpen` are static.
+  - Match loads left: `MatchClock.Supply` (`MatchLoadSupply`, null in free driving). Match or Skills: `GameModeSettings.Current`.
 - Robot-vs-robot collision works: self-collision is muted per robot root (`IgnoreRobotSelfCollision`).
+- A pinned piece (against a wall or a goal's outside) is 30 times heavier against robots (`PieceContactMass`, 12-26). A free piece, or one sitting in a goal, is not.
+- The AI (slices 1 to 3), all in `Assets/Scripts/Ai/`. `AiRobot.MakeAi` gives every AI robot all of them:
+  - `AiDriver` (`DriveTo`, `Reach`, `Swing`, the stuck watchdog), `AiNavGrid`, `AiPurePursuit`.
+  - `AiPickup`, `AiScore` (one piece or two, one at a time).
+  - The four tasks: `AiGoalTask` (with `AiGoalChoice`, `AiGoalValue`), `AiToggleTask`, `AiLoadTask`, `AiBlockTask`.
+  - `AiChooser`. Each task answers it through `AiChooser.ITask`:
+    - `Price()`: an `Offer` (points a second, points, seconds, what, in words);
+    - `MayStop`, `Idle`, `Begin(forget)`, `Stop()`.
+  - `AiLoadZones`: the Load Zones, who is in them, where a robot may fetch (`MayFetchAt`).
+- Every robot, AI or not: `RobotAlliance.Set` (alliance and name plate), `MatchPreload.Give`.
+- Tests: `HeadlessPlaySession` (a real Play session headless; `EachStep` samples every physics step), `AddTestAiRobot` (the test spawners, the 2v2 spots).
 - There are almost no singletons.
 
 ## Step 0 — Foundations
@@ -1310,20 +1345,38 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - ✅ Test: the player still works after the AI robot is destroyed.
   - Both pass in `AiPlaySessionValidation`. Still worth one drive by hand.
 - ✅ Alliances, match clock, score counter (slice 2, see BUILT).
-- Multi-robot spawning.
+- 🔨 Multi-robot spawning in the game: slice 4 (see STILL TO BUILD, "AI robots in the game").
 - ✅ The AI controller runs before `RobotMotorController.FixedUpdate` (`AiDriver`, order −10), or its commands land one step late.
-- Check: the v3 prefab's robotId is `ryan-cascaderobot`, not `654v-v3` — intended?
+- ✅ The v3 prefab's robotId is `ryan-cascaderobot`, not `654v-v3`: intended (Connor, 11-28).
 
-## Layer 1 — Assigning tasks (Hungarian)
-- Task slots: score, matchload, Toggle, goal, block-X. Repeatable tasks get several slots.
-- Cost(robot, slot) = travel time (A* length / speed) − task value × weight + knob terms.
-  - Task value comes from the score counter (`MatchScoreboard`, `MatchRules`) + game state.
-- Commitment bonus: never switch tasks for a small gain.
-  - Replan ~2 Hz and whenever a task completes.
+## Layer 1 — Assigning tasks (Hungarian) — slice 5
+- What it replaces: each AI robot's `AiChooser` picks for itself (3g). Two robots of one alliance can choose the same thing.
+  - Seen in the 2v2 (12-13): the three AI robots crowd the same Toggles, about one strike between them in 90 s.
+  - Seen 12-24: Blue 1 and Blue 2 at one goal at once. Blue 2's preload missed into the empty pocket beside Blue 1's. Cause not proven.
+- What slice 3 gives it:
+  - Every task already finds its own best option and prices it in points a second (`Price()`, an `Offer`). The travel is in its seconds.
+  - So a robot's worth for a slot is that slot's points a second. The old "travel − value × weight" is not needed. The weights (Layer 4) scale each task's points.
+  - Never stop a task halfway (`MayStop`). A score or a load cannot be stopped once begun; a block can.
+    - `AiScore.Cancel` does nothing once it is leaving the goal: wait for `Busy` to clear (3c).
+  - The commitment bonus is built: the task a robot is doing counts `keepBonus` (30%) more.
+  - The end of the match stays each robot's own (12-24): set off to get there with `arriveWith` (3 s) left, and only trips that fit before then.
+    - The Midfield is not one robot's slot: every robot there scores 8.
+- Slots, one for each thing only one robot should do at once:
+  - each goal-task trip (a piece or a stack, to a goal), with one robot at a goal at a time;
+  - each Toggle;
+  - each loader. The Load Zone rules already keep a teammate off yours (`AiLoadZones`, the load task's `InTheWay`);
+  - each opponent to block. Follow and pin are test modes, not slots.
+- What asking costs (measured 12-12, Mac editor, full field):
+  - goal task 15-47 ms a price, matchload 11-38, Toggle 2.6-10, block 3-7;
+  - the chooser asks ONE task a physics step: 7.4 ms on average, 33 ms the worst step.
+  - Assignment needs more than each robot's best: its next best too, for when a teammate takes the best. Each task gives its top few from the same reading, not one.
+  - Two AI robots on an alliance ask twice as much. Keep to one price a step per alliance, and share what both read (the loose pieces, the route floods from each goal).
+- Replan every 2 s (`priceEvery`), every 0.5 s for blocking (`lookEvery`), and at once when a task ends. Move only robots whose task `MayStop`.
 - AI ally:
-  - Estimate the human's task from heading/velocity.
-  - Put the human in as a FIXED row; take the best of what's left.
-- With 2–3 robots, brute force gives the same answer; the cost-matrix setup is what matters.
+  - Put the human in as a FIXED row: guess the human's task, then give the ally the best of what is left.
+  - Heading and velocity alone misread a robot driving round something: the block task's `HeadingFor` dropped a block that way (12-13). Use where it has been going over a second or two, and what it holds.
+  - Already built: the teammate leaves your Load Zone and your loader to you (12-24).
+- With 2 robots per alliance, brute force gives the same answer as Hungarian. Red has one AI robot plus the human row; blue has two AI robots. Getting the slots right is what matters.
 
 ## Communication knob (opponent coordination)
 - Each opponent runs ITS OWN assignment.
@@ -1334,6 +1387,8 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - A don't-duplicate penalty scales with comm.
 - Easy (comm = 0): no teammate row.
   - Each robot picks the best task for itself; they can chase the same cup.
+  - This is how every AI robot plays today: each chooser is on its own.
+- Medium's guess from watching has the same trap as the ally's: a robot driving round something looks as if it heads somewhere else.
 
 ## Other knobs (proposed — to cut or keep)
 - Aggression: blocking weight.
@@ -1342,19 +1397,30 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - Ally awareness: how well the ally reads the human.
 - Presets Easy/Medium/Hard fill in all the knobs; Custom shows them.
   - Open question: are raw knobs shown to players, or only presets?
+- Numbers that already exist, on each AI robot's components in the Inspector. They are weights for Layer 4, not difficulty knobs:
+  - `AiToggleTask`: `earlyShare` 0.2 of a Toggle's points until `lateFrom` 50 s left, all of it from `fullFrom` 30 s.
+  - `AiChooser`: `keepBonus` 0.3, `arriveWith` 3 s, `readyDepth` 9.5, `priceEvery` 2 s, `lookEvery` 0.5 s.
+  - `AiBlockTask`: `allianceGoalArea` 6.5, `pinSeconds` 1.3 (pin mode only).
+  - They go back to their defaults at the next Play.
 
 ## Layer 2 — Getting there (A* + pure pursuit)
 - ✅ Built in slice 1b: see BUILT. What it does NOT do yet:
-  - 🔨 Other robots are not obstacles. An AI robot drives straight into the player's, and shoves it (14 units, measured in 1e).
+  - 🔨 Other robots are not obstacles (slice 4, first). An AI robot drives straight into the player's, and shoves it (14 units, measured in 1e).
     - Planned: other robots as moving cost zones.
+    - Where it shows since: a follow-mode blocker on a long approach bumped the robot it was after 3.4 units before lining up (12-13). In the 2v2, four robots crowd the same Toggles.
+    - Already round robots, without the grid: the block task's guard spot counts every other robot as in the way (`ClearFor`, 12-13).
+    - v3 reaches 2.58 ahead, 2.84 behind and 1.79 to each side of the middle of its wheels. It cannot turn on the spot beside another robot.
   - 🔨 The route is not re-planned as pieces get knocked about.
     - It plans on `DriveTo`, when it is 2.5 units off its route, and after a turn on the spot.
+  - 🔨 Loose pieces only cost, they never block. A blocker sat wedged on loose pins just off its guard spot for all 15 s of a trial (`AiFollowSession`, 12-27).
+    - Near the opponent the block task drives straight, with no route, unless something fixed is in the way.
+    - Since 12-26 a piece pinned against a wall or a goal's outside is 30 times heavier against robots (`PieceContactMass`). The AI cannot shove it away as it once could. A pinned piece may need to count as fixed. Not measured.
   - The TARGET cup is still priced like any other piece. It turned out not to matter (slice 1c):
     - A route to a priced cup still ends ON the cup. Checked on both fields.
     - And the robot stops 4.3 units short of it, outside the cup's own 2.2-unit cost ring.
   - ✅ Stuck watchdog (slice 1e): no progress for 2 s → back up, mark the spot, plan again. See BUILT.
-    - 🔨 A robot that ends Stuck just sits there. Nothing above it asks what next.
-  - 🔨 Each AI robot builds its own grid (about 5000 PhysX queries, once). Share one when there are three.
+    - ✅ A robot that ends Stuck no longer just sits. Its task leaves that piece or goal alone for a while and chooses again (3c). A task with nothing left makes the chooser ask all four again (3g).
+  - 🔨 Each AI robot builds its own grid (about 5000 PhysX queries, once, in `AiDriver`). The 2v2 builds three. Share one (slice 4).
 - Tried and taken out (11-24): an exact answer per cell — ask PhysX whether anything is within the robot's radius of the cell's middle.
   - Same run, only that changed: the robot passed the central goal 0.69 units clear instead of 1.00. Nothing else moved.
   - The goal-to-wall gaps were open either way. Not worth the code.
@@ -1377,7 +1443,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - So `DriveTo` has no "finish facing this way". Come in along the line you want to end up on.
     - And the driver plans again after any turn on the spot.
 
-## Layer 3 — Doing the task (per-task controllers — the biggest chunk of work)
+## Layer 3 — Doing the task (per-task controllers) — ✅ built in slice 3
 - A* gets a robot NEAR a task, not lined up with it. Each task needs its own finishing controller.
   - `AiDriver` stops within 0.4–0.6 units of its point, pointing along the last leg of its route.
   - To arrive standing back from something: `AiDriver.DriveTo(point, stopShort)`.
@@ -1393,7 +1459,9 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Its front corner swings 3.1 units out from the middle of its wheels.
     - Cup 2.6 units to its right: knocked 2.2 units (1c), 2.25 to 2.44 (3c control). Backed off first: pushed 0.16.
   - 🔨 A piece against a wall or a goal: untested. The reach drives straight at it through whatever is there.
-    - The lite field has three cups 0.42 units from the west wall.
+    - The lite field has three cups 0.42 units from the west wall. The goal task never reached them (3c): no clear way in.
+    - Since 12-26 such a piece is 30 times heavier against robots (`PieceContactMass`), intakes included. Taking one off a wall may be harder. Untested.
+  - 🔨 Two floor-pickup trials in `AiGoalTaskSession` fail since the magnet came back (12-24): a cup pushed 1.01 before the intake had it (limit 1.00), and no room to back off. Likely the magnet changes where those trials start. Not proven.
   - ✅ It does not choose a piece. `AiGoalTask` does (3c).
   - 🔨 Whatever else lies in the last 3 units is driven through, and grabbed too if the intake has room (v3's holds 2).
     - `AiGoalTask` only chooses a piece with a clear way in (3c). Something knocked into the path on the way is still driven through.
@@ -1402,11 +1470,12 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - ✅ No second try after a miss or an OffTarget. `AiGoalTask` chooses again from where the piece fell (3c).
   - Its `Cancel` does nothing once it is leaving the goal: it finishes leaving and stowing, still driving. Wait for `Busy` to clear (3c).
   - 🔨 It backs in through whatever is standing between it and the goal.
-  - 🔨 It scores cups, which are worth 0 (SC3). Slice 3 has to score pins.
+  - ✅ It scored only cups, worth 0 (SC3). It scores pins now, the right way up (3c).
     - ✅ What each piece is worth on each goal, and which way up it must land for that: `AiGoalValue` (3b).
     - A cup is Placed only on a Placed pin, and a pin goes in first (SC2). So a goal starts with a pin.
     - Which way up matters: a cup's opaque half hides the pin half inside it.
-  - 🔨 Two pieces in the scoring intake at once: written for (it lets go until empty and asks the goal about each), never run.
+  - ✅ Two pieces in the scoring intake at once: run 12-13 with field stacks. It lets them go one at a time, the second lowered onto the first's place.
+  - 🔨 Two robots at one goal at once: Blue 2's preload missed into the empty pocket beside Blue 1's (2v2, 12-24). Slice 5 should send one robot to a goal at a time.
   - ✅ Pins: run in slice 3a (12-09), 5 ways, all picked up and scored. Which end lands down: see "Slice 3a" in BUILT.
   - ✅ If it is asked while nearer the goal than about 4 units, its first turn can clip the goal. `AiGoalTask` backs off first (3c). Seen once (0.8 units forward), not claimed by a check.
   - 🔨 A missed cup can roll under the robot's tail. The lift then comes down on it and the run ends Stuck, lift not quite down (seen 11-27).
@@ -1447,74 +1516,89 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - It pulls away BEFORE the cascade comes down. Lowered in place, the intake comes down on what it just dropped.
       - Seen in the first measuring run: let go over open floor and lowered where it stood, the mechanism sat on the cup.
 - All four controllers are built: goal (slice 3c), Toggle (3d), matchload (3e), block (3f). Choosing between them is 3g.
+- 🔨 Block task, still open:
+  - An attacker driving round the blocker reads as heading for its own alliance goal (`HeadingFor`, SG9), and the block is dropped (`AiBlockTaskSession`, red since 12-13). Connor's call: fix the heading guess while blocking, start against the wall again, or leave it.
+  - Pinning and Holding readings: deferred by Connor (12-12).
 
-## Layer 4 — Tuning the weights (gradient descent, OFFLINE, via SPSA)
+## Layer 4 — Tuning the weights (gradient descent, OFFLINE, via SPSA) — slice 8
 - Weights: ~10–20 numbers, each a task value × a game-state factor.
   - Factors: time left, score difference, pieces held, pieces left.
   - Needs the score counter + match clock, both built in slice 2 (`MatchScoreboard.Red/Blue`, `MatchClock.Remaining`).
+  - Some exist already, set by hand (see "Other knobs"). The Toggle share is the first factor of time left (12-13).
 - SPSA = gradient descent with an estimated slope:
   - Nudge all weights at once.
   - Run two batches of matches (+nudge and −nudge).
   - Step toward the better result.
   - 2 batches per step regardless of weight count; tolerates noisy scores.
 - Objective: average score margin over 🔨 headless self-play matches.
+  - The 2v2 session already plays four robots for 90 s headless (see STILL TO BUILD, "Headless self-play runner").
+- Matches are noisy, so batches must be big enough. Run to run on the same code:
+  - the field settles differently with load order (no enhanced determinism);
+  - the pinned-piece rule runs on physics worker threads: v2's stuck count read 2 to 6 of 16 (12-27);
+  - a small change early sends a session down another path (the 12-13 block session).
+  - The 2v2 run was nearly the same twice (12-24). How big a batch must be is not measured.
 - Knobs are INPUTS, not tuned.
   - Each training match draws random knob values, so the weights work at every difficulty.
   - Otherwise SPSA just learns "turn communication up".
 - Ship fixed weights. Nothing is learned during a match.
 - Hand-tune first; SPSA is the last layer.
-- Unknown until measured: how much faster than real time a headless match runs.
+- Unknown until measured: how much faster than real time a headless match runs. A Play session today takes 2 to 3 minutes on this Mac, start-up included.
 
 ## Performance
 - The iPhone 13 already misses 60 fps with ONE robot.
   - LiteScene 22 ms; Serious heat → 30 fps. See `Docs/Device-Performance.md`.
-- Gate 1 (slice 1f): measure 2 robots. 🔨 Connor, on the phone. Rewritten 12-02: `ai-slice1` is merged and gone, and main's LiteScene has no AI robot.
-  - What it measures: one player robot against one player robot plus one AI v3, on the same build, same phone, same drive.
-    - Not against the September table: the field was decimated since.
-  - On the phone, for both runs:
-    - Follow "Before each run" and "Turning it on" in `Docs/Device-Performance.md`.
-    - Settings ▸ Robot: Lite Field ON, **Match Timer OFF**. With it on, the buzzer stops everything 2:03 in.
-  - Run A, ONE robot (main as it is):
-    - Build main to the iPhone 13 the usual way. Nothing to change first.
-    - Do run 4 in `Docs/Device-Performance.md`: Drive, 10 minutes of normal driving.
-  - Let the phone cool until the readout says `Heat Nominal` again.
-  - Run B, TWO robots:
-    - In the Editor, open LiteScene.
-    - Tools ▸ RoboSim ▸ AI ▸ **Add Test AI Robot**. It goes in opposite your spawn, already given a cup, a goal and a spot to drive to.
-    - **Save the scene** (Cmd+S). A build takes scenes from disk, so an unsaved robot is not in it.
-    - Build to the iPhone 13 again, and do run 4 again, driving the same way.
-    - The AI robot fetches its cup and scores in about the first 15 s, then parks. It is still simulated and drawn for the rest.
-    - Keep clear of it in those 15 s: it does not steer round a robot, and it rams a parked one.
-  - Afterwards, put LiteScene back. Don't save it again; close Unity or open another scene, then run:
-    - `git restore Assets/Scenes/LiteScene.unity`
-  - Send me both logs (Files ▸ On My iPhone ▸ RoboSimL ▸ Performance, AirDrop). I'll compare:
-    - `cpu_main_ms`: a second robot is a second set of physics.
-    - `gpu_ms`: a second robot to draw.
-    - Both in the first 2.5 minutes, while the phone is cool. And how long each run takes to reach `Serious` (it was 4:10 in September).
-- Gate 2 (before assignment): measure 4 v3s.
-- If it doesn't fit, make the AI robots lighter BEFORE writing more AI.
-  - Options: decimated meshes (see `3b9897e`) or fewer physics parts.
+  - The lite field is out of the game since 12-26, so the phone always runs the full field now. It costs more than the 22 ms.
+- Gate 1 (slice 1f, 2 robots) was never run. Gate 2 (4 robots) comes before assignment. Both are Connor's, on the phone.
+  - Best done together, once slice 4 puts AI robots in the game: one build, then the same drive alone and in a 2v2.
+  - Before slice 4 it can be done with the Editor's test menu. A build takes scenes from disk, so the scene must be saved for it:
+    - follow "Before each run" and "Turning it on" in `Docs/Device-Performance.md`;
+    - Settings ▸ Robot: **Match Timer OFF**. With it on, the buzzer stops everything 2:03 in;
+    - run A, alone: build main to the iPhone 13 as usual. Tap Match, and do run 4 (10 minutes of normal driving);
+    - let the phone cool until the readout says `Heat Nominal` again;
+    - run B, four robots: open SampleScene, Tools ▸ RoboSim ▸ AI ▸ Add Test AI Robots (2v2), save the scene (Cmd+S), build, and do run 4 again the same way;
+    - afterwards put SampleScene back. Close Unity or open another scene first, then `git restore Assets/Scenes/SampleScene.unity`.
+    - Keep clear of the AI robots: they do not steer round a robot.
+  - Compare the two runs with each other, not with the September table: the field was decimated since.
+  - Send both logs (Files ▸ On My iPhone ▸ RoboSimL ▸ Performance, AirDrop). Compared:
+    - `cpu_main_ms`: each robot is another set of physics, and each AI robot asks its tasks for prices;
+    - `gpu_ms`: each robot is more to draw;
+    - both in the first 2.5 minutes, while the phone is cool, and how long each run takes to reach `Serious` (it was 4:10 in September).
+- The AI's own cost (Mac editor, full field, 12-12): one AI robot's chooser averages 7.4 ms a price, 33 ms the worst step, one task a step.
+  - Three AI robots ask three times as much. Their prices must not land on the same step.
+  - Each builds its own grid (about 5000 PhysX queries, once at the start).
+- If four don't fit, make the AI robots lighter BEFORE writing more AI.
+  - Options: decimated meshes (see `3b9897e`), fewer physics parts, fewer or cheaper prices.
 
 ## Build order
-1. **Slice 1 — one AI v3 scores on its own:**
+Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from the AI and come after the nine (12-27).
+1. ✅ **Slice 1 — one AI v3 scores on its own:**
    1. ✅ Input isolation + Reverse Drive fix + spawn a second v3. Test: the player is unaffected.
    2. ✅ Drive to a fixed point with pure pursuit; then add A*.
    3. ✅ Pick up one cup.
    4. ✅ Handoff → line up → raise → back in → outtake → leave → stow.
    5. ✅ Stuck watchdog.
-   6. Measure 2 robots on the iPhone 13. (Connor, on the phone: see Performance.)
+   6. Measure 2 robots on the iPhone 13. Never run: folded into slice 4's phone gate.
 2. ✅ Score counter + match clock + alliances (slice 2, 2a to 2g).
-3. The remaining task controllers (matchload, Toggle, goal, block).
-4. 4-robot spawning + perf Gate 2.
-5. Opponent assignment with the Communication knob.
+3. ✅ The task controllers and a chooser for one robot (slice 3, 3a to 3g, 12-09 to 12-12).
+   - Since: the 2v2 test match, preloads, field stacks, late Toggles (12-13); Connor's match notes (12-24).
+4. **Slice 4 — four robots in a real match:**
+   1. AI robots in the game: Home's Match spawns you, a teammate on your right and two opponents, from the 2v2 spots. Skills stays one robot.
+      - Open for Connor: always a 2v2, or a choice on Home? AI robots in free driving too?
+   2. Other robots as moving cost zones (Layer 2). One shared grid. The blocker's wedge on loose pins.
+   3. Perf Gate 2 on the phone (with Gate 1): alone, then four.
+      - If four don't fit: lighter AI robots first.
+5. **Slice 5 — assignment (Hungarian) with the Communication knob** (Layer 1).
+   - Replaces each robot's own pick (`AiChooser`). Slots: each trip, Toggle, loader and opponent; one robot at a goal at a time.
+   - Prices allow for the other robots (an opponent nearer, a teammate already going).
+   - Could go before slice 4: the Editor's 2v2 already has four robots to build it on.
 6. AI ally working around the human.
 7. Other knobs + presets + settings UI.
-8. Keybinds, on the same Controls tab (see STILL TO BUILD). It needs nothing from the AI, so it can move earlier.
-9. Macros, each played by a keybind.
-10. 🔨 Headless self-play runner → SPSA tuning.
-11. Autonomous period (the 15 s period is built, 12-26, as driver control):
+8. 🔨 Headless self-play runner → SPSA tuning.
+9. Autonomous (the 15 s period is built, 12-26, as driver control):
    1. The autonomous planner: block-coded routines from the AI's skills.
    2. The AI's own routines, written with the planner, and the Autonomous Bonus (12).
+10. Keybinds, on Home's Controls tab (see STILL TO BUILD). It can move earlier: it needs nothing from the AI.
+11. Macros, each played by a keybind.
 
 ## Rules
 - Drive through `SetManualInput` and the actuators — the same path a player uses.
