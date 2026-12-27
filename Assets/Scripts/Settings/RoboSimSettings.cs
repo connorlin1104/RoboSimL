@@ -49,20 +49,43 @@ internal static class SettingsPrefs
     }
 }
 
-// Which of the field scene's two camera views is active: the free-look field camera
-// (TouchCameraController, the default) or the robot follow camera (RobotChaseCamera). Flipped by
-// the field scene's camera button, CameraViewToggle. PlayerPrefs-backed so the Reset button, which
-// reloads the scene, brings you back into the view you were driving in.
+// The field scene's three camera views, in the order the camera button steps through them.
+public enum CameraView
+{
+    Free = 0,     // the free-look field camera (TouchCameraController), the default
+    Follow = 1,   // the robot follow camera (RobotChaseCamera)
+    Driver = 2,   // where the driver stands, behind the wall, turning to follow the robot (DriverViewCamera)
+}
+
+// Which camera view is active. Stepped by the field scene's camera button, CameraViewToggle.
+// PlayerPrefs-backed so the Reset button, which reloads the scene, brings you back into the view you
+// were driving in.
 public static class CameraViewSettings
 {
+    public const string ViewPrefKey = "CameraView";
+    // Before the driver's view (12-26) the choice was an on/off for the follow camera. Read once, while
+    // nothing is saved under ViewPrefKey, so a player who drove in the follow view still does.
     public const string FollowRobotPrefKey = "CameraFollowRobot";
-    public const bool DefaultFollowRobot = false;
+    public const CameraView DefaultView = CameraView.Free;
 
-    public static bool FollowRobot
+    public static CameraView View
     {
-        get => SettingsPrefs.GetBool(FollowRobotPrefKey, DefaultFollowRobot);
-        set => SettingsPrefs.SetBool(FollowRobotPrefKey, value);
+        get
+        {
+            if (!PlayerPrefs.HasKey(ViewPrefKey))
+                return SettingsPrefs.GetBool(FollowRobotPrefKey, false) ? CameraView.Follow : DefaultView;
+            int saved = PlayerPrefs.GetInt(ViewPrefKey, (int)DefaultView);
+            return saved >= (int)CameraView.Free && saved <= (int)CameraView.Driver ? (CameraView)saved : DefaultView;
+        }
+        set
+        {
+            PlayerPrefs.SetInt(ViewPrefKey, (int)value);
+            PlayerPrefs.Save(); // flush now so a force-quit doesn't lose the choice
+        }
     }
+
+    // The view the camera button goes to next: Free, Follow, Driver, then Free again.
+    public static CameraView Next(CameraView view) => (CameraView)(((int)view + 1) % 3);
 }
 
 // How opaque the on-screen controls (joysticks AND controller buttons) are drawn in the field

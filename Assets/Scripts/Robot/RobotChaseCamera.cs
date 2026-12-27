@@ -319,7 +319,8 @@ public class RobotChaseCamera : MonoBehaviour
     // The tag is on the wrapper AND on every articulation link, so FindGameObjectWithTag can hand
     // back a wheel. Walk up to the topmost ArticulationBody: that is the articulation root, which is
     // the prefab root the spawner placed and the transform that carries the robot's heading.
-    private static Transform ResolveRoot(Transform tagged)
+    // DriverViewCamera finds the robot the same way.
+    internal static Transform ResolveRoot(Transform tagged)
     {
         ArticulationBody body = tagged.GetComponentInParent<ArticulationBody>();
         if (body == null) return tagged.root; // hypothetical non-articulated robot

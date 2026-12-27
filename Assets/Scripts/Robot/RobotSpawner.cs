@@ -105,6 +105,10 @@ public class RobotSpawner : MonoBehaviour
     // The pose a reset puts the robot back at — what the spawn placement worked out.
     public Vector3 RestorePosition => restorePosition;
 
+    // The spot the robot is told to start on: its footprint is centred here, before the walls pull it in.
+    // The driver's view stands behind the wall level with it (DriverViewCamera).
+    public Vector3 SpawnPosition => spawnPosition;
+
     // The instance this spawner created and is watching, or null if nothing spawned.
     public GameObject SpawnedRobot => spawnedRobot;
 

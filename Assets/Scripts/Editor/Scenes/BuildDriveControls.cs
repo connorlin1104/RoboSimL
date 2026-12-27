@@ -16,8 +16,9 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //     X top, B right, A bottom, Y left)
 //   - Home (relocated from the top-left corner, which the shoulders now occupy) and a new
 //     Reset button that reloads the scene.
-//   - a camera button under them that switches between the two views, plus the ChaseCamera
-//     object (the robot follow view) those views switch between.
+//   - a camera button under them that steps through the three views, plus the ChaseCamera
+//     object (the robot follow view) and the DriverCamera object (the driver's view from behind
+//     the wall) it switches between.
 //
 // Every button is an OnScreenButton writing a synthetic <Gamepad> control (leftShoulder,
 // buttonNorth, dpad/up, ...), the same mechanism the OnScreenSticks already use. The button
@@ -37,6 +38,7 @@ public static class BuildDriveControls
     private const string PadRightName = "ButtonPadRight";
 
     private const string ChaseCameraName = "ChaseCamera";
+    public const string DriverCameraName = "DriverCamera";
 
     // Authored framing for the chase camera, WRITTEN ON EVERY RUN.
     //
@@ -135,7 +137,8 @@ public static class BuildDriveControls
         EnsureMatchLoadButton(canvasGo);
         EnsureMatchLoadPicker(canvasGo);
         Camera chaseCamera = EnsureChaseCamera(scene, out Camera freeCamera);
-        EnsureCameraViewButton(canvasGo, freeCamera, chaseCamera);
+        Camera driverCamera = EnsureDriverCamera(scene, freeCamera);
+        EnsureCameraViewButton(canvasGo, freeCamera, chaseCamera, driverCamera);
         BuildShoulderClusters(canvasGo);
         BuildDiamondPads(canvasGo);
         string appearanceStatus = EnsureControlsAppearance(scene, out _);
@@ -159,7 +162,7 @@ public static class BuildDriveControls
 
         Debug.Log("Build Drive Controls: Reset | Home | Camera row at top center, L1/L2 + R1/R2 shoulders, " +
                   $"arrow + XBAY diamonds updated in place in {RoboSimPaths.MainScene}; controls appearance {appearanceStatus}; " +
-                  $"{ChaseCameraName} + camera view button wired. Scene saved.{liteStatus}");
+                  $"{ChaseCameraName} + {DriverCameraName} + camera view button wired. Scene saved.{liteStatus}");
     }
 
     // --- Home + Reset -------------------------------------------------------------------------
@@ -318,8 +321,46 @@ public static class BuildDriveControls
         return cam;
     }
 
+    // The driver's view (Connor 12-26): a THIRD camera, for the same reason the follow view is a second
+    // one. Like it, no AudioListener and tagged MainCamera, enabled only by CameraViewToggle. DriverViewCamera
+    // places it at Play from the robot's start; the pose saved here is that place for the spawner's spot, so
+    // the Scene view shows where the driver stands. Re-derived every run, not hand-tuned.
+    private static Camera EnsureDriverCamera(Scene scene, Camera freeCamera)
+    {
+        GameObject go = FindRootObject(scene, DriverCameraName);
+        bool created = go == null;
+        if (created) go = new GameObject(DriverCameraName);
+
+        Camera cam = EnsureComponent<Camera>(go);
+        EnsureComponent<DriverViewCamera>(go);
+        go.tag = "MainCamera";
+        if (created && freeCamera != null)
+        {
+            cam.fieldOfView = freeCamera.fieldOfView;
+            cam.nearClipPlane = freeCamera.nearClipPlane;
+            cam.farClipPlane = freeCamera.farClipPlane;
+            cam.clearFlags = freeCamera.clearFlags;
+            cam.backgroundColor = freeCamera.backgroundColor;
+            cam.cullingMask = freeCamera.cullingMask;
+        }
+
+        RobotSpawner spawner = Object.FindAnyObjectByType<RobotSpawner>();
+        Physics.SyncTransforms(); // the walls' bounds, in edit mode
+        if (spawner != null && RobotSpawner.TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ))
+        {
+            Vector3 start = spawner.SpawnPosition;
+            Vector3 at = DriverViewCamera.Place(start, minX, maxX, minZ, maxZ);
+            go.transform.SetPositionAndRotation(at, Quaternion.LookRotation(start - at, Vector3.up));
+        }
+        else Debug.LogWarning($"Build Drive Controls: no RobotSpawner or no field walls in {RoboSimPaths.MainScene}, so " +
+                              $"{DriverCameraName} is left where it was; it still places itself at Play if they turn up.");
+
+        cam.enabled = false;
+        return cam;
+    }
+
     // Camera view switch — the right-hand slot of the top row, opposite Reset.
-    private static void EnsureCameraViewButton(GameObject canvasGo, Camera freeCamera, Camera chaseCamera)
+    private static void EnsureCameraViewButton(GameObject canvasGo, Camera freeCamera, Camera chaseCamera, Camera driverCamera)
     {
         Button button = EnsureThemedButton(canvasGo.transform, "CameraViewButton", BuildHomeScene.AccentColor);
         EnsureIcon(button.gameObject, HomeThemeSprites.CameraIconSprite);
@@ -329,6 +370,7 @@ public static class BuildDriveControls
         SerializedObject so = new SerializedObject(toggle);
         so.FindProperty("freeCamera").objectReferenceValue = freeCamera;
         so.FindProperty("chaseCamera").objectReferenceValue = chaseCamera;
+        so.FindProperty("driverCamera").objectReferenceValue = driverCamera;
         so.ApplyModifiedPropertiesWithoutUndo();
     }
 
