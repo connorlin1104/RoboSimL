@@ -134,7 +134,7 @@ public partial class BuildHomeScene
         glowRect.pivot = new Vector2(0.5f, 0.5f);
         // Dead centre, which is also where MainPanel's centre lands: the column is inset by the
         // same margin top and bottom, so both rects are centred on the canvas and the mark lines up
-        // with the Drive/Settings card beside it rather than sitting 70 units below it.
+        // with the Match/Skills/Settings card beside it rather than sitting 70 units below it.
         glowRect.anchoredPosition = Vector2.zero;
         // 720, not larger: the iPad's stage is only 691 units wide (the phone's is 1146), and a glow
         // wider than the stage spills off the screen on one side and under the menu panel on the
@@ -266,15 +266,18 @@ public partial class BuildHomeScene
         titleDock.homeAnchorMaxX = 1f;
         titleDock.dockedAnchorMaxX = 1f - MenuFraction;
 
-        // Main panel: Drive / Settings.
-        // Docked into the column, and deliberately NOT stretched to fill it: a 900-wide card with
-        // two buttons in it would read as a stretched dialog. It keeps its own size, centred.
-        GameObject mainPanel = CreatePanel("MainPanel", menuColumn.transform, new Vector2(520f, 340f));
-        AddVerticalLayout(mainPanel, 40, 28f);
-        Button driveButton = CreateButton("DriveButton", mainPanel.transform, "Drive", 52f, AccentColor);
-        SetLayoutHeight(driveButton.gameObject, 110f);
-        Button settingsButton = CreateButton("SettingsButton", mainPanel.transform, "Settings", 52f, AccentColor);
-        SetLayoutHeight(settingsButton.gameObject, 110f);
+        // Main panel: Match / Skills / Settings (Connor 12-26: Drive became Match, with Skills the same size
+        // below it). Docked into the column, and deliberately NOT stretched to fill it: a 900-wide card with
+        // three buttons in it would read as a stretched dialog. It keeps its own size, centred: the padding,
+        // three MainButtonHeight buttons and the two gaps, and a little over.
+        GameObject mainPanel = CreatePanel("MainPanel", menuColumn.transform, new Vector2(520f, MainPanelHeight));
+        AddVerticalLayout(mainPanel, MainPanelPadding, MainButtonGap);
+        Button matchButton = CreateButton(MatchButtonName, mainPanel.transform, "Match", 52f, AccentColor);
+        SetLayoutHeight(matchButton.gameObject, MainButtonHeight);
+        Button skillsButton = CreateButton(SkillsButtonName, mainPanel.transform, "Skills", 52f, AccentColor);
+        SetLayoutHeight(skillsButton.gameObject, MainButtonHeight);
+        Button settingsButton = CreateButton(SettingsButtonName, mainPanel.transform, "Settings", 52f, AccentColor);
+        SetLayoutHeight(settingsButton.gameObject, MainButtonHeight);
 
         // Settings panel. Three tab pages instead of one flat column: the old layout was a single
         // VerticalLayoutGroup ~2,300 units tall in a ~956 viewport — 2.4 screens of scrolling, with
@@ -391,17 +394,13 @@ public partial class BuildHomeScene
             "Swap Drive Direction", ReverseDriveSettings.DefaultReversed);
         SetLayoutHeight(reverseDriveToggle.gameObject, 64f);
 
-        // Lite field: checkbox (persisted via FieldSceneSettings). Drive loads the stripped-down
-        // LiteScene — one of each field feature — instead of the full field. Build it with
-        // Tools > RoboSim > Scenes > Build Lite Field Scene; until then the setting falls back.
-        Toggle liteFieldToggle = CreateToggle("LiteFieldToggle", robotPage.transform,
-            "Lite Field (faster)", FieldSceneSettings.DefaultUseLiteField);
-        SetLayoutHeight(liteFieldToggle.gameObject, 64f);
+        // The Lite Field switch is gone (Connor 12-26): the game always plays the full field.
 
-        // The match clock: checkbox (persisted via MatchTimerSettings). On, Drive plays a 1:45 match
-        // that ends on a buzzer and a final score; off, free drive.
+        // The match clock: checkbox (persisted via MatchTimerSettings). On, Match plays a timed match (0:15 of
+        // autonomous, a 3 s pause, 1:45 of driver control) that ends on a buzzer and a final score; off, free
+        // drive. Skills is always timed.
         Toggle matchTimerToggle = CreateToggle("MatchTimerToggle", robotPage.transform,
-            "Match Timer (1:45)", MatchTimerSettings.DefaultOn);
+            MatchTimerLabel, MatchTimerSettings.DefaultOn);
         SetLayoutHeight(matchTimerToggle.gameObject, 64f);
 
         // The performance readout: checkbox (persisted via PerformanceStatsSettings), acting at once through
@@ -598,7 +597,6 @@ public partial class BuildHomeScene
         so.FindProperty("controlsOpacityLabel").objectReferenceValue = opacityLabel;
         so.FindProperty("automaticMatchloadToggle").objectReferenceValue = autoMatchloadToggle;
         so.FindProperty("reverseDriveToggle").objectReferenceValue = reverseDriveToggle;
-        so.FindProperty("liteFieldToggle").objectReferenceValue = liteFieldToggle;
         so.FindProperty("matchTimerToggle").objectReferenceValue = matchTimerToggle;
         so.FindProperty("performanceStatsToggle").objectReferenceValue = performanceStatsToggle;
         so.FindProperty("homeStageButton").objectReferenceValue = homeStageButton;
@@ -710,7 +708,8 @@ public partial class BuildHomeScene
         viewSo.FindProperty("wattsColor").colorValue = SelectedColor;
         viewSo.ApplyModifiedPropertiesWithoutUndo();
 
-        UnityEventTools.AddPersistentListener(driveButton.onClick, controller.OnDrivePressed);
+        UnityEventTools.AddPersistentListener(matchButton.onClick, controller.OnMatchPressed);
+        UnityEventTools.AddPersistentListener(skillsButton.onClick, controller.OnSkillsPressed);
         UnityEventTools.AddPersistentListener(settingsButton.onClick, controller.OnSettingsPressed);
         UnityEventTools.AddPersistentListener(backButton.onClick, controller.OnBackPressed);
         UnityEventTools.AddPersistentListener(configureButton.onClick, controller.OnConfigureControllerPressed);

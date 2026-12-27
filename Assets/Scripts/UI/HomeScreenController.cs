@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Drives the home screen UI: a main panel (Drive / Settings) and a settings panel where the
+// Drives the home screen UI: a main panel (Match / Skills / Settings) and a settings panel where the
 // player picks a robot model from the RobotModelCatalog.
 //
 // The model list is built at runtime by cloning an inactive template Button per catalog entry,
@@ -14,7 +14,7 @@ using UnityEngine.UI;
 // entry's button image with the accent color.
 //
 // Usage: the Tools > RoboSim > Scenes > Build Home Screen tool creates the HomeScene, adds this component,
-// and wires all references + button onClicks. Drive loads SampleScene.
+// and wires all references + button onClicks. Match and Skills load SampleScene.
 public class HomeScreenController : MonoBehaviour
 {
     [Header("Data")]
@@ -29,7 +29,7 @@ public class HomeScreenController : MonoBehaviour
     [SerializeField] private GameObject homeStage;
     [Tooltip("The title's slide between centred-on-screen and centred-over-the-stage. Optional: an older HomeScene has none.")]
     [SerializeField] private TitleDock titleDock;
-    [Tooltip("Full-screen loading overlay shown when Drive is pressed. Its click-blocking backdrop stops spam-taps while the field scene loads.")]
+    [Tooltip("Full-screen loading overlay shown when Match or Skills is pressed. Its click-blocking backdrop stops spam-taps while the field scene loads.")]
     [SerializeField] private GameObject loadingOverlay;
 
     [Header("Model List")]
@@ -94,9 +94,7 @@ public class HomeScreenController : MonoBehaviour
     [Header("Drive")]
     [Tooltip("Checkbox for Reverse Drive Direction (persisted via ReverseDriveSettings). Flips which end of the robot the drive controls treat as front.")]
     [SerializeField] private Toggle reverseDriveToggle;
-    [Tooltip("Checkbox for the lite field (persisted via FieldSceneSettings). Loads the stripped-down LiteScene instead of the full field — far cheaper to run.")]
-    [SerializeField] private Toggle liteFieldToggle;
-    [Tooltip("Checkbox for the match timer (persisted via MatchTimerSettings). On, Drive plays a match (0:15 autonomous, a 3 s pause, 1:45 driver control) that ends on a buzzer and a final score.")]
+    [Tooltip("Checkbox for the match timer (persisted via MatchTimerSettings). On, Match plays a match (0:15 autonomous, a 3 s pause, 1:45 driver control) that ends on a buzzer and a final score.")]
     [SerializeField] private Toggle matchTimerToggle;
 
     [Header("Performance")]
@@ -144,7 +142,7 @@ public class HomeScreenController : MonoBehaviour
     // Clones built from the template, paired with the catalog id each one selects.
     private readonly List<KeyValuePair<Button, string>> modelButtons = new List<KeyValuePair<Button, string>>();
 
-    // Guards against the field scene being loaded twice from repeated Drive taps.
+    // Guards against the field scene being loaded twice from repeated Match or Skills taps.
     private bool isLoading;
 
     // Inbox items that would actually reveal something on this device — see OnInboxFetched.
@@ -164,12 +162,12 @@ public class HomeScreenController : MonoBehaviour
         // Coasting and smooth acceleration used to be checkboxes and are now unconditional; drop
         // any stored "off" so an old choice can't outlive the control that set it.
         DriveFeelSettings.ClearRetiredKeys();
+        FieldSceneSettings.ClearRetiredKeys();
         BuildModelList();
         InitJoystickSizeControl();
         InitControlsOpacityControl();
         InitAutomaticMatchloadControl();
         InitReverseDriveControl();
-        InitLiteFieldControl();
         InitMatchTimerControl();
         InitPerformanceStatsControl();
         InitHomeStageControl();
@@ -202,15 +200,22 @@ public class HomeScreenController : MonoBehaviour
 
     // --- Button hooks (wired as persistent onClick listeners by the Build Home Scene tool) ---
 
-    public void OnDrivePressed()
+    // Match and Skills: the field, playing one or the other (GameModeSettings). The mode lasts until one of
+    // them is pressed again, so the field's Reset plays the same game again.
+    public void OnMatchPressed() => Play(GameModeSettings.Mode.Match);
+
+    public void OnSkillsPressed() => Play(GameModeSettings.Mode.Skills);
+
+    private void Play(GameModeSettings.Mode mode)
     {
         // Ignore repeat taps: loading SampleScene is a visible hitch, and without feedback players
-        // spam Drive. Show the overlay (its backdrop also swallows further taps), then load async so
+        // spam the button. Show the overlay (its backdrop also swallows further taps), then load async so
         // the overlay actually renders before the hitch instead of the frame freezing on a blocking
         // LoadScene.
         if (isLoading) return;
         isLoading = true;
-        PerfLog.Report(PerfLog.LoadRequested, FieldSceneSettings.ActiveFieldScene);
+        GameModeSettings.Current = mode;
+        PerfLog.Report(PerfLog.LoadRequested, FieldSceneSettings.FullFieldSceneName);
         if (loadingOverlay != null) loadingOverlay.SetActive(true);
         StartCoroutine(LoadFieldScene());
     }
@@ -218,9 +223,7 @@ public class HomeScreenController : MonoBehaviour
     private IEnumerator LoadFieldScene()
     {
         yield return null; // let the overlay paint one frame first
-        // Full field or the lite one, per the Settings checkbox; FieldSceneSettings falls back to the
-        // full field when the lite scene hasn't been built yet.
-        AsyncOperation op = SceneManager.LoadSceneAsync(FieldSceneSettings.ActiveFieldScene);
+        AsyncOperation op = SceneManager.LoadSceneAsync(FieldSceneSettings.FullFieldSceneName);
         while (op != null && !op.isDone) yield return null;
     }
 
@@ -840,13 +843,6 @@ public class HomeScreenController : MonoBehaviour
     {
         if (inboxNotice != null) inboxNotice.SetActive(visible);
     }
-
-    // --- Lite field ---
-
-    // Same pattern again; guarded so an older HomeScene still runs without the toggle. OnDrivePressed
-    // reads the setting at load time, so flipping it takes effect on the next Drive.
-    private void InitLiteFieldControl() =>
-        BindToggle(liteFieldToggle, FieldSceneSettings.UseLiteField, v => FieldSceneSettings.UseLiteField = v);
 
     // --- Match timer ---
 

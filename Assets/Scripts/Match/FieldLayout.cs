@@ -34,6 +34,9 @@ public sealed class FieldLayout
         public Vector2 Direction;  // world XZ, from the field centre out through this triangle
         public RollerSnap Toggle;  // null when there is none (LiteScene's south has no Toggle)
         public readonly List<GoalStack> Goals = new List<GoalStack>();
+        // Whose alliance goal stands in this triangle (MatchRules.AllianceGoalOf), None if no goal here is one.
+        // The full field has one in each: red in two, blue in two. Skills owns the quadrant's yellow by it.
+        public Alliance AllianceGoal;
 
         // SC5a: the yellow in this quadrant's goals belongs to the colour its Toggle is set to.
         // Yellow (nobody) when the Toggle is not set, or there is none. The Toggle stands on the
@@ -67,8 +70,11 @@ public sealed class FieldLayout
         foreach (GoalStack goal in Object.FindObjectsByType<GoalStack>(FindObjectsInactive.Exclude))
         {
             Vector3 at = PositionOf(goal);
-            if (layout.InMidfield(at)) layout.MidfieldGoal = goal;
-            else layout.QuadrantAt(at).Goals.Add(goal);
+            if (layout.InMidfield(at)) { layout.MidfieldGoal = goal; continue; }
+            Quadrant q = layout.QuadrantAt(at);
+            q.Goals.Add(goal);
+            Alliance allianceGoal = MatchRules.AllianceGoalOf(goal.name);
+            if (allianceGoal != Alliance.None) q.AllianceGoal = allianceGoal;
         }
         return true;
     }

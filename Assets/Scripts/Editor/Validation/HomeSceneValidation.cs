@@ -21,6 +21,9 @@ using Object = UnityEngine.Object;
 // the camera's view at every angle of the turn.
 // The built HomeScene is checked for the settings no structural check can see, above all the two cameras'
 // render order: get that wrong and the whole UI vanishes on every frame the stage draws.
+// The main card (Connor 12-26): Match, then Skills the same size below it, then Settings, each wired to its
+// own press, the card inside the menu column on both screens; the Lite Field switch gone, the Match Timer
+// switch saying what a match is, and the build carrying Home and the full field but no LiteScene.
 //
 // Usage: Tools > RoboSim > Validate > Validate Home Stage, or headless
 //   Unity -batchmode -quit -projectPath . -executeMethod HomeSceneValidation.RunBatchValidate
@@ -58,6 +61,7 @@ public static class HomeSceneValidation
         checks += SelectionEvent();
         checks += StripLeavesNothingThatWakes();
         checks += BuiltScene(out StageSettings stage);
+        checks += MainCard();
         checks += BakedShowcases(stage, out string counts);
         return $"{Title}: PASSED ({checks} checks). Showcase renderers: {counts}. Chips: {chips}.";
     }
@@ -545,6 +549,88 @@ public static class HomeSceneValidation
             settings.viewAspects[i] = window.width / window.height;
             checks += 5;
         }
+        return checks;
+    }
+
+    // --- The main card and the build ---
+
+    private static int MainCard()
+    {
+        int checks = 0;
+        Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.HomeScene, OpenSceneMode.Single);
+        HomeScreenController controller = FirstComponent<HomeScreenController>(scene);
+        RectTransform panel = BuildHomeScene.FindDescendantRect(scene, "MainPanel");
+        string[] names = { BuildHomeScene.MatchButtonName, BuildHomeScene.SkillsButtonName, BuildHomeScene.SettingsButtonName };
+        string[] words = { "Match", "Skills", "Settings" };
+        string[] presses = { nameof(HomeScreenController.OnMatchPressed), nameof(HomeScreenController.OnSkillsPressed),
+                             nameof(HomeScreenController.OnSettingsPressed) };
+        ValidationUtil.Assert(controller != null && panel != null, "HomeScene has no HomeScreenController or MainPanel.");
+        LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
+
+        var buttons = new Button[names.Length];
+        for (int i = 0; i < names.Length; i++)
+        {
+            RectTransform rect = BuildHomeScene.FindDescendantRect(scene, names[i]);
+            buttons[i] = rect != null ? rect.GetComponent<Button>() : null;
+            ValidationUtil.Assert(buttons[i] != null && rect.parent == panel, $"the main card has no {names[i]} of its own.");
+            TMP_Text label = rect.GetComponentInChildren<TMP_Text>(true);
+            ValidationUtil.Assert(label != null && label.text == words[i], $"{names[i]} should read '{words[i]}', reads '{label?.text}'.");
+            ValidationUtil.Assert(buttons[i].onClick.GetPersistentEventCount() == 1 &&
+                                  buttons[i].onClick.GetPersistentTarget(0) == controller &&
+                                  buttons[i].onClick.GetPersistentMethodName(0) == presses[i],
+                $"{names[i]} should call HomeScreenController.{presses[i]} and nothing else; it calls " +
+                $"{(buttons[i].onClick.GetPersistentEventCount() > 0 ? buttons[i].onClick.GetPersistentMethodName(0) : "nothing")}.");
+            checks += 3;
+        }
+
+        // Top to bottom, every one the same size, all inside the card.
+        Rect card = panel.rect;
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            var rect = (RectTransform)buttons[i].transform;
+            Rect r = rect.rect;
+            Vector2 at = rect.localPosition;
+            var inCard = new Rect(at + r.min, r.size);
+            ValidationUtil.Assert(Inside(inCard, card), $"{names[i]} ({inCard}) runs off the main card ({card}).");
+            ValidationUtil.Assert(Mathf.Abs(r.width - buttons[0].GetComponent<RectTransform>().rect.width) < 0.5f &&
+                                  Mathf.Abs(r.height - buttons[0].GetComponent<RectTransform>().rect.height) < 0.5f && r.height > 50f,
+                $"{names[i]} is {r.size}, not the size of {names[0]} ({buttons[0].GetComponent<RectTransform>().rect.size}).");
+            if (i > 0)
+                ValidationUtil.Assert(rect.GetSiblingIndex() > buttons[i - 1].transform.GetSiblingIndex() &&
+                                      at.y < buttons[i - 1].transform.localPosition.y - r.height + 0.5f,
+                    $"{names[i]} should sit below {names[i - 1]}, clear of it.");
+            checks += 3;
+        }
+
+        // The card inside the menu column, on both screens.
+        foreach (Vector2 screen in Screens)
+        {
+            float scale = Mathf.Sqrt(screen.x / 1920f * (screen.y / 1080f));
+            var canvas = new Rect(0f, 0f, screen.x / scale, screen.y / scale);
+            Rect column = Resolve((RectTransform)panel.parent, canvas);
+            Rect onScreen = Resolve(panel, column);
+            ValidationUtil.Assert(Inside(onScreen, column),
+                $"the main card ({onScreen.size}) does not fit the menu column ({column.size}) on a {screen.x}x{screen.y} screen.");
+            checks++;
+        }
+
+        // The Lite Field switch is gone; the Match Timer switch says what a match is.
+        ValidationUtil.Assert(BuildHomeScene.FindDescendantRect(scene, "LiteFieldToggle") == null &&
+                              BuildHomeScene.FindDescendantRect(scene, "DriveButton") == null,
+            "HomeScene still has the Lite Field switch or the old Drive button.");
+        RectTransform timer = BuildHomeScene.FindDescendantRect(scene, "MatchTimerToggle");
+        TMP_Text timerLabel = timer != null ? timer.GetComponentInChildren<TMP_Text>(true) : null;
+        ValidationUtil.Assert(timerLabel != null && timerLabel.text == "Match Timer (0:15 + 1:45)",
+            $"the Match Timer switch should read 'Match Timer (0:15 + 1:45)', reads '{timerLabel?.text}'.");
+        checks += 2;
+
+        // The build: Home first, then the full field, and no LiteScene.
+        EditorBuildSettingsScene[] built = EditorBuildSettings.scenes;
+        ValidationUtil.Assert(built.Length >= 2 && built[0].path == RoboSimPaths.HomeScene && built[1].path == RoboSimPaths.MainScene,
+            $"the build should start HomeScene, SampleScene; it starts {string.Join(", ", Array.ConvertAll(built, b => b.path))}.");
+        ValidationUtil.Assert(Array.TrueForAll(built, b => b.path != RoboSimPaths.LiteScene),
+            "LiteScene is in the build: it is the checks' field only, out of the game.");
+        checks += 2;
         return checks;
     }
 

@@ -12,6 +12,10 @@ using UnityEngine.InputSystem;
 // before the clock existed. StartMatch starts one by hand: the Play-session validators run short ones,
 // most of them driver control alone.
 //
+// SKILLS (GameModeSettings) always starts a clock as the field wakes, Match Timer on or off: 1:00 of driver
+// control (GameModeSettings.SkillsSeconds), no autonomous and so no pause, then the buzzer and the final score
+// as in a match. StartSkills starts one by hand.
+//
 // THE PAUSE holds every robot still for PauseSeconds, and then gives everything back (Hold):
 //   - Every ButtonRouter off, which lets go of every motor it runs, latched ones too. Back on after,
 //     with nothing latched.
@@ -23,7 +27,8 @@ using UnityEngine.InputSystem;
 // Match loads wait for the driver period: no loader feeds anyone in the pause (LoadsOpen).
 //
 // MATCH LOADS are limited in a timed match: each alliance has MatchLoadSupply.MatchPins pins and MatchCups cups,
-// full as the match starts (Supply). Free driving, with no match on, has no limit.
+// full as the match starts (Supply). Skills has one pool of SkillsPins and SkillsCups for every loader. Free
+// driving, with no match on, has no limit.
 //
 // THE BUZZER stops every robot, the player's and the game's alike, and leaves them stopped:
 //   1. Every ButtonRouter off. Switching one off lets go of every motor it runs, latched ones too.
@@ -77,6 +82,9 @@ public sealed class MatchClock : MonoBehaviour
     // A timed match is on and the buzzer is still to come.
     public bool Counting => State == Phase.Autonomous || State == Phase.Pause || State == Phase.Running;
 
+    // This match is Skills (StartSkills), not a match (StartMatch). False with none on.
+    public bool Skills { get; private set; }
+
     // This match's match loads, each alliance's pins and cups left (MatchLoadSupply): full as it starts. Null with no
     // match on, which is free driving and has no limit.
     public MatchLoadSupply Supply { get; private set; }
@@ -115,8 +123,9 @@ public sealed class MatchClock : MonoBehaviour
     void Start()
     {
         board = GetComponent<MatchScoreboard>();
-        if (State == Phase.Off && MatchTimerSettings.On)
-            StartMatch(MatchTimerSettings.AutonomousSeconds, MatchTimerSettings.DriverSeconds);
+        if (State != Phase.Off) return;
+        if (GameModeSettings.Skills) StartSkills(GameModeSettings.SkillsSeconds);
+        else if (MatchTimerSettings.On) StartMatch(MatchTimerSettings.AutonomousSeconds, MatchTimerSettings.DriverSeconds);
     }
 
     // A driver-controlled period of `seconds` from now, with no autonomous period before it.
@@ -126,10 +135,17 @@ public sealed class MatchClock : MonoBehaviour
     // `driverSeconds` of driver control. On a clock that has not buzzed: a buzzed field stays stopped until
     // Reset reloads it. Starting one while one runs starts it again, the field given back if it was paused, and
     // every alliance's match loads full again.
-    public void StartMatch(float autonomousSeconds, float driverSeconds)
+    public void StartMatch(float autonomousSeconds, float driverSeconds) =>
+        Begin(autonomousSeconds, driverSeconds, MatchLoadSupply.ForMatch(), skills: false);
+
+    // Skills from now: `seconds` of driver control, with Skills' one pool of match loads. As StartMatch otherwise.
+    public void StartSkills(float seconds) => Begin(0f, seconds, MatchLoadSupply.ForSkills(), skills: true);
+
+    private void Begin(float autonomousSeconds, float driverSeconds, MatchLoadSupply supply, bool skills)
     {
         Hold(false);
-        Supply = new MatchLoadSupply(MatchLoadSupply.MatchPins, MatchLoadSupply.MatchCups);
+        Supply = supply;
+        Skills = skills;
         DriverSeconds = Mathf.Max(0f, driverSeconds);
         bool autonomous = autonomousSeconds > 0f;
         State = autonomous ? Phase.Autonomous : Phase.Running;

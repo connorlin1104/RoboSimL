@@ -18,7 +18,7 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //
 // Creates Assets/Scenes/HomeScene.unity from scratch each run: a dark URP camera, an overlay
 // Canvas (same scaler settings as the field scene), an EventSystem on the Input System UI
-// module, and a TMP-based UI (title, Drive/Settings main panel, and a settings panel where
+// module, and a TMP-based UI (title, Match/Skills/Settings main panel, and a settings panel where
 // the player picks a robot model from the RobotModelCatalog and sizes the on-screen joysticks).
 // It also:
 //   - imports the TMP Essential Resources on first run (asset-only package: no scripts, so
@@ -52,7 +52,20 @@ public partial class BuildHomeScene
     // A version stamp turns "did I remember to add a check for this?" — a judgement call that has
     // to be made correctly every time — into a one-line bump. It is also the ONLY thing that can
     // catch a change with no object footprint at all, which an added component is.
-    internal const string HomeSceneStamp = "HomeSceneStamp_v12";
+    internal const string HomeSceneStamp = "HomeSceneStamp_v13";
+
+    // The main card's buttons, top to bottom, all one size (MainButtonHeight, the card's full width less its
+    // padding). Validate Home Stage measures them.
+    internal const string MatchButtonName = "MatchButton";
+    internal const string SkillsButtonName = "SkillsButton";
+    internal const string SettingsButtonName = "SettingsButton";
+    internal const float MainButtonHeight = 110f;
+    internal const float MainButtonGap = 28f;
+    internal const int MainPanelPadding = 40;
+    internal const float MainPanelHeight = MainPanelPadding * 2 + MainButtonHeight * 3 + MainButtonGap * 2 + 14f;
+
+    // The match clock's switch, which says what a match is.
+    internal const string MatchTimerLabel = "Match Timer (0:15 + 1:45)";
 
     // The theme, derived from the app icon (Assets/Icons/AppIcon.png) rather than invented.
     //
@@ -259,7 +272,8 @@ public partial class BuildHomeScene
 
         // 4) Build settings: home screen boots the app at index 0, the field scene follows.
         //    Scenes this tool doesn't know about are preserved (re-running must not clobber
-        //    scenes added later).
+        //    scenes added later). LiteScene is taken out: it is the checks' field only (Connor 12-26),
+        //    and the checks open it in the Editor, which needs no build entry.
         var buildScenes = new List<EditorBuildSettingsScene>
         {
             new EditorBuildSettingsScene(RoboSimPaths.HomeScene, true),
@@ -267,7 +281,8 @@ public partial class BuildHomeScene
         };
         foreach (EditorBuildSettingsScene existing in EditorBuildSettings.scenes)
         {
-            if (existing.path != RoboSimPaths.HomeScene && existing.path != RoboSimPaths.MainScene)
+            if (existing.path != RoboSimPaths.HomeScene && existing.path != RoboSimPaths.MainScene &&
+                existing.path != RoboSimPaths.LiteScene)
                 buildScenes.Add(existing);
         }
         EditorBuildSettings.scenes = buildScenes.ToArray();
@@ -300,7 +315,7 @@ public partial class BuildHomeScene
         HomeSceneStamp,
         "HomeBackdrop", "SettingsTabsIndicator", "HomeStage", "StageRegion", "MenuColumn",
         "ConfigDiagramArea", "LayoutPreviewArea", "StageRobotView", "StageCaption", "StageRobotChips",
-        "SettingsTabs", "SettingsScrollbar", "ConfigBottomRow", "AssignmentOverlay",
+        "SettingsTabs", "SettingsScrollbar", "ConfigBottomRow", "AssignmentOverlay", MatchButtonName, SkillsButtonName,
         ControllerConfigScreen.RowDetailName, "ModelListSplit", "PublicModelColumnViewport",
         "PrivateModelColumnViewport", "InboxMessageViewport", "InboxPanel", "SubmitFormatHint",
     };
@@ -309,12 +324,13 @@ public partial class BuildHomeScene
     // What only an OLDER build had. While one of these is still in the committed scene it is stale,
     // however well-wired the rest looks: catalog authoring moved into the Model Catalog window, the
     // settings redesign dropped the single list / wheel-type box / Driving tab / Your ID section, the
-    // drive-feel hint went (2026-09-01), and chips replaced the mechanisms line (2026-09-12).
+    // drive-feel hint went (2026-09-01), chips replaced the mechanisms line (2026-09-12), and Match and Skills
+    // replaced Drive and the Lite Field switch went (2026-12-26).
     private static readonly string[] RemovedRects =
     {
         "EditModelsButton", "SaveDefaultBindingsButton", "SmoothAccelerationToggle", "CoastOnReleaseToggle",
         "ModelList", "TractionWheelsToggle", "SettingsPage_Driving", "RecoveryIdLabel", "RecoveryIdInput",
-        "TeamCodeInput", "DriveFeelHint", "StageRobotMechanisms",
+        "TeamCodeInput", "DriveFeelHint", "StageRobotMechanisms", "DriveButton", "LiteFieldToggle",
     };
 
     // The serialized refs each built component must have wired; an array counts only when every
@@ -325,7 +341,7 @@ public partial class BuildHomeScene
     {
         "catalog", "controllerConfig", "controlsLayout", "loadingOverlay", "homeStage", "titleDock",
         "publicModelListParent", "privateModelListParent", "privateEmptyLabel", "modelButtonTemplate",
-        "publicListViewport", "privateListViewport", "automaticMatchloadToggle", "liteFieldToggle", "matchTimerToggle",
+        "publicListViewport", "privateListViewport", "automaticMatchloadToggle", "matchTimerToggle",
         "reverseDriveToggle", "performanceStatsToggle", "homeStageButton", "stageView", "robotCodeInput",
         "robotCodeStatusLabel", "yourCodesLabel", "submitRobot", "uploadConfig", "inboxNotice", "inboxLabel",
         "inboxMessageLabel", "inboxMessageViewport", "inboxActionLabel", "settingsScroll",

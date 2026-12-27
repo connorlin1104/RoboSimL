@@ -117,7 +117,7 @@ public class BuildLiteFieldScene
         if (!EditorSceneManager.SaveScene(scene, LiteScenePath))
             throw new IOException($"Build Lite Field Scene: failed to save {LiteScenePath}.");
 
-        RegisterInBuildSettings();
+        KeepOutOfBuildSettings();
 
         // Re-open from disk and prove the pruned scene is still playable. A silent mis-prune (a match
         // loader without its tape, a goal without its stack anchor, a structure cut in half) would otherwise
@@ -135,7 +135,7 @@ public class BuildLiteFieldScene
         if (interactive && !string.IsNullOrEmpty(previousScenePath) && previousScenePath != LiteScenePath)
             EditorSceneManager.OpenScene(previousScenePath, OpenSceneMode.Single);
 
-        Debug.Log($"Build Lite Field Scene: saved {LiteScenePath} and registered it in Build Settings.\n{report}" +
+        Debug.Log($"Build Lite Field Scene: saved {LiteScenePath}, kept out of Build Settings (the checks' field only).\n{report}" +
                   "Switch to it in-game with the \"Lite Field (faster)\" setting, or just open the scene and press Play.");
     }
 
@@ -833,18 +833,13 @@ public class BuildLiteFieldScene
 
     // --- Build settings ---
 
-    private static void RegisterInBuildSettings()
+    // The lite field is out of the game (Connor 12-26): the checks open it in the Editor, which needs no build
+    // entry, and the game never loads it. So the build has no LiteScene, and this tool, which used to add it,
+    // takes it out if it is there.
+    private static void KeepOutOfBuildSettings()
     {
-        foreach (EditorBuildSettingsScene existing in EditorBuildSettings.scenes)
-        {
-            if (existing.path == LiteScenePath) return; // already registered
-        }
-
-        var scenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes)
-        {
-            new EditorBuildSettingsScene(LiteScenePath, true)
-        };
-        EditorBuildSettings.scenes = scenes.ToArray();
+        var scenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
+        if (scenes.RemoveAll(s => s.path == LiteScenePath) > 0) EditorBuildSettings.scenes = scenes.ToArray();
     }
 
     // --- Verification ---

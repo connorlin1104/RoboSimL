@@ -639,7 +639,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - The AI never chooses a load its alliance has run out of (`AiLoadTask.ReadField`).
     - With none left it offers nothing: "its alliance's match loads have run out".
     - If its load runs out while it parks (a teammate took the last), it backs off and chooses again.
-  - Skills (7 and 7) comes with Step 9.
+  - Skills has one pool of 7 and 7 for every loader (see Skills below).
   - Checks:
     - `MatchLoadValidation` (244): the supply worked by hand. 10 and 10; a stack, a pin, a cup; all 16 kinds; the alliances apart; a refused load takes nothing; no limit with no match on.
     - `MatchLoadSupplySessionValidation` (new, 22 claims, in `validate-all.sh`): a real match on the full field.
@@ -650,6 +650,44 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - `MatchPlaySessionValidation` (69): the counter's place, on no button or stick (iPad and iPhone 13), the numbers fit, it takes no touch, hidden in free driving.
     - `AiLoadTaskValidation` (85).
   - Mutants: 26 of 26 caught, each by the claim it targets. 17 in the session (a preload counted, no limit, the AI's loads not counted, loads off red whatever the loader, the AI ignoring the supply, tiles never dimmed, the counter not updated or not hiding, Automatic ignoring the supply, a new match not refilled, the counter always red's, run-out loads choosable, no amber, the drawing never dimmed, no ran-out reason, Match Load or the AI's loader ignoring the supply); 4 in the hand-worked supply; 5 in the counter's layout.
+- ✅ **Match and Skills on Home, the lite field out, Skills mode** (12-26, Connor's list item 5).
+  - Home's main card: **Match** (was Drive), **Skills** the same size below it, then Settings.
+    - Each sets the game mode (`GameModeSettings`) and loads the full field.
+    - The mode is kept through Reset. It is not saved: the game opens on Home, and a field opened straight in the Editor plays a Match.
+    - The Match Timer switch now reads "Match Timer (0:15 + 1:45)". `HomeSceneStamp` is v13.
+  - The lite field is out of the game.
+    - The Lite Field switch is gone, and its old saved value is cleared at launch.
+    - LiteScene is out of the build. Build Home Screen and Build Lite Field Scene both keep it out.
+    - The scene and its builder stay, for the checks that run on it.
+    - In the Editor, Reset on LiteScene still works: `SceneNavButton` loads a scene the build leaves out by its path.
+  - Skills is a match for one robot on the full field:
+    - No pin on any goal at the start. `SkillsSetup` takes the 5 neutral goals' pins off before the first physics step.
+    - Any AI robot's spawner is switched off before it starts. The shipped field has none; the Add Test AI Robot tool adds them.
+    - A 1:00 clock of driver control, no autonomous, whether Match Timer is on or not (`MatchClock.StartSkills`).
+    - One pool of 7 pins and 7 cups for every loader, red or blue (`MatchLoadSupply.ForSkills`). Two pools of 7 would give one robot 14 of each.
+    - The robot starts with its preload, as in a match.
+  - The Skills score: one total, red's and blue's points added (`MatchRules.SkillsTotal`).
+    - Red and blue halves are 5 each, as usual.
+    - A quadrant's yellow counts only while its Toggle shows the colour of the alliance goal in it (`MatchRules.SkillsOwnerOf`, `FieldLayout.Quadrant.AllianceGoal`).
+      - Red alliance goals: South and West. Blue: North and East.
+      - It counts on both goals in the quadrant, the neutral one too.
+    - The Midfield goal and parking work as in a match, with one robot.
+  - HUD: one "SKILLS 15" score in red's place, in the clock's dark colour, and no blue score.
+    - The final panel: SKILLS SCORE, the total, then red halves, blue halves, yellow halves and the robot in the Midfield.
+  - Checks:
+    - `MatchValidation` (418): the Skills owner for every alliance goal and Toggle colour, and whole quadrants and the Midfield, all worked by hand. On the full field: each quadrant's alliance goal; `SkillsSetup` takes exactly the 5 goal pins and switches off an AI spawner.
+    - `SkillsSessionValidation` (new, 34 claims, in `validate-all.sh`): a real session, pressing Home's own Skills and Match handlers.
+      - A Match first: no clock, a pin on each neutral goal.
+      - Skills: 1:00 with Match Timer off; one pool of 7 and 7; the 5 pins gone and no other piece; one red robot with its preload; SKILLS 0 and no blue score.
+      - A pin from a red loader and a cup from a blue one come out of the one pool.
+      - Scored by hand: a yellow pin on GoalRedSouth is 0, then 10 with the South Toggle red, then 0 with it blue; a blue half on GoalBlueNorth adds 5; a yellow pin on GoalNeutralNorth adds 10 once the North Toggle is blue.
+      - The Skills final panel. Reset plays Skills again. Match plays a Match again.
+    - `HomeSceneValidation` (287): the three buttons, the same size, in order, each wired to its own press; the card fits the column on the phone and the iPad; no Lite switch; the timer label; no LiteScene in the build.
+    - `MatchLoadValidation` (246): the shared pool by hand.
+    - `MatchClockSessionValidation` (56, Reset on LiteScene, out of the build), `MatchPlaySessionValidation` (69).
+  - Mutants: 30 of 30 caught, each by the claim it targets (and an unchanged control passed).
+    - 18 in the session: the Toggle rule reversed, blue halves dropped, the goal pins left in (all, or the Midfield goal's), no Skills setup, no Skills clock, an autonomous period, a match's loads, the pool not shared, 10 and 10, the match's owners, the blue score shown, the score in red, the HUD showing red's points, a match's final, the Skills button playing a Match, the Match button keeping Skills, Reset forgetting Skills.
+    - 5 in `MatchValidation`, 2 in `MatchLoadValidation`, 5 in `HomeSceneValidation` (the Skills button wired to Match, misnamed or smaller; the old timer label; LiteScene back in the build).
 - ✅ **2g — close-out** (12-01): both match Play sessions are in `Tools/validate-all.sh`, and every check was run once on the finished code.
   - 46 pass, 11 fail. All 11 were failing before slice 2, with the same messages and numbers as the 11-29 baseline:
     - FieldAtRest, GoalEntrapment, LiftMotion, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotBundle (layout pin), RobotPhysics, TipOver, WheelTyre.

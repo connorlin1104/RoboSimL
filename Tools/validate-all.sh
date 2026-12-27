@@ -56,7 +56,7 @@ AiScoreSessionValidation.RunBatch MatchPlaySessionValidation.RunBatch
 MatchClockSessionValidation.RunBatch AiGoalTaskSessionValidation.RunBatch AiToggleTaskSessionValidation.RunBatch AiLoadTaskSessionValidation.RunBatch
 AiBlockTaskSessionValidation.RunBatch AiChooserSessionValidation.RunBatch AiPinSessionValidation.RunBatch
 AiFollowSessionValidation.RunBatch AiTwoVsTwoSessionValidation.RunBatch
-CameraViewSessionValidation.RunBatch MatchLoadSupplySessionValidation.RunBatch"
+CameraViewSessionValidation.RunBatch MatchLoadSupplySessionValidation.RunBatch SkillsSessionValidation.RunBatch"
 
 free_pct() { memory_pressure 2>/dev/null | awk -F': ' '/free percentage/ {print int($2)}'; }
 wait_for_memory() {   # up to 10 minutes for 15% free memory; give up rather than swap the Mac to death

@@ -103,12 +103,7 @@ public static class AiGoalValue
     }
 
     // Whose alliance goal this is, by the field's name for it; None for a neutral or Midfield goal.
-    public static Alliance AllianceGoalOf(string goalName)
-    {
-        if (goalName.StartsWith("GoalRed", System.StringComparison.Ordinal)) return Alliance.Red;
-        if (goalName.StartsWith("GoalBlue", System.StringComparison.Ordinal)) return Alliance.Blue;
-        return Alliance.None;
-    }
+    public static Alliance AllianceGoalOf(string goalName) => MatchRules.AllianceGoalOf(goalName);
 
     public static bool MayScoreOn(string goalName, Alliance us)
     {

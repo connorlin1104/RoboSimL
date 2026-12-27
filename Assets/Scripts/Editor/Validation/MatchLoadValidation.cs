@@ -217,6 +217,24 @@ public static class MatchLoadValidation
             $"supply: a loader of no alliance has no limit and takes from nobody ({noneTaken} of 30 stacks)");
         checks.That(MatchLoadSupply.Current == null && MatchLoadSupply.Allows(Alliance.Red, stack) && MatchLoadSupply.Allows(Alliance.Blue, cup),
             "supply: with no match on (no clock running, as in free driving) there is no supply and every load is allowed");
+
+        // Skills: one pool of 7 and 7 for every loader. By hand: a stack at red leaves 6/6 at both; a pin at blue 5/6
+        // at both; then 5 more pins at red leave 0/6, and blue is refused a pin too.
+        MatchLoadSupply match = MatchLoadSupply.ForMatch(), skills = MatchLoadSupply.ForSkills();
+        string Pool(Alliance a) => $"{skills.PinsLeft(a)}/{skills.CupsLeft(a)}";
+        checks.That(!match.Shared && match.StartPins == 10 && match.StartCups == 10 && skills.Shared &&
+                    MatchLoadSupply.SkillsPins == 7 && MatchLoadSupply.SkillsCups == 7 && Pool(Alliance.Red) == "7/7" && Pool(Alliance.Blue) == "7/7",
+            $"supply: a match's is one per alliance, 10 and 10; Skills' one pool of 7 and 7 (Connor 12-26; {match}; {skills})");
+        skills.Take(Alliance.Red, stack);
+        string afterStack = $"{Pool(Alliance.Red)} {Pool(Alliance.Blue)}";
+        skills.Take(Alliance.Blue, pin);
+        string afterPin = $"{Pool(Alliance.Red)} {Pool(Alliance.Blue)}";
+        int skillsPins = 0;
+        while (skills.Take(Alliance.Red, pin) && skillsPins < 20) skillsPins++;
+        checks.That(afterStack == "6/6 6/6" && afterPin == "5/6 5/6" && skillsPins == 5 && Pool(Alliance.Blue) == "0/6" &&
+                    !skills.Has(Alliance.Blue, pin) && skills.Has(Alliance.Blue, cup),
+            $"supply: Skills' loads all come out of the one pool, whichever loader (a red stack: {afterStack}; a blue pin: {afterPin}; " +
+            $"then {skillsPins} red pins: blue {Pool(Alliance.Blue)}, a pin refused at blue, a cup still there)");
     }
 
     // ---- The spawns ----------------------------------------------------------------------------

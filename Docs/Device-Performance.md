@@ -56,7 +56,7 @@ file once a second.
      is expensive
    - It's a setting, so it stays: tap it back to `Turning` when you're done
 4. **10 minutes driving**
-   - Settings ▸ Robot ▸ Lite Field on, then Drive (or the full field, if that's the one in question)
+   - Tap **Match**. The game always plays the full field: the Lite Field switch is gone (12-26)
    - Drive the way you normally would. The log also records how long the field took to load
 
 ## Reading the readout

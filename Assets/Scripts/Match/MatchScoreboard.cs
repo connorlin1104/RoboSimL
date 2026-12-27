@@ -15,6 +15,9 @@ using UnityEngine.SceneManagement;
 //   - the Midfield goal's stack, its yellow owned by the alliance with more robots in the Midfield;
 //   - 8 for every robot in the Midfield. The manual counts them at the end of the match; while it
 //     runs, the score shows what they would earn if it ended now.
+// In SKILLS (the clock's MatchClock.Skills) a quadrant's yellow is owned by MatchRules.SkillsOwnerOf instead: the
+// alliance whose alliance goal is in it, while its Toggle shows that colour. Total is the one Skills score, red's
+// and blue's points added.
 // When a timed match ends, MatchClock freezes it (Freeze): one last look, and that is the final score.
 // MatchRules does the arithmetic. Four times a second is quicker than a person reads a changing
 // number, and keeps the overlap queries (one per Toggle panel, one for the Midfield) off most frames.
@@ -43,6 +46,10 @@ public sealed class MatchScoreboard : MonoBehaviour
 
     public int Red { get; private set; }
     public int Blue { get; private set; }
+    // Skills' one score: both alliances' points (MatchRules.SkillsTotal).
+    public int Total => MatchRules.SkillsTotal(Red, Blue);
+    // Scored by Skills' rule for yellow, as of the last look: the field's clock is running Skills.
+    public bool Skills { get; private set; }
     public int RedRobotsInMidfield { get; private set; }
     public int BlueRobotsInMidfield { get; private set; }
     public IReadOnlyList<GoalEntry> Goals => goals;
@@ -53,12 +60,15 @@ public sealed class MatchScoreboard : MonoBehaviour
     private Alliance[] owners = new Alliance[0];
     private readonly List<MatchRules.StackPiece> stack = new List<MatchRules.StackPiece>();
     private float nextLook;
+    private MatchClock clock;
 
-    // Called by the player's RobotSpawner as its field scene wakes.
+    // Called by the player's RobotSpawner as its field scene wakes. In Skills the field is made ready for it
+    // (SkillsSetup), before anything has stepped.
     public static MatchScoreboard Begin(Scene scene)
     {
         var host = new GameObject("Match");
         SceneManager.MoveGameObjectToScene(host, scene);
+        if (GameModeSettings.Skills) host.AddComponent<SkillsSetup>();
         MatchScoreboard board = host.AddComponent<MatchScoreboard>();
         host.AddComponent<MatchClock>();
         host.AddComponent<MatchHud>();
@@ -67,6 +77,7 @@ public sealed class MatchScoreboard : MonoBehaviour
 
     void Start()
     {
+        clock = GetComponent<MatchClock>();
         if (!FieldLayout.TryBuild(out FieldLayout layout))
         {
             Debug.LogWarning("MatchScoreboard: no perimeter walls to find the field by, so nothing is scored.", this);
@@ -111,8 +122,11 @@ public sealed class MatchScoreboard : MonoBehaviour
     {
         nextLook = Time.time + LookEverySeconds;
         IReadOnlyList<FieldLayout.Quadrant> quadrants = Layout.Quadrants;
+        Skills = clock != null && clock.Skills;
         for (int q = 0; q < quadrants.Count; q++)
-            owners[q] = quadrants[q].Goals.Count > 0 ? MatchRules.OwnerOf(quadrants[q].ToggleColour) : Alliance.None;
+            owners[q] = quadrants[q].Goals.Count == 0 ? Alliance.None
+                : Skills ? MatchRules.SkillsOwnerOf(quadrants[q].AllianceGoal, quadrants[q].ToggleColour)
+                : MatchRules.OwnerOf(quadrants[q].ToggleColour);
         Layout.RobotsInMidfield(out int redRobots, out int blueRobots);
         Alliance midfieldOwner = MatchRules.MidfieldOwner(redRobots, blueRobots);
 

@@ -23,6 +23,12 @@ using System.Collections.Generic;
 //     on the Midfield goal it is the alliance with more robots in the Midfield (a tie owns nothing).
 //   - Every robot ending in the Midfield is 8 to its alliance.
 // The Autonomous Bonus (12) is not here: the autonomous period is deferred.
+//
+// SKILLS (Connor 12-26) is one total, the two alliances' points added: every red and blue half scores 5 as
+// above, and the Midfield goal and its robot work as in a match. Only who owns a quadrant's yellow changes
+// (SkillsOwnerOf): the alliance whose alliance goal is in that quadrant, and only while its Toggle shows that
+// alliance's colour. So in the 2 quadrants with a red alliance goal, yellow counts when their Toggle is red;
+// in the 2 with a blue one, when theirs is blue. A Toggle of the other colour owns it for nobody.
 public enum Alliance { None, Red, Blue }
 
 // The three colours the field paints things: pin halves and Toggle faces.
@@ -110,6 +116,24 @@ public static class MatchRules
     {
         if (toggle == FieldColour.Red) return Alliance.Red;
         if (toggle == FieldColour.Blue) return Alliance.Blue;
+        return Alliance.None;
+    }
+
+    // Skills: who owns the yellow in a quadrant whose alliance goal is `allianceGoal`'s, with its Toggle set to
+    // `toggle`: that alliance when the Toggle shows its colour, else nobody (and nobody in a quadrant with no
+    // alliance goal).
+    public static Alliance SkillsOwnerOf(Alliance allianceGoal, FieldColour toggle)
+        => allianceGoal != Alliance.None && OwnerOf(toggle) == allianceGoal ? allianceGoal : Alliance.None;
+
+    // Skills' one score: both alliances' points.
+    public static int SkillsTotal(int red, int blue) => red + blue;
+
+    // Whose alliance goal this is, by the field's name for it (GoalRed*, GoalBlue*); None for a neutral or
+    // Midfield goal (GoalNeutral*).
+    public static Alliance AllianceGoalOf(string goalName)
+    {
+        if (goalName.StartsWith("GoalRed", System.StringComparison.Ordinal)) return Alliance.Red;
+        if (goalName.StartsWith("GoalBlue", System.StringComparison.Ordinal)) return Alliance.Blue;
         return Alliance.None;
     }
 

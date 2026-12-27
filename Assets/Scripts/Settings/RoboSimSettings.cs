@@ -201,49 +201,51 @@ public static class DriveFeelSettings
 // (WheelTyreModel: a traction wheel keeps its sideways grip), never the brake.
 // DriveFeelSettings.ClearRetiredKeys wipes the stored value.
 
-// Which field scene Drive loads: the full competition field, or the stripped-down "lite" field.
-//
-// The full field is ~4,000 GameObjects and ~1,400 shadow-casting renderers, and 73 loose pieces
-// for physics to step (100 Hz). The lite field keeps one of each
-// feature — one cup, pin, goal, wall, match loader and roller — which is enough to exercise every
-// mechanism while running an order of magnitude cheaper. Build it with
-// Tools > RoboSim > Scenes > Build Lite Field Scene.
+// The field the game plays on: the full field, always. The lite field is out of the game (Connor 12-26): no
+// setting, and not in the build. LiteScene and its builder stay, for the checks that run on it: one of each
+// field feature, which exercises every mechanism an order of magnitude cheaper than the full field's ~4,000
+// GameObjects and 73 loose pieces. Build it with Tools > RoboSim > Scenes > Build Lite Field Scene.
 public static class FieldSceneSettings
 {
-    public const string UseLiteFieldPrefKey = "UseLiteField";
-    public const bool DefaultUseLiteField = false;
-
     // Scene names as registered in Build Settings (SceneManager.LoadScene takes the name, not path).
     public const string FullFieldSceneName = "SampleScene";
-    public const string LiteFieldSceneName = "LiteScene";
+    public const string LiteFieldSceneName = "LiteScene";   // the checks' field only, never loaded by the game
 
-    public static bool UseLiteField
-    {
-        get => SettingsPrefs.GetBool(UseLiteFieldPrefKey, DefaultUseLiteField);
-        set => SettingsPrefs.SetBool(UseLiteFieldPrefKey, value);
-    }
+    // The old Lite Field switch's key. Cleared at launch, so an old choice cannot outlive the switch.
+    public const string RetiredUseLiteFieldPrefKey = "UseLiteField";
 
-    // The scene Drive should load. Falls back to the full field when the lite scene hasn't been
-    // built (or wasn't added to Build Settings) — the setting can be switched on before the tool has
-    // ever run, and a LoadScene on a name that isn't in the build is a hard error, not a warning.
-    public static string ActiveFieldScene
-    {
-        get
-        {
-            if (!UseLiteField) return FullFieldSceneName;
-            if (Application.CanStreamedLevelBeLoaded(LiteFieldSceneName)) return LiteFieldSceneName;
-            Debug.LogWarning($"FieldSceneSettings: '{LiteFieldSceneName}' is not in Build Settings — " +
-                             "run Tools > RoboSim > Scenes > Build Lite Field Scene. Loading the full field.");
-            return FullFieldSceneName;
-        }
-    }
+    public static void ClearRetiredKeys() => PlayerPrefs.DeleteKey(RetiredUseLiteFieldPrefKey);
 }
 
-// Whether Drive plays a timed match (Settings > Robot > Match). On: the field opens on the 0:15
+// Which game the field plays (Connor 12-26): a Match, or Skills. Set by the Home screen's Match and Skills
+// buttons, and kept through Reset, which reloads the field. Not saved: the game opens on the Home screen, which
+// sets it, and a field opened straight in the Editor plays a Match.
+//
+// SKILLS is a match for one robot, on the same field:
+//   - no pin in any goal at the start (SkillsSetup takes them off);
+//   - a 1:00 driver-controlled clock, with no autonomous period, whether Match Timer is on or not (MatchClock);
+//   - SkillsPins pins and SkillsCups cups to load in all, from any loader (MatchLoadSupply);
+//   - one score, the two alliances' added, with a yellow half counting only in a quadrant whose Toggle shows
+//     the colour of the alliance goal in it (MatchRules.SkillsOwnerOf).
+public static class GameModeSettings
+{
+    public enum Mode { Match, Skills }
+
+    public const float SkillsSeconds = 60f;
+
+    public static Mode Current { get; set; } = Mode.Match;
+    public static bool Skills => Current == Mode.Skills;
+
+    // With the Editor's domain reload switched off, a static outlives Play: start every Play on a Match.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetForPlay() => Current = Mode.Match;
+}
+
+// Whether Match plays a timed match (Settings > Robot > Match). On: the field opens on the 0:15
 // autonomous clock, a 3-2-1 pause, then 1:45 of driver control; at 0:00 the buzzer stops every robot
 // and the final score comes up (MatchClock).
 // Off: free drive with no clock, as before the clock existed. Read as the field wakes, so flipping it
-// takes effect on the next Drive.
+// takes effect on the next Match. Skills is always timed, whatever this says (GameModeSettings).
 // Every robot starts the match holding its alliance's pin in its floor intake (MatchPreload, Connor 12-13).
 // Not in the menus yet. The older Play sessions switch it off, so they start empty as they were written to.
 public static class MatchPreloadSettings

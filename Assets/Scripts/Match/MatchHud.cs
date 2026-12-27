@@ -8,7 +8,9 @@ using UnityEngine.UI;
 //                  1:45
 //    [pin 10 cup 10] [Match Load] [load v]
 // With Match Timer off there is no clock, and Match Load stays where Build Drive Controls put it, in
-// the clock's place. The match-load picker (MatchLoadPicker) moves with it, a gap to its right, or in
+// the clock's place. In SKILLS (the scoreboard's MatchScoreboard.Skills) there is one score, in red's place and
+// in the clock's dark colour, reading "SKILLS 45", and no blue one; its final panel adds up where that one
+// total came from. The match-load picker (MatchLoadPicker) moves with it, a gap to its right, or in
 // its place with Automatic Matchloading on, when there is no Match Load button.
 //
 // The match-load counter, a small pill a gap left of Match Load (of the picker in its place), shows the
@@ -60,6 +62,10 @@ public sealed class MatchHud : MonoBehaviour
     public const string AutoWord = "AUTO";
     public const string AutoSize = "60%";
 
+    // Skills' one score, in red's place: not an alliance's, so in the clock's colour.
+    public const string SkillsWord = "SKILLS";
+    public static readonly Color SkillsColour = DarkColour;
+
     // The pause's countdown, in the middle of the screen: a line saying what it counts to, and the number.
     public static readonly Vector2 CountdownSize = new Vector2(420f, 300f);
     public const float CountdownFontSize = 200f;
@@ -99,6 +105,8 @@ public sealed class MatchHud : MonoBehaviour
     private Vector2 matchLoadAt;   // where Build Drive Controls put it: the clock's place
     private Vector2 pickerAt;
     private int shownRed = -1, shownBlue = -1, shownClock = -1, shownPins = -1, shownCups = -1;
+    private bool? shownSkills;
+    private Image redBack;
     private RectTransform counterPin, counterCup;
     private bool? arrangedTimed;
 
@@ -128,6 +136,7 @@ public sealed class MatchHud : MonoBehaviour
         BlueText = Panel("BlueScore", camera, shape, new Vector2(Right(camera) + Gap + ScoreSize.x / 2f, row), ScoreSize, BlueColour);
         RedPanel = (RectTransform)RedText.transform.parent;
         BluePanel = (RectTransform)BlueText.transform.parent;
+        redBack = RedPanel.GetComponent<Image>();
 
         // The clock: centred under the row, drawn just after the blue score.
         float under = row - reset.sizeDelta.y - Gap;
@@ -180,16 +189,21 @@ public sealed class MatchHud : MonoBehaviour
 
     void Update()
     {
-        bool show = board.enabled;
-        if (RedPanel.gameObject.activeSelf != show)
-        {
-            RedPanel.gameObject.SetActive(show);
-            BluePanel.gameObject.SetActive(show);
-        }
+        bool show = board.enabled, skills = board.Skills;
+        if (RedPanel.gameObject.activeSelf != show) RedPanel.gameObject.SetActive(show);
+        if (BluePanel.gameObject.activeSelf != (show && !skills)) BluePanel.gameObject.SetActive(show && !skills);
         if (show)
         {
-            if (board.Red != shownRed) RedText.text = Label("RED", shownRed = board.Red);
-            if (board.Blue != shownBlue) BlueText.text = Label("BLUE", shownBlue = board.Blue);
+            // Skills: one score in red's place.
+            if (skills != shownSkills)
+            {
+                shownSkills = skills;
+                redBack.color = skills ? SkillsColour : RedColour;
+                shownRed = -1;
+            }
+            int left = skills ? board.Total : board.Red;
+            if (left != shownRed) RedText.text = Label(skills ? SkillsWord : "RED", shownRed = left);
+            if (!skills && board.Blue != shownBlue) BlueText.text = Label("BLUE", shownBlue = board.Blue);
         }
         if (clock == null) return;
 
@@ -216,7 +230,8 @@ public sealed class MatchHud : MonoBehaviour
         if (final && !FinalPanel.gameObject.activeSelf)
         {
             if (Picker != null) Picker.Close();   // its panel opens where the final panel goes
-            FinalText.text = Final(board.TallyFor(Alliance.Red), board.TallyFor(Alliance.Blue));
+            MatchScoreboard.Tally red = board.TallyFor(Alliance.Red), blue = board.TallyFor(Alliance.Blue);
+            FinalText.text = board.Skills ? SkillsFinal(red, blue) : Final(red, blue);
             FinalPanel.gameObject.SetActive(true);
         }
     }
@@ -329,6 +344,24 @@ public sealed class MatchHud : MonoBehaviour
     }
 
     private static string Row(string what, int red, int blue) => $"{what}<pos=62%>{red}<pos=84%>{blue}\n";
+
+    // Skills' final panel: the one total, then where it came from. Each alliance's points are worked out as in a
+    // match (with Skills' owners for yellow), so the rows add up to MatchRules.SkillsTotal of the two.
+    public static string SkillsFinal(MatchScoreboard.Tally red, MatchScoreboard.Tally blue)
+    {
+        string r = ColorUtility.ToHtmlStringRGB(RedTextColour), b = ColorUtility.ToHtmlStringRGB(BlueTextColour);
+        return "<align=center><size=70%>SKILLS SCORE</size>\n" +
+               $"<size=150%><b>{MatchRules.SkillsTotal(red.Points, blue.Points)}</b></size></align>\n" +
+               "<size=75%>" +
+               Row($"<color=#{r}>Red</color> halves ({MatchRules.AlliancePinHalfPoints} each)", red.PinHalves * MatchRules.AlliancePinHalfPoints) +
+               Row($"<color=#{b}>Blue</color> halves ({MatchRules.AlliancePinHalfPoints} each)", blue.PinHalves * MatchRules.AlliancePinHalfPoints) +
+               Row($"Yellow halves ({MatchRules.YellowPinHalfPoints} each)",
+                   (red.YellowHalves + blue.YellowHalves) * MatchRules.YellowPinHalfPoints) +
+               Row($"Robot in the Midfield ({MatchRules.MidfieldRobotPoints})", (red.Robots + blue.Robots) * MatchRules.MidfieldRobotPoints) +
+               "</size>\n<align=center><size=70%>Press Reset to play again</size></align>";
+    }
+
+    private static string Row(string what, int points) => $"{what}<pos=84%>{points}\n";
 
     private static RectTransform Find(string name)
     {
