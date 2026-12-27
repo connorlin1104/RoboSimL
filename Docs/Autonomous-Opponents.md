@@ -35,14 +35,15 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - the driver's view camera;
     - claw preloads;
     - pieces no longer sticking to robots.
-- **The game itself has no AI robots yet.** They come only from the Editor.
-  - The menu is Tools ▸ RoboSim ▸ AI ▸ Add Test AI Robot, then Play. Each version adds one AI robot doing one thing:
+- **The game has AI robots since slice 4a (12-27).** Home's Match puts them on the field: Settings ▸ Robot ▸ **Match Robots**, Alone / 1v1 / 2v2, starting on 2v2.
+  - With Match Timer on or off. Skills stays one robot. See "AI robots in the game" in BUILT.
+  - For tests, the Editor's menu still adds them one job at a time. The menu is Tools ▸ RoboSim ▸ AI ▸ Add Test AI Robot, then Play. Each version adds one AI robot doing one thing:
     - On Its Own: the goal task (3c). Toggles: the Toggle task (3d). Match Loads: the matchload task (3e), red.
     - Whole Match: the chooser (3g), blue. Turn Match Timer on to see it park at the end.
     - Blocks: following on purpose. Pins You: pinning on purpose. Both are test modes.
   - Add Test AI Robots (2v2) adds three, all playing whole matches.
   - To see why it does what it does: keep its spawner selected while playing.
-  - Home's Match plays you alone. Skills switches any AI robot off.
+  - A field with a test spawner gets no line-up from the game: only the robots the menu added. Skills switches any AI robot off.
   - Never save a field scene with one in it: a saved spawner ships in the game.
 - **Hungarian (slice 5) is not started.** Each AI robot chooses only for itself (`AiChooser`).
   - So in the 2v2 the three AI robots crowd the same Toggles, and nothing shares out the work.
@@ -78,9 +79,9 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - robots steering round robots;
     - then 4 v3s measured on the phone. If the phone cannot run four, the AI robots get lighter before more AI is written.
   - Slice 5 (Hungarian) could go first instead: the Editor's 2v2 already puts four robots on the field to build and test it on.
-  - Open for Connor, for slice 4:
-    - Is Match always a 2v2, or does Home offer alone, 1v1 and 2v2?
-    - Are there AI robots with Match Timer off (free driving) too?
+  - Connor chose slice 4 first (12-27), and answered its two questions:
+    - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
+    - The AI robots are there with Match Timer off too.
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
   - Everything: `Tools/validate-all.sh`, 84 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
@@ -1160,9 +1161,24 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 - ✅ **What the AI is thinking, in the Inspector** (12-12): keep the AI Robot Spawner selected while playing. It lists each task's newest lines (why it waits, what it chose). Each task's own Inspector on the AI robot shows its own.
 - ✅ **Full suite at the end of slice 3** (12-12, on `e7a2a84`): 67 passed, 8 failed, and the 8 are the known reds with the same text (GoalEntrapment, MeshRobot, ModelStore 13/50, MovingTurn 1/4, PaintedTape 92, RobotPhysics turn 0.1°, TipOver v3 0.43 g, WheelTyre v1 RS1). All 13 Play sessions green, the chooser (19) and the pin session (8) included.
   - It ran in two parts: Claude Code stopped the first for low memory after 45 checks, and the other 30 ran by name.
+- ✅ **AI robots in the game** (slice 4a, 12-27, Connor: "a choice of Alone, 1v1 or 2v2 in Settings ▸ Robot, next to Match Timer, starting on 2v2"; "there should be AI robots with match timer off").
+  - `MatchLineup` (`Assets/Scripts/Match/`) makes one `AiRobotSpawner` per AI robot as a Match's field starts, each playing a whole match.
+    - `RobotSpawner.Awake` begins it. In Skills it makes none.
+    - Made at runtime, never saved: the field scenes still hold one `RobotSpawner` and no AI spawner. Both are checked now.
+    - A field that already has a test spawner gets no line-up.
+  - The setting is `MatchRobotsSettings`, kept by name. It takes effect on the next Match, and Reset keeps it.
+    - 1v1 is you and blue's first robot, in its 2v2 place.
+  - Where they start is `MatchLineup.Plan`. The Editor's 2v2 tool calls the same code, so there is one copy.
+    - The robot's size is read off the prefab, with no copy made: 5.41 x 3.58 counted, 5.30 x 3.58 real.
+    - Your robot is counted as a v3 on its spot: a downloaded one arrives later.
+  - The phone's performance log says which was chosen: event `match_robots`.
+  - Checks: `MatchLineupSessionValidation.RunBatch` (Play, full field, 29 claims, 1.5 minutes): 2v2, Reset, 1v1, Alone, Skills, Match Timer on, and a field with a test spawner.
+    - `-lineupStages reset,1v1,alone,skills,timer,test` runs only the parts named.
+    - `AiTwoVsTwoSessionValidation.RunBatchValidate` holds the spots, the size and the saved scenes (60 checks). `HomeSceneValidation` holds the button.
+    - The older Play sessions run on Alone (`HeadlessPlaySession.Begin`), so their robots are the ones they add.
 - ✅ **A 2v2 test match** (12-13, `9f83fe7`, Connor: "a 2v2 match, with 3 ai bots"): a red AI teammate and two blue AI opponents, all three playing a whole match (3g). Connor played it 12-24 (his match notes, below).
   - To try it: open SampleScene, Tools > RoboSim > AI > Add Test AI Robots (2v2), Play. Select one spawner in the Hierarchy to see its reasons. Do not save the scene.
-  - Where they start (`AddTestAiRobot.AddTwoVsTwo`):
+  - Where they start (`MatchLineup.Plan` since 12-27):
     - The teammate is asked for 10 along red's wall, on your RIGHT as you look in from your wall (12-26, Connor: "to my right of my starting position is supposed to be a red robot").
     - No AI robot starts in a Load Zone. Red's South zone covers that end of the wall, so the teammate stands at about 13.0, 15.4: 7.5 to your right, 3 in from the wall.
     - Blue's first robot is your spot turned half a turn about the middle. Blue's second is the teammate's final spot turned the same way, so it is on blue's driver's right.
@@ -1267,14 +1283,6 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - 🔨 The match loaders still guess their side from the transform (`MatchLoaderController.AllianceSign`). `RobotAlliance` does not reach them.
   - 🔨 Conduct rules: protected alliance goals (SG9), the possession limit (SG6). Nothing enforces them on a player.
     - The AI keeps SG9 itself: `AiGoalValue.MayScoreOn` (3b). SG6: Connor, 12-09, "2 is fine", which is all v3 holds.
-- 🔨 **AI robots in the game** (slice 4). `RobotSpawner` spawns ONE robot, the player's. AI robots come only from the Editor's test menus.
-  - What exists, Editor only: `AddTestAiRobot.AddTwoVsTwo` finds the 4 start spots (see "A 2v2 test match" in BUILT).
-    - The teammate is on the driver's right. Blue is the point mirror. No robot starts in a Load Zone. A blocked spot moves to the nearest clear one.
-    - Each AI robot is an `AiRobotSpawner`, which makes its own `RobotSpawner.Watching` for placement and fall recovery.
-    - Alliances (`RobotAlliance.Set`), preloads (`MatchPreload`) and name plates (`RobotNamePlate`) already work for every robot.
-  - Needed: Home's Match makes the three AI robots at runtime, from the same spots. Skills stays one robot (`SkillsSetup` already switches AI spawners off).
-  - Open for Connor: Match always a 2v2, or a choice on Home (alone, 1v1, 2v2)? AI robots in free driving (Match Timer off) too?
-  - A saved field scene must still never hold a test spawner: it would ship.
 - 🔨 **AI brain**: Layers 1 (assignment) and 4 (tuning) below. Layer 3 (the tasks) is built (slice 3). Layer 2 (getting there) is built, less the list under it.
 - 🔨 **Difficulty knobs + UI** (Communication etc.) and presets on a settings screen.
 - 🔨 **Headless self-play runner** in batch mode, for SPSA and for regression tests.
@@ -1345,7 +1353,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - ✅ Test: the player still works after the AI robot is destroyed.
   - Both pass in `AiPlaySessionValidation`. Still worth one drive by hand.
 - ✅ Alliances, match clock, score counter (slice 2, see BUILT).
-- 🔨 Multi-robot spawning in the game: slice 4 (see STILL TO BUILD, "AI robots in the game").
+- ✅ Multi-robot spawning in the game: slice 4a (see BUILT, "AI robots in the game").
 - ✅ The AI controller runs before `RobotMotorController.FixedUpdate` (`AiDriver`, order −10), or its commands land one step late.
 - ✅ The v3 prefab's robotId is `ryan-cascaderobot`, not `654v-v3`: intended (Connor, 11-28).
 
@@ -1550,14 +1558,13 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - The lite field is out of the game since 12-26, so the phone always runs the full field now. It costs more than the 22 ms.
 - Gate 1 (slice 1f, 2 robots) was never run. Gate 2 (4 robots) comes before assignment. Both are Connor's, on the phone.
   - Best done together, once slice 4 puts AI robots in the game: one build, then the same drive alone and in a 2v2.
-  - Before slice 4 it can be done with the Editor's test menu. A build takes scenes from disk, so the scene must be saved for it:
+  - Since 4a one build does both: Match Robots picks the run, and no scene is changed or saved.
     - follow "Before each run" and "Turning it on" in `Docs/Device-Performance.md`;
     - Settings ▸ Robot: **Match Timer OFF**. With it on, the buzzer stops everything 2:03 in;
-    - run A, alone: build main to the iPhone 13 as usual. Tap Match, and do run 4 (10 minutes of normal driving);
+    - run A: Match Robots on **Alone**. Tap Match, and do run 4 (10 minutes of normal driving);
     - let the phone cool until the readout says `Heat Nominal` again;
-    - run B, four robots: open SampleScene, Tools ▸ RoboSim ▸ AI ▸ Add Test AI Robots (2v2), save the scene (Cmd+S), build, and do run 4 again the same way;
-    - afterwards put SampleScene back. Close Unity or open another scene first, then `git restore Assets/Scenes/SampleScene.unity`.
-    - Keep clear of the AI robots: they do not steer round a robot.
+    - run B: Match Robots on **2v2**, and do run 4 again the same way.
+    - Keep clear of the AI robots until 4d: they do not steer round a robot.
   - Compare the two runs with each other, not with the September table: the field was decimated since.
   - Send both logs (Files ▸ On My iPhone ▸ RoboSimL ▸ Performance, AirDrop). Compared:
     - `cpu_main_ms`: each robot is another set of physics, and each AI robot asks its tasks for prices;
@@ -1582,8 +1589,7 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
 3. ✅ The task controllers and a chooser for one robot (slice 3, 3a to 3g, 12-09 to 12-12).
    - Since: the 2v2 test match, preloads, field stacks, late Toggles (12-13); Connor's match notes (12-24).
 4. **Slice 4 — four robots in a real match:**
-   1. AI robots in the game: Home's Match spawns you, a teammate on your right and two opponents, from the 2v2 spots. Skills stays one robot.
-      - Open for Connor: always a 2v2, or a choice on Home? AI robots in free driving too?
+   1. ✅ AI robots in the game (4a, 12-27): Match Robots, Alone / 1v1 / 2v2. Skills stays one robot.
    2. Other robots as moving cost zones (Layer 2). One shared grid. The blocker's wedge on loose pins.
    3. Perf Gate 2 on the phone (with Gate 1): alone, then four.
       - If four don't fit: lighter AI robots first.

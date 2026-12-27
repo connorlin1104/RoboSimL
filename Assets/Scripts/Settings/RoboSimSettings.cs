@@ -260,6 +260,58 @@ public static class MatchPreloadSettings
     }
 }
 
+// Who plays a Match (Settings > Robot > Match; Connor 12-27: "a choice of Alone, 1v1 or 2v2 ... starting on 2v2").
+// The AI robots are there with Match Timer on or off. Skills is always one robot. Read as the field starts
+// (MatchLineup), so a change lands on the next Match.
+public enum MatchRobots
+{
+    Alone,      // the player's robot only
+    OneVsOne,   // ...and one blue AI opponent
+    TwoVsTwo,   // ...a red AI teammate and two blue AI opponents
+}
+
+public static class MatchRobotsSettings
+{
+    public const string PrefKey = "MatchRobots";
+    public const MatchRobots Default = MatchRobots.TwoVsTwo;
+
+    // Kept by name, so a robot count added between two others later cannot change what was chosen.
+    public static MatchRobots Robots
+    {
+        get => Parse(PlayerPrefs.GetString(PrefKey, string.Empty));
+        set
+        {
+            PlayerPrefs.SetString(PrefKey, value.ToString());
+            PlayerPrefs.Save(); // flush now so a force-quit doesn't lose the choice
+        }
+    }
+
+    public static MatchRobots Parse(string stored)
+    {
+        foreach (MatchRobots robots in Enum.GetValues(typeof(MatchRobots)))
+            if (robots.ToString() == stored) return robots;
+        return Default;
+    }
+
+    // Alone, 1v1, 2v2 and round again: the button in Settings steps through them.
+    public static MatchRobots Next(MatchRobots robots) => robots switch
+    {
+        MatchRobots.Alone => MatchRobots.OneVsOne,
+        MatchRobots.OneVsOne => MatchRobots.TwoVsTwo,
+        _ => MatchRobots.Alone,
+    };
+
+    // What the button says.
+    public static string ButtonText(MatchRobots robots) => "Match Robots:  " + DisplayName(robots);
+
+    public static string DisplayName(MatchRobots robots) => robots switch
+    {
+        MatchRobots.Alone => "Alone",
+        MatchRobots.OneVsOne => "1v1",
+        _ => "2v2",
+    };
+}
+
 public static class MatchTimerSettings
 {
     public const string PrefKey = "MatchTimer";

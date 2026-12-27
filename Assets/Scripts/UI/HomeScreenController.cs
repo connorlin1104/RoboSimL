@@ -96,6 +96,8 @@ public class HomeScreenController : MonoBehaviour
     [SerializeField] private Toggle reverseDriveToggle;
     [Tooltip("Checkbox for the match timer (persisted via MatchTimerSettings). On, Match plays a match (0:15 autonomous, a 3 s pause, 1:45 driver control) that ends on a buzzer and a final score.")]
     [SerializeField] private Toggle matchTimerToggle;
+    [Tooltip("Steps who plays a Match through Alone, 1v1 and 2v2 (persisted via MatchRobotsSettings). Takes effect on the next Match.")]
+    [SerializeField] private Button matchRobotsButton;
 
     [Header("Performance")]
     [Tooltip("Checkbox for the performance readout (persisted via PerformanceStatsSettings). Puts PerfOverlay up — frame times, heat, memory — and logs them to the app's Files folder.")]
@@ -169,6 +171,7 @@ public class HomeScreenController : MonoBehaviour
         InitAutomaticMatchloadControl();
         InitReverseDriveControl();
         InitMatchTimerControl();
+        InitMatchRobotsControl();
         InitPerformanceStatsControl();
         InitHomeStageControl();
         InitDriveFeelControls();
@@ -849,6 +852,21 @@ public class HomeScreenController : MonoBehaviour
     // Same pattern; MatchClock reads the setting as the field wakes, so it takes effect on the next Drive.
     private void InitMatchTimerControl() =>
         BindToggle(matchTimerToggle, MatchTimerSettings.On, v => MatchTimerSettings.On = v);
+
+    // --- Match robots ---
+
+    // A button rather than a checkbox: there are three choices. MatchLineup reads the setting as the field starts.
+    private void InitMatchRobotsControl()
+    {
+        if (matchRobotsButton == null) return;
+        TextMeshProUGUI label = matchRobotsButton.GetComponentInChildren<TextMeshProUGUI>(true);
+        if (label != null) label.text = MatchRobotsSettings.ButtonText(MatchRobotsSettings.Robots);
+        matchRobotsButton.onClick.AddListener(() =>
+        {
+            MatchRobotsSettings.Robots = MatchRobotsSettings.Next(MatchRobotsSettings.Robots);
+            if (label != null) label.text = MatchRobotsSettings.ButtonText(MatchRobotsSettings.Robots);
+        });
+    }
 
     // --- Performance stats ---
 

@@ -86,7 +86,23 @@ public static class AiTwoVsTwoSessionValidation
         Spots(checks, table, RoboSimPaths.MainScene);
         Spots(checks, table, RoboSimPaths.LiteScene);
         PlateNumbers(checks, table);
+        Shipped(checks);
         return checks.Report(Title, table.ToString());
+    }
+
+    // The fields as saved: one RobotSpawner, the player's, which MatchLineup and the tools look up, and no AI robot's
+    // spawner, which would ship its robot in the game. And the robot the game gives the AI is the one the tools do.
+    private static void Shipped(ValidationUtil.Checks checks)
+    {
+        foreach (string path in new[] { RoboSimPaths.MainScene, RoboSimPaths.LiteScene })
+        {
+            Scene scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            int spawners = scene.GetRootGameObjects().Sum(g => g.GetComponentsInChildren<RobotSpawner>(true).Length);
+            checks.That(spawners == 1, $"{scene.name} is saved with {spawners} RobotSpawners, not one");
+            checks.That(AllSpawners(scene).Length == 0, $"{scene.name} is saved with an AI robot's spawner: it would ship in the game");
+        }
+        GameObject v3 = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
+        checks.That(MatchLineup.AiPrefab(RoboSimPaths.LoadRobotCatalog()) == v3, $"the catalog's '{MatchLineup.AiRobotId}' is not {AddTestAiRobot.AiPrefabPath}");
     }
 
     // The name plates' made-up team numbers (Connor 12-24: "jsut generate random numbers and letters", like 654V): 1 to 5
@@ -149,7 +165,7 @@ public static class AiTwoVsTwoSessionValidation
         Vector3 playerEuler = playerSo.FindProperty("spawnEuler").vector3Value;
         GameObject v3 = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
         Alliance[] expected = { Alliance.Red, Alliance.Blue, Alliance.Blue };
-        string[] names = { AddTestAiRobot.TeammateName, AddTestAiRobot.BlueOneName, AddTestAiRobot.BlueTwoName };
+        string[] names = { MatchLineup.TeammateName, MatchLineup.BlueOneName, MatchLineup.BlueTwoName };
         var at = new Vector3[3];
         var euler = new Vector3[3];
         for (int i = 0; i < 3; i++)
@@ -170,12 +186,19 @@ public static class AiTwoVsTwoSessionValidation
         table.Append($"\n{field}: player at {playerAt.x:F1}, {playerAt.z:F1}; " +
                      string.Join("; ", spawners.Select((s, i) => $"{s.name} at {at[i].x:F1}, {at[i].z:F1} heading {euler[i].y:F0}")));
 
+        // The size the line-up counts a robot as, read off the prefab, against a real copy's: never smaller, hardly bigger.
+        Vector3 sized = MatchLineup.SizeOf(v3, euler[0]), real = AddTestAiRobot.PlacedFootprint(v3, playerAt, playerEuler, player).size;
+        Vector3 over = sized - real;
+        checks.That(Mathf.Min(over.x, over.y, over.z) >= -0.01f && Mathf.Max(over.x, over.z) <= 0.5f,
+            $"{field}: the line-up counts a v3 as {sized.x:F2} x {sized.y:F2} x {sized.z:F2}; a real one is {real.x:F2} x {real.y:F2} x {real.z:F2}");
+        table.Append($"\n{field}: a v3 counted {sized.x:F2} x {sized.y:F2} x {sized.z:F2}, really {real.x:F2} x {real.y:F2} x {real.z:F2}");
+
         // Apart: the four placed footprints, the player's measured as a v3.
         Bounds[] stands = new[] { AddTestAiRobot.PlacedFootprint(v3, playerAt, playerEuler, player) }
             .Concat(at.Select((a, i) => AddTestAiRobot.PlacedFootprint(v3, a, euler[i], player))).ToArray();
         float closest = ClosestPair(stands, out string pair);
-        checks.That(closest >= AddTestAiRobot.RobotGap - 0.01f,
-            $"{field}: two robots start {closest:F2} apart ({pair}), less than {AddTestAiRobot.RobotGap}");
+        checks.That(closest >= MatchLineup.RobotGap - 0.01f,
+            $"{field}: two robots start {closest:F2} apart ({pair}), less than {MatchLineup.RobotGap}");
 
         // Sides, by red's loaders.
         Physics.SyncTransforms();
@@ -217,8 +240,8 @@ public static class AiTwoVsTwoSessionValidation
                          $"; the player's spawn in [{InZones(stands[0])}]");
         }
         float mates = Flat(playerAt - at[0]).magnitude, blues = Flat(at[1] - at[2]).magnitude;
-        checks.That(mates >= AddTestAiRobot.PartnerApart && blues >= AddTestAiRobot.PartnerApart,
-            $"{field}: an alliance starts bunched: red {mates:F1} apart, blue {blues:F1} apart (at least {AddTestAiRobot.PartnerApart}); the middle " +
+        checks.That(mates >= MatchLineup.PartnerApart && blues >= MatchLineup.PartnerApart,
+            $"{field}: an alliance starts bunched: red {mates:F1} apart, blue {blues:F1} apart (at least {MatchLineup.PartnerApart}); the middle " +
             $"{centre.x:F1}, {centre.z:F1}, the player {playerAt.x:F1}, {playerAt.z:F1}, the three " +
             string.Join("; ", at.Select(a => $"{a.x:F1}, {a.z:F1}")));
         // The main field is the same turned half a turn about its middle, so the blue two stand where the red two do,
@@ -246,7 +269,7 @@ public static class AiTwoVsTwoSessionValidation
             Vector3 mateAt = new SerializedObject(moved[0]).FindProperty("spawnPosition").vector3Value;
             List<string> blockers = AddTestAiRobot.Blockers(v3, mateAt, euler[0], player);
             float shifted = Flat(mateAt - at[0]).magnitude;
-            checks.That(crateProblems.Count == 0 && blockers.Count == 0 && shifted > 0.1f && shifted <= AddTestAiRobot.SearchReach * Mathf.Sqrt(2f) + 0.01f,
+            checks.That(crateProblems.Count == 0 && blockers.Count == 0 && shifted > 0.1f && shifted <= MatchLineup.SearchReach * Mathf.Sqrt(2f) + 0.01f,
                 $"{field}: a crate on the teammate's spot: moved {shifted:F1} to {mateAt.x:F1}, {mateAt.z:F1}, inside " +
                 $"[{string.Join(", ", blockers)}] ({string.Join("; ", crateProblems)})");
             table.Append($"\n{field}: a crate on the teammate's spot moved it {shifted:F1}");
@@ -259,10 +282,10 @@ public static class AiTwoVsTwoSessionValidation
 
         // A robot already standing on the spot asked for: the spot moves until the two are RobotGap apart.
         Bounds there = AddTestAiRobot.PlacedFootprint(v3, at[0], euler[0], player);
-        Vector3 spot = AddTestAiRobot.ClearSpot(v3, at[0], euler[0], player, new List<Bounds> { there }, out Bounds stood, out string clash);
-        float gap = AddTestAiRobot.Apart(there, stood);
-        checks.That(clash == null && gap >= AddTestAiRobot.RobotGap - 0.01f && AddTestAiRobot.Blockers(v3, spot, euler[0], player).Count == 0,
-            $"{field}: a robot on the teammate's spot: moved to {spot.x:F1}, {spot.z:F1}, {gap:F2} from it (at least {AddTestAiRobot.RobotGap}; {clash})");
+        Vector3 spot = MatchLineup.ClearSpot(MatchLineup.SizeOf(v3, euler[0]), at[0], player, new List<Bounds> { there }, out Bounds stood, out string clash);
+        float gap = MatchLineup.Apart(there, stood);
+        checks.That(clash == null && gap >= MatchLineup.RobotGap - 0.01f && AddTestAiRobot.Blockers(v3, spot, euler[0], player).Count == 0,
+            $"{field}: a robot on the teammate's spot: moved to {spot.x:F1}, {spot.z:F1}, {gap:F2} from it (at least {MatchLineup.RobotGap}; {clash})");
         table.Append($"\n{field}: a robot on the teammate's spot moved it {Flat(spot - at[0]).magnitude:F1}, {gap:F2} clear");
 
         int removed = AddTestAiRobot.Remove(scene);
@@ -282,7 +305,7 @@ public static class AiTwoVsTwoSessionValidation
         for (int i = 0; i < stands.Length; i++)
             for (int j = i + 1; j < stands.Length; j++)
             {
-                float apart = AddTestAiRobot.Apart(stands[i], stands[j]);
+                float apart = MatchLineup.Apart(stands[i], stands[j]);
                 if (apart >= closest) continue;
                 closest = apart;
                 pair = $"{(i == 0 ? "player" : "AI " + i)} and AI {j}";
@@ -333,7 +356,7 @@ public static class AiTwoVsTwoSessionValidation
             return AddTestAiRobot.PlacedFootprint(v3, so.FindProperty("spawnPosition").vector3Value, so.FindProperty("spawnEuler").vector3Value, player);
         }).ToList();
         Vector3 ask = new Vector3(spawnAt.x, was.y, spawnAt.z) + inward * InFrontBy;
-        Vector3 at = AddTestAiRobot.ClearSpot(v3, ask, euler, player, taken, out Bounds stands, out string problem);
+        Vector3 at = MatchLineup.ClearSpot(MatchLineup.SizeOf(v3, euler), ask, player, taken, out Bounds stands, out string problem);
         if (problem != null) throw new InvalidOperationException($"No clear spot for the player in {zone.Loader.name}'s Load Zone: {problem}");
         if (!zone.Zone.Overlaps(new Rect(stands.min.x, stands.min.z, stands.size.x, stands.size.z)))
             throw new InvalidOperationException($"The player's spot ({at.x:F1}, {at.z:F1}) is not in {zone.Loader.name}'s Load Zone {zone.Zone}.");

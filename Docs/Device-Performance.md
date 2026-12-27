@@ -57,6 +57,7 @@ file once a second.
    - It's a setting, so it stays: tap it back to `Turning` when you're done
 4. **10 minutes driving**
    - Tap **Match**. The game always plays the full field: the Lite Field switch is gone (12-26)
+   - Match Robots (Settings ▸ Robot) says how many robots there are. Use the same choice in runs you compare
    - Drive the way you normally would. The log also records how long the field took to load
 
 ## Reading the readout
@@ -106,6 +107,7 @@ file once a second.
   - `launch` — once a launch's first 5 s are over and its robot is showing: its first frame, robot
     and slowest frame
   - `stage_mode` — Home Screen Robot switched in Settings
+  - `match_robots` — a Match's field started: `Alone`, `OneVsOne` or `TwoVsTwo` (Settings ▸ Robot ▸ Match Robots)
   - `load_requested`, `heat`, `low_power`, `low_memory`, `background`, `foreground`, `quit`,
     `stats_off`
 

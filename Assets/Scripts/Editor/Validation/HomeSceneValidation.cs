@@ -624,6 +624,20 @@ public static class HomeSceneValidation
             $"the Match Timer switch should read 'Match Timer (0:15 + 1:45)', reads '{timerLabel?.text}'.");
         checks += 2;
 
+        // Who plays a Match: right under Match Timer, on the same page, starting on 2v2 (Connor 12-27).
+        RectTransform robots = BuildHomeScene.FindDescendantRect(scene, BuildHomeScene.MatchRobotsButtonName);
+        TMP_Text robotsLabel = robots != null ? robots.GetComponentInChildren<TMP_Text>(true) : null;
+        ValidationUtil.Assert(robotsLabel != null && robotsLabel.text == "Match Robots:  2v2",
+            $"the Match Robots button should read 'Match Robots:  2v2', reads '{robotsLabel?.text}'.");
+        ValidationUtil.Assert(robots.parent == timer.parent && robots.GetSiblingIndex() == timer.GetSiblingIndex() + 1,
+            "the Match Robots button should sit right under the Match Timer switch.");
+        ValidationUtil.Assert(MatchRobotsSettings.Parse("") == MatchRobots.TwoVsTwo && MatchRobotsSettings.Parse("Alone") == MatchRobots.Alone &&
+                              MatchRobotsSettings.Next(MatchRobots.TwoVsTwo) == MatchRobots.Alone &&
+                              MatchRobotsSettings.Next(MatchRobots.Alone) == MatchRobots.OneVsOne &&
+                              MatchRobotsSettings.Next(MatchRobots.OneVsOne) == MatchRobots.TwoVsTwo,
+            "Match Robots should start on 2v2 and step Alone, 1v1, 2v2.");
+        checks += 3;
+
         // The build: Home first, then the full field, and no LiteScene.
         EditorBuildSettingsScene[] built = EditorBuildSettings.scenes;
         ValidationUtil.Assert(built.Length >= 2 && built[0].path == RoboSimPaths.HomeScene && built[1].path == RoboSimPaths.MainScene,

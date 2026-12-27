@@ -42,11 +42,6 @@ public static class AddTestAiRobot
     // The robot the AI drives. See AiRobotSpawner's prefab tooltip for why it is this one.
     public const string AiPrefabPath = RoboSimPaths.RobotsFolder + "/654V_v3.prefab";
 
-    // How far above the robot's lowest point the "is this spot clear" box starts. A robot is dropped
-    // from just above the floor, and the field's tape and tile seams live in that sliver; the things
-    // that actually matter — pieces, goals, walls — are all far taller than this.
-    private const float FloorSkim = 0.1f;
-
     [MenuItem("Tools/RoboSim/AI/Add Test AI Robot", false, 40)]
     private static void AddInteractive()
     {
@@ -267,159 +262,33 @@ public static class AddTestAiRobot
         }
     }
 
-    public const string TeammateName = "AI Robot Spawner (Red Teammate)";
-    public const string BlueOneName = "AI Robot Spawner (Blue 1)";
-    public const string BlueTwoName = "AI Robot Spawner (Blue 2)";
-
-    // How far apart, in units, two robots' placed footprints must be for the 2v2 start (their boxes, edge to edge).
-    internal const float RobotGap = 1f;
-    // How far along red's wall from the player the teammate starts, in units (the field is 36.6 across).
-    private const float TeammateAlong = 10f;
-    // An alliance's two robots start at least this far apart, middle to middle, in units: a clear spot nearer
-    // its partner is passed over (the main field's first clear spot was 5 from the player, 12-13).
-    internal const float PartnerApart = 8f;
-    // The search for a clear spot: a grid this fine, out to this far from the spot asked for.
-    private const float SearchStep = 0.5f;
-    internal const float SearchReach = 12f;   // the main field's red wall is crowded near the West goal (12-13)
-
     // A 2v2 with the player (Connor 12-13): a red AI teammate and two blue AI opponents, all three playing whole
-    // matches (Play Whole Match). Whatever AI robots the scene had are taken out first. Where they start:
-    //   - the teammate on the player's side: TeammateAlong further along the wall the player starts by, to the
-    //     driver's RIGHT as seen standing behind that wall looking in (Connor 12-26: "to my right of my starting
-    //     position is supposed to be a red robot"), facing the way the player does;
-    //   - the two blue robots in those two spots turned half a turn about the middle of the field, facing the
-    //     other way, so blue's second robot is on its own driver's right too. On both fields red's loaders stand by
-    //     the wall the player starts at.
-    // A spot something solid stands on, with any part in a Load Zone, or too near a robot already placed, moves to
-    // the nearest clear one (ClearSpot). On both fields red's South Load Zone takes the wall on the player's right
-    // from 9.7 along, closer than PartnerApart allows, so the teammate stands a little in from the wall. The player's
-    // robot is measured as a v3: its own model is only chosen at Play. `problems` names any robot left with no clear
-    // spot. Not saved. Returns the teammate, then the blue two.
+    // matches (Play Whole Match). Whatever AI robots the scene had are taken out first. Where they start is the
+    // game's own line-up (MatchLineup.Plan), which measures the player's robot as a v3: its own model is only chosen
+    // at Play. `problems` names any robot left with no clear spot. Not saved. Returns the teammate, then the blue two.
     public static List<AiRobotSpawner> AddTwoVsTwo(Scene scene, out List<string> problems)
     {
         RobotSpawner playerSpawner = FindPlayerSpawner(scene);
         if (playerSpawner == null)
             throw new InvalidOperationException(
                 $"'{scene.name}' has no RobotSpawner, so it is not a field scene. Open SampleScene or LiteScene first.");
-        if (!TryGetFieldCentre(scene, out Vector3 centre))
+        if (!MatchLineup.TryGetFieldCentre(scene, out Vector3 centre))
             throw new InvalidOperationException($"'{scene.name}' has no Perimeter/WallColliders, so there is no middle of the field.");
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AiPrefabPath);
         if (prefab == null) throw new InvalidOperationException($"The AI's robot is missing: no prefab at {AiPrefabPath}.");
         Remove(scene);
 
-        var player = new SerializedObject(playerSpawner);
-        Vector3 p = player.FindProperty("spawnPosition").vector3Value;
-        Vector3 facing = player.FindProperty("spawnEuler").vector3Value;
-        Vector3 away = facing + new Vector3(0f, 180f, 0f);
-        Vector3 off = p - centre;
-        bool byAnXWall = Mathf.Abs(off.x) >= Mathf.Abs(off.z);
-        // Looking in from the player's wall, and the driver's right along it (+Z on red's +X wall).
-        Vector3 inward = byAnXWall ? new Vector3(-Mathf.Sign(off.x), 0f, 0f) : new Vector3(0f, 0f, -Mathf.Sign(off.z));
-        Vector3 right = Vector3.Cross(Vector3.up, inward);
-        Vector3 mate = p + right * TeammateAlong;
-        Physics.SyncTransforms();   // the tapes' bounds are only as fresh as the last sync in edit mode
-        List<Rect> zones = LoadZones();
-        Vector3 Turned(Vector3 v) => new Vector3(2f * centre.x - v.x, v.y, 2f * centre.z - v.z);
-        var placedAt = new List<Vector3>();
-        // Each with the alliance partner placed before it, if any, to keep PartnerApart from. Blue's second is asked
-        // for where the teammate ended up, turned: two searches from mirrored spots can break ties differently.
-        var plan = new (string name, Alliance alliance, Func<Vector3> at, Vector3 euler, int partner)[]
-        {
-            (TeammateName, Alliance.Red, () => mate, facing, -1),
-            (BlueOneName, Alliance.Blue, () => Turned(p), away, -2),
-            (BlueTwoName, Alliance.Blue, () => Turned(placedAt[0]), away, 1),
-        };
-
-        var taken = new List<Bounds> { PlacedFootprint(prefab, p, facing, playerSpawner) };
         var spawners = new List<AiRobotSpawner>();
         problems = new List<string>();
-        foreach (var robot in plan)
+        foreach (MatchLineup.Spot spot in MatchLineup.Plan(prefab, playerSpawner, centre))
         {
-            // -1: the player; -2: nobody; else the AI robot placed that many before.
-            Vector3? partner = robot.partner == -1 ? p : robot.partner >= 0 ? placedAt[robot.partner] : (Vector3?)null;
-            Vector3 at = ClearSpot(prefab, robot.at(), robot.euler, playerSpawner, taken, out Bounds stands, out string problem,
-                partner, PartnerApart, zones);
-            placedAt.Add(at);
-            if (problem != null) problems.Add($"{robot.name}: {problem}");
-            taken.Add(stands);
-
-            var host = new GameObject(robot.name);
-            if (host.scene != scene) SceneManager.MoveGameObjectToScene(host, scene);
-            Undo.RegisterCreatedObjectUndo(host, "Add Test AI Robots (2v2)");
-            AiRobotSpawner spawner = host.AddComponent<AiRobotSpawner>();
-            var so = new SerializedObject(spawner);
-            so.FindProperty("prefab").objectReferenceValue = prefab;
-            so.FindProperty("spawnPosition").vector3Value = at;
-            so.FindProperty("spawnEuler").vector3Value = robot.euler;
-            so.FindProperty("alliance").enumValueIndex = (int)robot.alliance;
-            OnlyMode(so, "playWholeMatch");
-            so.ApplyModifiedPropertiesWithoutUndo();
+            if (spot.Problem != null) problems.Add($"{spot.Name}: {spot.Problem}");
+            AiRobotSpawner spawner = AiRobotSpawner.Make(prefab, spot, scene);
+            Undo.RegisterCreatedObjectUndo(spawner.gameObject, "Add Test AI Robots (2v2)");
             spawners.Add(spawner);
         }
         EditorSceneManager.MarkSceneDirty(scene);
         return spawners;
-    }
-
-    // The clear spot nearest `at` for a robot heading `euler`: nothing solid inside where it would stand (Blockers'
-    // test), at least RobotGap from every footprint in `taken`, at least `atLeast` from `keepFrom` (middle to
-    // middle) when there is one, and no part in any of `keepOut` (world x, z) when given. A SearchStep grid out to
-    // SearchReach, nearest first. `stands` is where it would stand there. `at` itself when nothing is clear,
-    // `problem` saying why.
-    internal static Vector3 ClearSpot(GameObject prefab, Vector3 at, Vector3 euler, RobotSpawner fieldRules, List<Bounds> taken,
-        out Bounds stands, out string problem, Vector3? keepFrom = null, float atLeast = 0f, IReadOnlyList<Rect> keepOut = null)
-    {
-        // Where it stands told `at`, before the field's rules move it: a robot told another spot is this box
-        // moved by the difference, which the rules then move again.
-        Bounds raw = UnplacedFootprint(prefab, at, euler);
-        Bounds placed = raw;
-        placed.center += fieldRules.PlacementMove(raw, at);
-        problem = null;
-
-        int steps = Mathf.RoundToInt(SearchReach / SearchStep);
-        var tries = new List<Vector3>();
-        for (int i = -steps; i <= steps; i++)
-            for (int j = -steps; j <= steps; j++)
-                tries.Add(new Vector3(i * SearchStep, 0f, j * SearchStep));
-        foreach (Vector3 shift in tries.OrderBy(s => s.sqrMagnitude).ThenBy(s => s.x).ThenBy(s => s.z))
-        {
-            Vector3 spot = at + shift;
-            if (keepFrom.HasValue && new Vector2(spot.x - keepFrom.Value.x, spot.z - keepFrom.Value.z).magnitude < atLeast) continue;
-            Bounds moved = raw;
-            moved.center += shift;
-            moved.center += fieldRules.PlacementMove(moved, spot);
-            if (BlockersIn(moved).Count > 0 || taken.Any(t => Apart(t, moved) < RobotGap) || InAZone(moved, keepOut)) continue;
-            stands = moved;
-            return spot;
-        }
-        stands = placed;
-        List<string> blockers = BlockersIn(placed);
-        problem = blockers.Count > 0 ? "it would spawn inside " + string.Join(", ", blockers)
-            : "it would spawn too near another robot or its partner, or in a Load Zone";
-        return at;
-    }
-
-    // Every Load Zone on the open field (AiLoadZones), world x across and z up.
-    private static List<Rect> LoadZones()
-    {
-        var areas = new List<AiLoadZones.Area>();
-        AiLoadZones.Read(areas);
-        return areas.Select(a => a.Zone).ToList();
-    }
-
-    // Whether any part of a footprint (as PlacedFootprint gives) is in any of `zones` (world x, z; null: none).
-    private static bool InAZone(Bounds footprint, IReadOnlyList<Rect> zones)
-    {
-        if (zones == null || footprint.size == Vector3.zero) return false;
-        var flat = Rect.MinMaxRect(footprint.min.x, footprint.min.z, footprint.max.x, footprint.max.z);
-        return zones.Any(z => z.Overlaps(flat));
-    }
-
-    // Edge to edge, in the floor plane: 0 when the boxes touch or overlap.
-    internal static float Apart(Bounds a, Bounds b)
-    {
-        float dx = Mathf.Max(0f, Mathf.Abs(a.center.x - b.center.x) - a.extents.x - b.extents.x);
-        float dz = Mathf.Max(0f, Mathf.Abs(a.center.z - b.center.z) - a.extents.z - b.extents.z);
-        return Mathf.Sqrt(dx * dx + dz * dz);
     }
 
     // The spawner's ways of playing, one at a time: `mode` on, every other off (null: all off).
@@ -470,7 +339,7 @@ public static class AddTestAiRobot
         added = spawner == null;
         if (added)
         {
-            if (!TryGetFieldCentre(scene, out Vector3 centre))
+            if (!MatchLineup.TryGetFieldCentre(scene, out Vector3 centre))
                 throw new InvalidOperationException(
                     $"'{scene.name}' has no Perimeter/WallColliders, so there is no telling where the " +
                     "middle of the field is and nowhere sensible to put the AI robot.");
@@ -497,7 +366,7 @@ public static class AddTestAiRobot
         // Asked of whatever robot the spawner holds, which on an existing one need not be the default.
         var placed = new SerializedObject(spawner);
         if (withDriveTarget && placed.FindProperty("driveTarget").objectReferenceValue == null &&
-            TryGetFieldCentre(scene, out Vector3 middle))
+            MatchLineup.TryGetFieldCentre(scene, out Vector3 middle))
         {
             // Straight across the field from the robot and half as far past the middle as it starts
             // short of it. The straight line there passes too close to the central goal to drive, so
@@ -512,7 +381,7 @@ public static class AddTestAiRobot
             EditorSceneManager.MarkSceneDirty(scene);
         }
         if (withPickUp && placed.FindProperty("pickUp").objectReferenceValue == null &&
-            TryGetFieldCentre(scene, out Vector3 fieldMiddle))
+            MatchLineup.TryGetFieldCentre(scene, out Vector3 fieldMiddle))
         {
             Rigidbody cup = CupToFetch(scene, fieldMiddle);
             if (cup != null)
@@ -623,24 +492,6 @@ public static class AddTestAiRobot
             .Select(go => go.GetComponentInChildren<AiRobotSpawner>(true))
             .FirstOrDefault(s => s != null);
 
-    // The middle of the field: the mean of the perimeter wall boxes, the same walls RobotSpawner
-    // clamps a footprint inside. From the transforms rather than Collider.bounds, which in edit mode
-    // is only as fresh as the last Physics.SyncTransforms.
-    private static bool TryGetFieldCentre(Scene scene, out Vector3 centre)
-    {
-        centre = Vector3.zero;
-        Transform wallHost = scene.GetRootGameObjects()
-            .SelectMany(go => go.GetComponentsInChildren<Transform>(true))
-            .FirstOrDefault(t => t.name == "WallColliders" && t.parent != null && t.parent.name == "Perimeter");
-        if (wallHost == null) return false;
-
-        BoxCollider[] walls = wallHost.GetComponentsInChildren<BoxCollider>();
-        if (walls.Length == 0) return false;
-        foreach (BoxCollider wall in walls) centre += wall.transform.TransformPoint(wall.center);
-        centre /= walls.Length;
-        return true;
-    }
-
     // Where a robot told to spawn at `position` would stand, as the world bounds of its collision
     // footprint — BY THE FIELD'S OWN RULES. A throwaway copy of the robot gives the footprint, and the
     // field's spawner says how far that moves (RobotSpawner.PlacementMove: centred on the spot, dropped
@@ -682,22 +533,6 @@ public static class AddTestAiRobot
     // spawned inside.
     public static List<string> Blockers(GameObject prefab, Vector3 position, Vector3 euler, RobotSpawner fieldRules)
     {
-        return BlockersIn(PlacedFootprint(prefab, position, euler, fieldRules));
-    }
-
-    // ...for a robot standing in `footprint` (a placed footprint, as PlacedFootprint gives).
-    private static List<string> BlockersIn(Bounds footprint)
-    {
-        if (footprint.size == Vector3.zero) return new List<string>();
-        footprint.min = new Vector3(footprint.min.x, footprint.min.y + FloorSkim, footprint.min.z);
-
-        var names = new SortedSet<string>();
-        foreach (Collider hit in Physics.OverlapBox(footprint.center, footprint.extents, Quaternion.identity,
-                     ~0, QueryTriggerInteraction.Ignore))
-        {
-            Transform t = hit.transform;
-            names.Add(t.parent != null ? $"{t.parent.name}/{t.name}" : t.name);
-        }
-        return names.ToList();
+        return MatchLineup.BlockersIn(PlacedFootprint(prefab, position, euler, fieldRules));
     }
 }

@@ -2,10 +2,10 @@ using UnityEngine;
 
 // Puts one AI robot on the field beside the player's.
 //
-// A TEST FIXTURE for now — slice 1 of Docs/Autonomous-Opponents.md, "one AI robot scores on its
-// own". No shipped scene carries one: Tools > RoboSim > AI > Add Test AI Robot drops it into the
-// open field scene and Remove Test AI Robot takes it out again. The real thing is the four-slot
-// match spawner (alliances, start poses, AI or human per slot), which replaces this.
+// In the game, MatchLineup makes one for each AI robot as a match's field starts (Make). No saved scene
+// carries one: a saved spawner ships its robot. Tools > RoboSim > AI > Add Test AI Robot drops one into
+// the open field scene to watch, and Remove Test AI Robot takes it out again; a field with one of those
+// gets no line-up of its own. Everything below but Play Whole Match is for those tests.
 //
 // Its own component rather than a second RobotSpawner in the scene, because the editor tools and
 // the validators look up "the" RobotSpawner of a field scene and expect exactly one. The placing
@@ -133,6 +133,20 @@ public class AiRobotSpawner : MonoBehaviour
     private float spawnedAt;
     private bool sent;
     private Vector3 sentTo;
+
+    // A spawner for one robot of a match's line-up, playing a whole match, in `scene`. Its robot appears at its Start.
+    public static AiRobotSpawner Make(GameObject prefab, MatchLineup.Spot spot, UnityEngine.SceneManagement.Scene scene)
+    {
+        var host = new GameObject(spot.Name);
+        if (host.scene != scene) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(host, scene);
+        AiRobotSpawner spawner = host.AddComponent<AiRobotSpawner>();
+        spawner.prefab = prefab;
+        spawner.spawnPosition = spot.At;
+        spawner.spawnEuler = spot.Euler;
+        spawner.alliance = spot.Alliance;
+        spawner.playWholeMatch = true;
+        return spawner;
+    }
 
     // Start, not Awake: every Awake in the scene has run by now, the player's RobotSpawner among
     // them, so the player's robot is the first one on the field whichever order Unity picked.

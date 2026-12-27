@@ -52,6 +52,8 @@ internal static class HeadlessPlaySession
     private const string FailFastKey = Prefix + "FailFast";
     private const string HadTimerKey = Prefix + "HadMatchTimer";
     private const string TimerKey = Prefix + "MatchTimer";
+    private const string HadRobotsKey = Prefix + "HadMatchRobots";
+    private const string RobotsKey = Prefix + "MatchRobots";
     private const string HadPreloadKey = Prefix + "HadMatchPreload";
     private const string PreloadKey = Prefix + "MatchPreload";
     private const string HadLoadKey = Prefix + "HadMatchLoadKind";
@@ -147,8 +149,9 @@ internal static class HeadlessPlaySession
     }
 
     // Enters Play and runs the session registered as `name`. The last call of a RunBatch. Each robot starts
-    // holding its pin (MatchPreload) only with `preload`: the sessions written before it start empty.
-    public static void Begin(string name, bool preload = false)
+    // holding its pin (MatchPreload) only with `preload`: the sessions written before it start empty. The game puts AI
+    // robots of its own on the field only with `robots`: a session's robots are the ones it adds.
+    public static void Begin(string name, bool preload = false, MatchRobots robots = MatchRobots.Alone)
     {
         RequireBatchMode(name);
         string[] args = Environment.GetCommandLineArgs();
@@ -160,6 +163,9 @@ internal static class HeadlessPlaySession
         SessionState.SetBool(HadTimerKey, PlayerPrefs.HasKey(MatchTimerSettings.PrefKey));
         SessionState.SetBool(TimerKey, MatchTimerSettings.On);
         MatchTimerSettings.On = false;
+        SessionState.SetBool(HadRobotsKey, PlayerPrefs.HasKey(MatchRobotsSettings.PrefKey));
+        SessionState.SetString(RobotsKey, MatchRobotsSettings.Robots.ToString());
+        MatchRobotsSettings.Robots = robots;
         SessionState.SetBool(HadPreloadKey, PlayerPrefs.HasKey(MatchPreloadSettings.PrefKey));
         SessionState.SetBool(PreloadKey, MatchPreloadSettings.On);
         MatchPreloadSettings.On = preload;
@@ -240,6 +246,8 @@ internal static class HeadlessPlaySession
         catch (Exception e) { problems.Add($"putting things back threw: {e}"); }
         if (SessionState.GetBool(HadTimerKey, false)) MatchTimerSettings.On = SessionState.GetBool(TimerKey, false);
         else PlayerPrefs.DeleteKey(MatchTimerSettings.PrefKey);
+        if (SessionState.GetBool(HadRobotsKey, false)) MatchRobotsSettings.Robots = MatchRobotsSettings.Parse(SessionState.GetString(RobotsKey, string.Empty));
+        else PlayerPrefs.DeleteKey(MatchRobotsSettings.PrefKey);
         if (SessionState.GetBool(HadPreloadKey, false)) MatchPreloadSettings.On = SessionState.GetBool(PreloadKey, MatchPreloadSettings.DefaultOn);
         else PlayerPrefs.DeleteKey(MatchPreloadSettings.PrefKey);
         if (SessionState.GetBool(HadLoadKey, false)) PlayerPrefs.SetInt(MatchLoadSettings.KindPrefKey, SessionState.GetInt(LoadKey, 0));

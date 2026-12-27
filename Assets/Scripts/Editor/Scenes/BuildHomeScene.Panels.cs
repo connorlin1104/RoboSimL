@@ -403,6 +403,11 @@ public partial class BuildHomeScene
             MatchTimerLabel, MatchTimerSettings.DefaultOn);
         SetLayoutHeight(matchTimerToggle.gameObject, 64f);
 
+        // Who plays a Match: Alone, 1v1 or 2v2 (persisted via MatchRobotsSettings; Connor 12-27, "next to Match Timer").
+        Button matchRobotsButton = CreateButton(MatchRobotsButtonName, robotPage.transform,
+            MatchRobotsSettings.ButtonText(MatchRobotsSettings.Default), 36f, NeutralColor);
+        SetLayoutHeight(matchRobotsButton.gameObject, 72f);
+
         // The performance readout: checkbox (persisted via PerformanceStatsSettings), acting at once through
         // PerfOverlay. A visible switch rather than a hidden gesture — App Review treats a feature hidden from the
         // reviewer as a guideline 2.3.1 problem, and the TestFlight build is the build that gets submitted.
@@ -598,6 +603,7 @@ public partial class BuildHomeScene
         so.FindProperty("automaticMatchloadToggle").objectReferenceValue = autoMatchloadToggle;
         so.FindProperty("reverseDriveToggle").objectReferenceValue = reverseDriveToggle;
         so.FindProperty("matchTimerToggle").objectReferenceValue = matchTimerToggle;
+        so.FindProperty("matchRobotsButton").objectReferenceValue = matchRobotsButton;
         so.FindProperty("performanceStatsToggle").objectReferenceValue = performanceStatsToggle;
         so.FindProperty("homeStageButton").objectReferenceValue = homeStageButton;
         so.FindProperty("stageView").objectReferenceValue = stageView;

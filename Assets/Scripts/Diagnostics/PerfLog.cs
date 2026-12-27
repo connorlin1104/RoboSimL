@@ -17,6 +17,9 @@ public static class PerfLog
     // mode. The log's stage column carries it on every row after.
     public const string StageModeChanged = "stage_mode";
 
+    // A match's field started: who is on it, Alone, OneVsOne or TwoVsTwo (MatchLineup). None in Skills.
+    public const string MatchRobots = "match_robots";
+
     public static event Action<string, string> Reported;
 
     public static bool Listening => Reported != null;

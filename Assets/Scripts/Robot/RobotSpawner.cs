@@ -109,6 +109,9 @@ public class RobotSpawner : MonoBehaviour
     // The driver's view stands behind the wall level with it (DriverViewCamera).
     public Vector3 SpawnPosition => spawnPosition;
 
+    // The heading it spawns every robot with, before the prefab's own rotation (MatchLineup turns the others by it).
+    public Vector3 SpawnEuler => spawnEuler;
+
     // The instance this spawner created and is watching, or null if nothing spawned.
     public GameObject SpawnedRobot => spawnedRobot;
 
@@ -118,6 +121,8 @@ public class RobotSpawner : MonoBehaviour
 
         // The field is scored whether or not a robot makes it onto it.
         MatchScoreboard.Begin(gameObject.scene);
+        // And the AI robots the player chose to play with, whatever becomes of the player's own.
+        MatchLineup.Begin(this, catalog);
 
         if (catalog == null)
         {
