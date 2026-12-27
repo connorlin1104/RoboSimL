@@ -52,16 +52,16 @@ using static MatchRules;
 //   6. HAND OVER to the scoring intake, read what it holds, and choose the goal for THAT.
 //   7. SCORE it (AiScore). Then choose again.
 //   A loader that will not drop a load, or a take that catches nothing, leaves that loader alone for
-//   forgetSeconds; a goal it missed, that goal. Parked, it may pick up a load an earlier visit did not
+//   forgetSeconds; a goal it missed, that goal. A load its alliance has run out of (MatchLoadSupply: in a
+//   timed match, so many pins and cups each) is never chosen; one that runs out while it parks (a teammate
+//   took the last) sends it back off to choose again. Parked, it may pick up a load an earlier visit did not
 //   catch: then it takes that, and asks for nothing. With nothing worth a trip it looks again every
 //   lookEvery seconds. Holding something (a piece it did not get to score), it scores that first.
 //
 // It moves the robot only through AiDriver, and works its intakes only through their motors, like
 // everything else here. Every AI robot has one (AiRobot.MakeAi adds it). Off until Begin.
 //
-// NOT YET: choosing between this and the other tasks (3g, the chooser); another robot at the loader;
-// a stack with the cup at the bottom (see above); the match rules on match loads beyond "its own
-// alliance's loader".
+// NOT YET: a stack with the cup at the bottom (see above).
 [DefaultExecutionOrder(-30)]
 [DisallowMultipleComponent]
 public class AiLoadTask : MonoBehaviour, AiChooser.ITask
@@ -159,6 +159,9 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
     // the empty pocket 3 times in 11; a stack landing its cup first, onto a pin, 3 times in 30; a cup
     // alone onto a pin never in 5. (Two pieces landing the pin first are never chosen, and held only after
     // a catch that came out the other way round: it tries them anyway.)
+    // What it says, offering nothing, when every load it could use has run out (MatchLoadSupply).
+    public const string LoadsRanOut = "its alliance's match loads have run out";
+
     public const float PinIntoPocketMisses = 3f / 11f;
     public const float StackOntoPinMisses = 3f / 30f;
     public static float MissesOf(IReadOnlyList<StackPiece> landing, IReadOnlyList<StackPiece> stack)
@@ -490,6 +493,13 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
             }
             dropped = Loader.RequestSpawn(Kind) != null;
             if (dropped) { since = Time.time; return; }
+            if (!MatchLoadSupply.Allows(Loader.Alliance, Kind))
+            {
+                Say($"'{Kind}' has run out for {us}: backing off to choose again");
+                Run(floorIntake, 0f);
+                StartBackingOff();
+                return;
+            }
             if (Time.time - since < settleSeconds + AskFor) return;
             Say($"{Loader.name} would not drop a load (no robot on its tape, or its last load still in it): leaving it alone");
             LeaveAlone(Loader);
@@ -632,6 +642,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
 
         FieldColour colour = AiToggleTask.ColourOf(us);
         string taken = null;
+        bool ranOut = false;
         foreach (MatchLoaderController loader in ours)
         {
             RobotAlliance there = InTheWay(loader);
@@ -652,6 +663,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
                 float seconds = (toLoader + toGoal) / Mathf.Max(routeSpeed, 0.1f) + loadSeconds + scoreSeconds;
                 for (int k = 0; k < Candidates.Length; k++)
                 {
+                    if (!MatchLoadSupply.Allows(loader.Alliance, Candidates[k])) { ranOut = true; continue; }
                     Lands(Candidates[k], colour, lands);
                     if (!Goes(lands, stacks[j])) continue;
                     options.Add(new Option
@@ -665,7 +677,13 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
                 }
             }
         }
-        return options.Count == 0 && taken != null ? taken + ": left to it" : null;
+        if (options.Count > 0) return null;
+        if (ranOut)
+        {
+            MatchLoadSupply supply = MatchLoadSupply.Current;
+            return $"{LoadsRanOut} ({supply?.PinsLeft(us)} pins, {supply?.CupsLeft(us)} cups left)";
+        }
+        return taken != null ? taken + ": left to it" : null;
     }
 
     // Another robot in the Load Zone of `loader`, any alliance, or null. A loader of ours with a robot of ours there

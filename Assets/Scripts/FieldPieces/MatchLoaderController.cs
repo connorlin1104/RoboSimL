@@ -107,11 +107,13 @@ public class MatchLoaderController : MonoBehaviour
         robotColliders.Add(other);
 
         // Spawn at most one piece per robot visit, and only once the previous piece has
-        // been carried out of the loader. With Automatic Matchloading off (Settings), arrival
-        // only tracks/raises the arm — spawning waits for the Match Load button instead.
-        if (MatchLoadSettings.Automatic && readyToSpawn && MatchClock.LoadsOpen && !LoaderOccupied())
+        // been carried out of the loader, and while its alliance has the load left (MatchLoadSupply).
+        // With Automatic Matchloading off (Settings), arrival only tracks/raises the arm — spawning
+        // waits for the Match Load button instead.
+        if (MatchLoadSettings.Automatic && readyToSpawn && MatchClock.LoadsOpen &&
+            MatchLoadSupply.Allows(Alliance, MatchLoadSettings.Kind) && !LoaderOccupied())
         {
-            SpawnSingleMatchLoad(0f);
+            Feed(MatchLoadSettings.Kind, 0f);
             readyToSpawn = false;
         }
 
@@ -160,12 +162,15 @@ public class MatchLoaderController : MonoBehaviour
     public bool AnyRobotOnTape => robotColliders.Count > 0 || otherRobotColliders.Count > 0;
 
     // Could a manual spawn happen right now? Manual mode only (the button is hidden otherwise),
-    // robot on the tape, the previous piece carried away, and the match clock letting loads in (not in
-    // the pause after autonomous, not from the buzzer on: MatchClock.LoadsOpen). Deliberately does NOT consume or
-    // require the readyToSpawn leave-and-return latch: the button press is the deliberate act, and
-    // leaving the latch alone means flipping the setting mid-session can't wedge a loader.
+    // robot on the tape, the previous piece carried away, the match clock letting loads in (not in
+    // the pause after autonomous, not from the buzzer on: MatchClock.LoadsOpen), and this loader's
+    // alliance with the chosen load left (MatchLoadSupply: in a timed match, so many pins and cups each).
+    // Deliberately does NOT consume or require the readyToSpawn leave-and-return latch: the button press
+    // is the deliberate act, and leaving the latch alone means flipping the setting mid-session can't
+    // wedge a loader.
     public bool CanManualSpawn =>
-        !MatchLoadSettings.Automatic && RobotOnTape && MatchClock.LoadsOpen && !LoaderOccupied()
+        !MatchLoadSettings.Automatic && RobotOnTape && MatchClock.LoadsOpen &&
+        MatchLoadSupply.Allows(Alliance, MatchLoadSettings.Kind) && !LoaderOccupied()
         && elementPrefab != null && spawnPoint != null;
 
     // Spawn one match load from extra height so it can fall into the robot. Returns false when the
@@ -173,7 +178,7 @@ public class MatchLoaderController : MonoBehaviour
     public bool RequestManualSpawn()
     {
         if (!CanManualSpawn) return false;
-        SpawnSingleMatchLoad(manualSpawnExtraHeight);
+        Feed(MatchLoadSettings.Kind, manualSpawnExtraHeight);
         return true;
     }
 
@@ -181,12 +186,13 @@ public class MatchLoaderController : MonoBehaviour
     // chooses `kind` itself and leaves the player's MatchLoadSettings choice alone. Dropped from the
     // manual height, so it falls into the robot parked under the loader. Null, and nothing spawned,
     // unless a robot is on the tape and the last load has been carried away: one live load per loader,
-    // the same rule as the player's. Nor while the match clock keeps loads out (MatchClock.LoadsOpen).
+    // the same rule as the player's. Nor while the match clock keeps loads out (MatchClock.LoadsOpen), nor
+    // once this loader's alliance has no `kind` load left (MatchLoadSupply).
     public GameObject RequestSpawn(MatchLoadKind kind)
     {
-        if (!AnyRobotOnTape || !MatchClock.LoadsOpen || LoaderOccupied() || elementPrefab == null || spawnPoint == null) return null;
-        currentItem = Spawn(kind, manualSpawnExtraHeight);
-        return currentItem;
+        if (!AnyRobotOnTape || !MatchClock.LoadsOpen || !MatchLoadSupply.Allows(Alliance, kind) || LoaderOccupied() ||
+            elementPrefab == null || spawnPoint == null) return null;
+        return Feed(kind, manualSpawnExtraHeight);
     }
 
     // An untagged robot: a collider on any robot's body that is not the player's.
@@ -221,13 +227,20 @@ public class MatchLoaderController : MonoBehaviour
         return Vector3.Distance(pos, spawnPoint.position) <= clearRadius;
     }
 
-    private void SpawnSingleMatchLoad(float extraHeight) => currentItem = Spawn(MatchLoadSettings.Kind, extraHeight);
+    // A load this loader feeds a robot: spawned as the one live load, and taken out of its alliance's supply. Every
+    // load a loader feeds comes through here; a preload does not (MatchPreload calls Spawn), so it is never counted.
+    private GameObject Feed(MatchLoadKind kind, float extraHeight)
+    {
+        currentItem = Spawn(kind, extraHeight);
+        if (currentItem != null) MatchLoadSupply.Current?.Take(Alliance, kind);
+        return currentItem;
+    }
 
     // Spawns exactly ONE match load at the anchor position, leaning by spawnTilt, made into `kind`
     // (MatchLoadShaper: the prefab is a stack; a pin or a cup alone loses the other piece, and a piece
     // the wrong way up is turned end for end). Manual spawns add extraHeight straight up so the load
     // drops into a waiting robot. Public for the validator and for MatchPreload (each robot's pin to start
-    // with); the loader's own loads go through SpawnSingleMatchLoad.
+    // with); the loads the loader feeds go through Feed, which counts them. This takes nothing from the supply.
     public GameObject Spawn(MatchLoadKind kind, float extraHeight)
     {
         if (spawnPoint == null || elementPrefab == null) return null;
@@ -253,15 +266,19 @@ public class MatchLoaderController : MonoBehaviour
     }
 
     // Whose loader this is, from its name (MatchLoaderRedNorth, ...BlueSouth): the colour of the pins it
-    // drops. None for a name with neither.
+    // drops, and whose match loads it feeds. None for a name with neither. Read once: the Match Load button
+    // asks every frame, and a loader is never renamed in play.
     public Alliance Alliance
     {
         get
         {
+            if (alliance.HasValue && Application.isPlaying) return alliance.Value;
             float sign = AllianceSign(transform);
-            return sign > 0f ? Alliance.Red : sign < 0f ? Alliance.Blue : Alliance.None;
+            alliance = sign > 0f ? Alliance.Red : sign < 0f ? Alliance.Blue : Alliance.None;
+            return alliance.Value;
         }
     }
+    private Alliance? alliance;
 
     // The gate moves one PHYSICS step at a time, just after the step, where its colliders are exactly where physics
     // has them, which is what PieceInGatePath needs to look along its way. It used to move once a rendered frame:
@@ -396,7 +413,7 @@ public class MatchLoaderController : MonoBehaviour
 
     // What the Scene-view preview needs to draw the spawn, without making the tuning fields public.
     // MatchLoaderControllerEditor is the only caller; everything it shows comes from the SAME values
-    // SpawnSingleMatchLoad uses, so the preview can't promise a pose the spawn doesn't produce.
+    // Spawn uses, so the preview can't promise a pose the spawn doesn't produce.
     public Transform SpawnAnchor => spawnPoint;
     public GameObject ElementPrefab => elementPrefab;
     public float ManualSpawnExtraHeight => manualSpawnExtraHeight;

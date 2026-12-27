@@ -12,7 +12,7 @@ using UnityEngine.Rendering;
 // fall between them — with the lean called out in degrees against the anchor's own aim.
 //
 // Everything drawn comes from MatchLoaderController.SpawnRotation, which is the same value
-// SpawnSingleMatchLoad passes to Instantiate. A preview computed any other way would eventually promise
+// MatchLoaderController.Spawn passes to Instantiate. A preview computed any other way would eventually promise
 // a pose the spawn doesn't produce, which is worse than no preview.
 //
 // The rotation handle writes back to the serialized spawnTilt (with Undo), so the angle can be dialled

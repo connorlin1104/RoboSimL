@@ -622,6 +622,34 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - `MatchClockSessionValidation` (56 claims): its first match is now 2.5 s autonomous, the real 3 s pause, then the 12 s driver period. Reset gives 0:15 autonomous and a buzzer 2:03 in.
     - `MatchPlaySessionValidation`: the countdown is centred, on no button or stick (iPad and iPhone 13), and the words fit their panels.
     - `AiChooserValidation`: blocking is asked in every period but autonomous.
+- ✅ **Match-load limits and the counter** (12-26, Connor's list item 6).
+  - A timed match gives each alliance 10 pins and 10 cups to load (`MatchLoadSupply`).
+    - A stack takes one of each. A pin or a cup alone takes one.
+    - Preloads are extra. `MatchPreload` uses the loader's `Spawn`, which takes nothing.
+    - Free driving (Match Timer off) has no limit and no counter.
+    - Each loader feeds from its own alliance's supply. The player and a red teammate share red's.
+    - The supply belongs to the clock (`MatchClock.Supply`). It is full as each match starts, so Reset starts full too.
+  - Every load a loader feeds takes from it (`MatchLoaderController.Feed`): Match Load and R, Automatic Matchloading, an AI robot's human player.
+  - The picker dims a load that needs a piece that has run out, and it cannot be chosen.
+    - The button's drawing dims while the chosen load has run out, and Match Load greys.
+  - The counter: a small pill (128 by 40) a gap left of Match Load, in its line, so it adds no line to the screen.
+    - A little pin and a little cup, each with the number left. A 0 turns amber.
+    - It shows the alliance of the loader the robot is at, red until then, as the picker's drawings do.
+    - It hides when the final score comes up.
+  - The AI never chooses a load its alliance has run out of (`AiLoadTask.ReadField`).
+    - With none left it offers nothing: "its alliance's match loads have run out".
+    - If its load runs out while it parks (a teammate took the last), it backs off and chooses again.
+  - Skills (7 and 7) comes with Step 9.
+  - Checks:
+    - `MatchLoadValidation` (244): the supply worked by hand. 10 and 10; a stack, a pin, a cup; all 16 kinds; the alliances apart; a refused load takes nothing; no limit with no match on.
+    - `MatchLoadSupplySessionValidation` (new, 22 claims, in `validate-all.sh`): a real match on the full field.
+      - Ten pins by R, then the 11th refused, Match Load grey and the counter's 0 amber.
+      - The picker dims every load with a pin. A cup still loads, by R and by Automatic Matchloading.
+      - A preload takes nothing. A new match starts full. The counter hides at the final score.
+      - The blue AI robot: offered a stack with a pin at first; with blue's pins gone, no pin load; with its cups gone, nothing, "run out".
+    - `MatchPlaySessionValidation` (69): the counter's place, on no button or stick (iPad and iPhone 13), the numbers fit, it takes no touch, hidden in free driving.
+    - `AiLoadTaskValidation` (85).
+  - Mutants: 26 of 26 caught, each by the claim it targets. 17 in the session (a preload counted, no limit, the AI's loads not counted, loads off red whatever the loader, the AI ignoring the supply, tiles never dimmed, the counter not updated or not hiding, Automatic ignoring the supply, a new match not refilled, the counter always red's, run-out loads choosable, no amber, the drawing never dimmed, no ran-out reason, Match Load or the AI's loader ignoring the supply); 4 in the hand-worked supply; 5 in the counter's layout.
 - ✅ **2g — close-out** (12-01): both match Play sessions are in `Tools/validate-all.sh`, and every check was run once on the finished code.
   - 46 pass, 11 fail. All 11 were failing before slice 2, with the same messages and numbers as the 11-29 baseline:
     - FieldAtRest, GoalEntrapment, LiftMotion, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotBundle (layout pin), RobotPhysics, TipOver, WheelTyre.
@@ -933,7 +961,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
     - Choosing between this and the other tasks: 3g.
     - Another robot at the loader. Two AI robots sharing one.
     - Not run on the full field by the task (the probe got 2 of 2 there once tagged, before the gate change).
-    - The match rules on match loads beyond "its own alliance's loader".
+    - The match rules on match loads beyond "its own alliance's loader". The 10 + 10 limit is built (12-26, see "Match-load limits").
     - Cup-bottom stacks: v3 cannot score them (0 of 9). A pin alone into the empty pocket misses 3 in 11, a stack's pin 3 in 30; that is `AiScore`'s letting go, and the goal task has the first too.
 
 - **Slice 3f: the block task** (12-11, `AI/AiBlockTask.cs`). Off until `Begin()`. `AiRobot.MakeAi` adds it.

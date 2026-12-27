@@ -6,10 +6,15 @@ using UnityEngine.UI;
 // under Home, with Match Load moved down a line to make room for it:
 //   RED | Reset | Home | Camera | BLUE
 //                  1:45
-//              [Match Load] [load v]
+//    [pin 10 cup 10] [Match Load] [load v]
 // With Match Timer off there is no clock, and Match Load stays where Build Drive Controls put it, in
 // the clock's place. The match-load picker (MatchLoadPicker) moves with it, a gap to its right, or in
 // its place with Automatic Matchloading on, when there is no Match Load button.
+//
+// The match-load counter, a small pill a gap left of Match Load (of the picker in its place), shows the
+// pins and cups left to load in a timed match (MatchLoadSupply), each by a little drawing of the piece. They
+// are the alliance of the loader the robot is at, red until it is at one, as the picker's drawings are. A
+// count at 0 turns amber. Free driving has no limit and no counter. It hides with the final score.
 //
 // Built at runtime beside the Reset and Camera buttons, under their Canvas, so no field scene has to
 // be rebuilt for it. Each panel is a row's height, one button gap from its neighbours, in the
@@ -61,6 +66,16 @@ public sealed class MatchHud : MonoBehaviour
     public const string CountdownCaption = "DRIVER CONTROL IN";
     public const string CaptionSize = "16%";
 
+    // The match-load counter: small, so it takes little of the field. Each half is a piece's drawing and its number.
+    public static readonly Vector2 CounterSize = new Vector2(128f, 40f);
+    public const float CounterFontSize = 24f;
+    public const float CounterArtHeight = 42f;    // the drawing's box: a pin or a cup alone is two thirds of it
+    public const float CounterArtAt = 16f;        // the drawing's middle, in from its half's left edge
+    public const float CounterNumberAt = 28f;     // the number's left edge, likewise
+    public static readonly Color RunOutColour = new Color32(255, 183, 77, 255);   // amber: none left
+    public static readonly MatchLoadKind CounterPin = MatchLoadKind.All[4];   // a pin alone, its colour up
+    public static readonly MatchLoadKind CounterCup = MatchLoadKind.All[7];   // a cup alone, grey up
+
     public RectTransform RedPanel { get; private set; }
     public RectTransform BluePanel { get; private set; }
     public TMP_Text RedText { get; private set; }
@@ -73,13 +88,18 @@ public sealed class MatchHud : MonoBehaviour
     public TMP_Text CountdownText { get; private set; }
     public RectTransform MatchLoad { get; private set; }   // null in a scene without one
     public MatchLoadPicker Picker { get; private set; }     // likewise
+    public RectTransform LoadCounter { get; private set; }  // null in a scene without the picker
+    public TMP_Text PinsLeftText { get; private set; }
+    public TMP_Text CupsLeftText { get; private set; }
+    public Alliance CounterAlliance { get; private set; } = Alliance.None;   // whose loads it shows, as last drawn
 
     private MatchScoreboard board;
     private MatchClock clock;
     private TMP_FontAsset font;
     private Vector2 matchLoadAt;   // where Build Drive Controls put it: the clock's place
     private Vector2 pickerAt;
-    private int shownRed = -1, shownBlue = -1, shownClock = -1;
+    private int shownRed = -1, shownBlue = -1, shownClock = -1, shownPins = -1, shownCups = -1;
+    private RectTransform counterPin, counterCup;
     private bool? arrangedTimed;
 
     void Start()
@@ -143,6 +163,19 @@ public sealed class MatchHud : MonoBehaviour
         CountdownPanel.anchoredPosition = Vector2.zero;
         CountdownText.fontSize = CountdownFontSize;
         CountdownPanel.gameObject.SetActive(false);
+
+        // The match-load counter, drawn just after what it stands beside. It draws its pieces with the picker.
+        if (Picker != null)
+        {
+            RectTransform beside = CounterBeside(out _);
+            PinsLeftText = Panel("MatchLoadsLeft", beside, shape, Vector2.zero, CounterSize, DarkColour);
+            LoadCounter = (RectTransform)PinsLeftText.transform.parent;
+            CupsLeftText = NewText("CupsLeft", LoadCounter);
+            PinsLeftText.name = "PinsLeft";
+            counterPin = CounterHalf(PinsLeftText, 0);
+            counterCup = CounterHalf(CupsLeftText, 1);
+            LoadCounter.gameObject.SetActive(false);
+        }
     }
 
     void Update()
@@ -173,6 +206,13 @@ public sealed class MatchHud : MonoBehaviour
         }
 
         bool final = clock.State == MatchClock.Phase.Final;
+        if (LoadCounter != null)
+        {
+            MatchLoadSupply supply = clock.Supply;
+            bool counting = supply != null && !final;
+            if (LoadCounter.gameObject.activeSelf != counting) LoadCounter.gameObject.SetActive(counting);
+            if (counting) ShowLoadsLeft(supply, Picker.ShownAlliance);
+        }
         if (final && !FinalPanel.gameObject.activeSelf)
         {
             if (Picker != null) Picker.Close();   // its panel opens where the final panel goes
@@ -192,6 +232,70 @@ public sealed class MatchHud : MonoBehaviour
         var down = new Vector2(0f, timed ? -(ClockSize.y + Gap) : 0f);
         if (MatchLoad != null) PressFeedback.Place(MatchLoad, matchLoadAt + down);
         if (Picker != null) PressFeedback.Place((RectTransform)Picker.transform, pickerAt + down);
+
+        // The counter: a gap left of what it stands beside, level with its middle.
+        if (LoadCounter != null)
+        {
+            RectTransform beside = CounterBeside(out Vector2 at);
+            at += down;
+            float left = at.x - beside.sizeDelta.x * beside.pivot.x;
+            float middle = at.y + beside.sizeDelta.y * (0.5f - beside.pivot.y);
+            LoadCounter.anchoredPosition = new Vector2(left - Gap - CounterSize.x * (1f - LoadCounter.pivot.x),
+                                                       middle - CounterSize.y * (0.5f - LoadCounter.pivot.y));
+        }
+    }
+
+    // What the counter stands beside, and where that rests with no clock: Match Load, or the picker in its place
+    // with Automatic Matchloading on.
+    private RectTransform CounterBeside(out Vector2 at)
+    {
+        bool load = MatchLoad != null && !MatchLoadSettings.Automatic;
+        at = load ? matchLoadAt : pickerAt;
+        return load ? MatchLoad : (RectTransform)Picker.transform;
+    }
+
+    // The counter's numbers and drawings, rewritten only when they change.
+    private void ShowLoadsLeft(MatchLoadSupply supply, Alliance alliance)
+    {
+        if (alliance != CounterAlliance)
+        {
+            CounterAlliance = alliance;
+            Picker.DrawInto(counterPin, CounterPin, alliance);
+            Picker.DrawInto(counterCup, CounterCup, alliance);
+            shownPins = shownCups = -1;
+        }
+        int pins = supply.PinsLeft(alliance), cups = supply.CupsLeft(alliance);
+        if (pins != shownPins)
+        {
+            PinsLeftText.text = (shownPins = pins).ToString();
+            PinsLeftText.color = pins > 0 ? Color.white : RunOutColour;
+        }
+        if (cups != shownCups)
+        {
+            CupsLeftText.text = (shownCups = cups).ToString();
+            CupsLeftText.color = cups > 0 ? Color.white : RunOutColour;
+        }
+    }
+
+    // Half `half` of the counter (0 the pin's, 1 the cup's): `number` placed in it, and the box its drawing goes in.
+    private RectTransform CounterHalf(TMP_Text number, int half)
+    {
+        float from = half * CounterSize.x / 2f;
+        RectTransform rect = number.rectTransform;
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 0.5f);
+        rect.pivot = new Vector2(0f, 0.5f);
+        rect.sizeDelta = new Vector2(CounterSize.x / 2f - CounterNumberAt, CounterSize.y);
+        rect.anchoredPosition = new Vector2(from + CounterNumberAt, 0f);
+        number.fontSize = CounterFontSize;
+        number.alignment = TextAlignmentOptions.Left;
+
+        RectTransform art = NewRect(half == 0 ? "Pin" : "Cup", LoadCounter, LoadCounter.gameObject.layer);
+        art.anchorMin = art.anchorMax = new Vector2(0f, 0.5f);
+        art.pivot = new Vector2(0.5f, 0f);
+        art.sizeDelta = new Vector2(CounterNumberAt, CounterArtHeight);
+        // A piece alone stands two of the box's three halves tall from its bottom: centred, it starts a third down.
+        art.anchoredPosition = new Vector2(from + CounterArtAt, -CounterArtHeight / 3f);
+        return art;
     }
 
     public static string Label(string alliance, int points) => $"<size={WordSize}>{alliance}</size> {points}";
@@ -256,8 +360,13 @@ public sealed class MatchHud : MonoBehaviour
         }
         back.color = colour;
         back.raycastTarget = false;
+        return NewText("Text", rect);
+    }
 
-        RectTransform textRect = NewRect("Text", rect, rect.gameObject.layer);
+    // White bold words filling `parent`, in the HUD's font, taking no touch.
+    private TMP_Text NewText(string name, RectTransform parent)
+    {
+        RectTransform textRect = NewRect(name, parent, parent.gameObject.layer);
         textRect.anchorMin = Vector2.zero;
         textRect.anchorMax = Vector2.one;
         textRect.offsetMin = textRect.offsetMax = Vector2.zero;

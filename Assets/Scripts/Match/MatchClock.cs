@@ -22,6 +22,9 @@ using UnityEngine.InputSystem;
 //   - Every motor set to 0, and fall recovery off until after.
 // Match loads wait for the driver period: no loader feeds anyone in the pause (LoadsOpen).
 //
+// MATCH LOADS are limited in a timed match: each alliance has MatchLoadSupply.MatchPins pins and MatchCups cups,
+// full as the match starts (Supply). Free driving, with no match on, has no limit.
+//
 // THE BUZZER stops every robot, the player's and the game's alike, and leaves them stopped:
 //   1. Every ButtonRouter off. Switching one off lets go of every motor it runs, latched ones too.
 //   2. The robot controls (RobotControls.inputactions) off as a whole: the sticks, the score button
@@ -74,6 +77,10 @@ public sealed class MatchClock : MonoBehaviour
     // A timed match is on and the buzzer is still to come.
     public bool Counting => State == Phase.Autonomous || State == Phase.Pause || State == Phase.Running;
 
+    // This match's match loads, each alliance's pins and cups left (MatchLoadSupply): full as it starts. Null with no
+    // match on, which is free driving and has no limit.
+    public MatchLoadSupply Supply { get; private set; }
+
     // Seconds to the buzzer, the pause included: what the AI weighs a trip against.
     public float Remaining => State == Phase.Autonomous ? PhaseRemaining + MatchTimerSettings.PauseSeconds + DriverSeconds
                             : State == Phase.Pause ? PhaseRemaining + DriverSeconds
@@ -117,10 +124,12 @@ public sealed class MatchClock : MonoBehaviour
 
     // A match from now: `autonomousSeconds` of autonomous (none: straight to driver control), the pause, then
     // `driverSeconds` of driver control. On a clock that has not buzzed: a buzzed field stays stopped until
-    // Reset reloads it. Starting one while one runs starts it again, the field given back if it was paused.
+    // Reset reloads it. Starting one while one runs starts it again, the field given back if it was paused, and
+    // every alliance's match loads full again.
     public void StartMatch(float autonomousSeconds, float driverSeconds)
     {
         Hold(false);
+        Supply = new MatchLoadSupply(MatchLoadSupply.MatchPins, MatchLoadSupply.MatchCups);
         DriverSeconds = Mathf.Max(0f, driverSeconds);
         bool autonomous = autonomousSeconds > 0f;
         State = autonomous ? Phase.Autonomous : Phase.Running;

@@ -28,6 +28,10 @@ using Look = PieceHalves.Look;
 //     inside it 5 times of 5 at each gated loader (PieceStickProbe). Once the cup is taken, it comes down.
 //   - The gate's rule on a made-up loader (a box gate over a floor): a loose piece under it holds it up; one resting
 //     on top of it, one just beside it and a carried (kinematic) one under it do not.
+//   - The match-load supply (MatchLoadSupply, Connor 12-26), worked by hand: 10 pins and 10 cups for each alliance in
+//     a match; a stack takes one of each, a pin or a cup alone one, every kind and flip; each alliance's its own; a load
+//     needing a piece run out is refused and takes nothing; a loader of no alliance and no match on have no limit.
+//     MatchLoadSupplySessionValidation checks the loaders, the button, the picker, the counter and the AI in Play.
 //
 // Tools > RoboSim > Validate > Validate Match Loads. Batch: -executeMethod MatchLoadValidation.RunBatchValidate.
 public static class MatchLoadValidation
@@ -63,6 +67,7 @@ public static class MatchLoadValidation
         var checks = new ValidationUtil.Checks();
         var table = new StringBuilder();
         Kinds(checks);
+        Supply(checks);
         string restoreTo = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
         try
         {
@@ -149,6 +154,69 @@ public static class MatchLoadValidation
             else PlayerPrefs.DeleteKey(MatchLoadSettings.PinBottomPrefKey);
             PlayerPrefs.Save();
         }
+    }
+
+    // ---- The supply ----------------------------------------------------------------------------
+
+    private static void Supply(ValidationUtil.Checks checks)
+    {
+        MatchLoadKind stack = MatchLoadKind.All[0], pin = MatchLoadKind.All[4], cup = MatchLoadKind.All[6];
+        checks.That(MatchLoadSupply.MatchPins == 10 && MatchLoadSupply.MatchCups == 10,
+            $"supply: a match gives each alliance 10 pins and 10 cups (Connor 12-26; {MatchLoadSupply.MatchPins} and {MatchLoadSupply.MatchCups})");
+        var s = new MatchLoadSupply(10, 10);
+        string Left(Alliance a) => $"{s.PinsLeft(a)}/{s.CupsLeft(a)}";
+        checks.That(Left(Alliance.Red) == "10/10" && Left(Alliance.Blue) == "10/10",
+            $"supply: a new one is full for both alliances (red {Left(Alliance.Red)}, blue {Left(Alliance.Blue)})");
+
+        // By hand: a stack, a pin, a cup off red.
+        var steps = new (MatchLoadKind kind, string after)[] { (stack, "9/9"), (pin, "8/9"), (cup, "8/8") };
+        var seen = new List<string>();
+        bool stepsRight = true;
+        foreach (var step in steps)
+        {
+            bool took = s.Take(Alliance.Red, step.kind);
+            seen.Add($"{step.kind.Pieces} {(took ? "taken" : "refused")} -> {Left(Alliance.Red)}");
+            stepsRight &= took && Left(Alliance.Red) == step.after;
+        }
+        checks.That(stepsRight && Left(Alliance.Blue) == "10/10",
+            $"supply: off red, a stack takes a pin and a cup, a pin alone a pin, a cup alone a cup (9/9, 8/9, 8/8), and blue keeps " +
+            $"all of its own ({string.Join("; ", seen)}; blue {Left(Alliance.Blue)})");
+
+        // Red's pins to none: then nothing with a pin, and a refused load takes nothing.
+        int pinsTaken = 0;
+        while (s.Take(Alliance.Red, pin) && pinsTaken < 20) pinsTaken++;
+        bool refusedPin = !s.Take(Alliance.Red, pin), refusedStack = !s.Take(Alliance.Red, stack);
+        checks.That(pinsTaken == 8 && Left(Alliance.Red) == "0/8" && refusedPin && refusedStack &&
+                    !s.Has(Alliance.Red, pin) && !s.Has(Alliance.Red, stack) && s.Has(Alliance.Red, cup),
+            $"supply: red's last 8 pins go one at a time; then a pin and a stack are refused and take nothing (the cup stays: " +
+            $"{Left(Alliance.Red)}), and a cup is still there ({pinsTaken} taken)");
+        int cupsTaken = 0;
+        while (s.Take(Alliance.Red, cup) && cupsTaken < 20) cupsTaken++;
+        checks.That(cupsTaken == 8 && Left(Alliance.Red) == "0/0" && !s.Has(Alliance.Red, cup) &&
+                    s.Has(Alliance.Blue, stack) && s.Has(Alliance.Blue, pin) && s.Has(Alliance.Blue, cup),
+            $"supply: then red's 8 cups, and red has nothing left while blue can still have every load ({cupsTaken} taken; red " +
+            $"{Left(Alliance.Red)}, blue {Left(Alliance.Blue)})");
+
+        // Every kind and flip, by its pieces: a stack one of each, a pin alone a pin, a cup alone a cup.
+        var wrong = new List<string>();
+        foreach (MatchLoadKind kind in MatchLoadKind.All.Concat(MatchLoadKind.All.Select(k => k.WithPinBottom(true))))
+        {
+            var one = new MatchLoadSupply(10, 10);
+            string expected = kind.Pieces == MatchLoadPieces.Stack ? "9/9" : kind.Pieces == MatchLoadPieces.Pin ? "9/10" : "10/9";
+            one.Take(Alliance.Blue, kind);
+            string got = $"{one.PinsLeft(Alliance.Blue)}/{one.CupsLeft(Alliance.Blue)}";
+            if (got != expected) wrong.Add($"'{kind}' left {got}, not {expected}");
+        }
+        checks.That(wrong.Count == 0, $"supply: each of the 16 (8 kinds, each flipped too) takes its own pieces" +
+            (wrong.Count > 0 ? ": " + string.Join("; ", wrong) : ""));
+
+        // No limit: a loader of no alliance, and no match on.
+        int noneTaken = 0;
+        for (int i = 0; i < 30; i++) if (s.Take(Alliance.None, stack)) noneTaken++;
+        checks.That(noneTaken == 30 && Left(Alliance.Blue) == "10/10" && Left(Alliance.Red) == "0/0",
+            $"supply: a loader of no alliance has no limit and takes from nobody ({noneTaken} of 30 stacks)");
+        checks.That(MatchLoadSupply.Current == null && MatchLoadSupply.Allows(Alliance.Red, stack) && MatchLoadSupply.Allows(Alliance.Blue, cup),
+            "supply: with no match on (no clock running, as in free driving) there is no supply and every load is allowed");
     }
 
     // ---- The spawns ----------------------------------------------------------------------------

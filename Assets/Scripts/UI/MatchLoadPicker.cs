@@ -23,6 +23,10 @@ using TouchPhase = UnityEngine.InputSystem.TouchPhase;
 // The pins are drawn in the colour of the loader the robot is at, red until it is at one: a red
 // loader's pins are red/yellow and a blue one's blue/yellow.
 //
+// In a timed match each alliance has only so many pins and cups to load (MatchLoadSupply). A load that
+// needs a piece that alliance has run out of is dimmed and cannot be chosen, and the button's drawing dims
+// while the chosen load is one of those (Match Load itself goes grey). MatchHud's counter shows what is left.
+//
 // Made by Build Drive Controls (the button and its wiring); the drawings and the panel are made here at
 // runtime. MatchHud places it (beside Match Load, a line lower in a timed match, in Match Load's place
 // with Automatic Matchloading on) and closes it when the final score comes up.
@@ -59,6 +63,8 @@ public sealed class MatchLoadPicker : MonoBehaviour
     public const float SwitchGap = 4f;
     public static readonly string[] SwitchWords = { "Cup on bottom", "Pin on bottom" };
     public const float ChipArtHeight = 48f, TileArtHeight = 88f;
+    // How far a load that has run out fades: the tile, its drawing and its words, and the button's drawing.
+    public const float RunOutAlpha = 0.3f;
 
     public Button Chip => chip;                            // the button
     public RectTransform Choices { get; private set; }   // the panel
@@ -68,11 +74,18 @@ public sealed class MatchLoadPicker : MonoBehaviour
     public int ShownKind { get; private set; } = -1;       // the load the button's drawing shows
     public Alliance ShownAlliance { get; private set; } = Alliance.Red;
     public bool ShownPinBottom { get; private set; }       // which way up the stacks are drawn
+    // Whether the shown alliance can have each tile's load now (MatchLoadSupply), as last drawn.
+    public bool[] Available { get; private set; } = new bool[0];
+    // How bright the button's drawing is: 1, or RunOutAlpha while the chosen load has run out.
+    public float ChipArtAlpha => chipFade != null ? chipFade.alpha : 1f;
 
     private RectTransform chipArt;
     private RectTransform[] tileArt = new RectTransform[0];
     private TMP_Text[] captions = new TMP_Text[0];
     private MatchLoaderController[] loaders = new MatchLoaderController[0];
+    private CanvasGroup[] tileFade = new CanvasGroup[0];
+    private CanvasGroup chipFade;
+    private int shownPins = -1, shownCups = -1;   // the supply last drawn for, -1 for none
 
     void Awake()
     {
@@ -82,6 +95,8 @@ public sealed class MatchLoadPicker : MonoBehaviour
         chipArt = NewRect("Load", chip.transform);
         chipArt.anchoredPosition = new Vector2(-14f, 0f);
         chipArt.sizeDelta = new Vector2(ChipArtHeight, ChipArtHeight);
+        chipFade = chipArt.gameObject.AddComponent<CanvasGroup>();
+        chipFade.blocksRaycasts = false;
         Image arrow = NewImage("Chevron", chip.transform, chevron, textColour);
         arrow.rectTransform.anchoredPosition = new Vector2(28f, 0f);
         arrow.rectTransform.sizeDelta = new Vector2(16f, 16f);
@@ -111,6 +126,11 @@ public sealed class MatchLoadPicker : MonoBehaviour
                 ShownAlliance = loader.Alliance;
                 Redraw();
             }
+
+        // What that alliance has left to load, drawn again when it changes.
+        MatchLoadSupply supply = MatchLoadSupply.Current;
+        int pins = supply != null ? supply.PinsLeft(ShownAlliance) : -1, cups = supply != null ? supply.CupsLeft(ShownAlliance) : -1;
+        if (pins != shownPins || cups != shownCups) Redraw();
     }
 
     public void Open()
@@ -155,12 +175,19 @@ public sealed class MatchLoadPicker : MonoBehaviour
                !RectTransformUtility.RectangleContainsScreenPoint((RectTransform)chip.transform, screenPoint, eye);
     }
 
+    // A load that has run out is not taken (its tile cannot be pressed either).
     public void Choose(int kind)
     {
+        if (kind >= 0 && kind < Available.Length && !Available[kind]) return;
         MatchLoadSettings.KindIndex = kind;
         Close();
         Redraw();
     }
+
+    // `kind` drawn into `art` as the button and the tiles draw it, its pin in `alliance`'s colour: MatchHud's
+    // counter draws its pin and its cup with it.
+    public void DrawInto(RectTransform art, MatchLoadKind kind, Alliance alliance) =>
+        Draw(art, kind, alliance == Alliance.Blue ? PinBlue : PinRed);
 
     // The flip switch: every stack the pin-at-the-bottom way, or back. The panel stays open on it.
     public void Flip(bool pinBottom)
@@ -175,9 +202,14 @@ public sealed class MatchLoadPicker : MonoBehaviour
     {
         ShownKind = MatchLoadSettings.KindIndex;
         ShownPinBottom = MatchLoadSettings.PinBottom;
+        MatchLoadSupply supply = MatchLoadSupply.Current;
+        shownPins = supply != null ? supply.PinsLeft(ShownAlliance) : -1;
+        shownCups = supply != null ? supply.CupsLeft(ShownAlliance) : -1;
         Color colour = ShownAlliance == Alliance.Blue ? PinBlue : PinRed;
         string colourWord = ShownAlliance == Alliance.Blue ? "blue" : "red";
         Draw(chipArt, MatchLoadSettings.Kind, colour);
+        chipFade.alpha = MatchLoadSupply.Allows(ShownAlliance, MatchLoadSettings.Kind) ? 1f : RunOutAlpha;
+        if (Available.Length != Tiles.Length) Available = new bool[Tiles.Length];
         for (int i = 0; i < Tiles.Length; i++)
         {
             MatchLoadKind kind = MatchLoadKind.All[i].WithPinBottom(ShownPinBottom);
@@ -185,6 +217,9 @@ public sealed class MatchLoadPicker : MonoBehaviour
             captions[i].text = kind.Pieces == MatchLoadPieces.Stack ? kind.StackWords(colourWord)
                              : kind.Pieces == MatchLoadPieces.Pin ? kind.PinWords(colourWord) : kind.CupWords;
             Tiles[i].GetComponent<Image>().color = i == ShownKind ? chosenColour : tileColour;
+            Available[i] = MatchLoadSupply.Allows(ShownAlliance, kind);
+            Tiles[i].interactable = Available[i];
+            tileFade[i].alpha = Available[i] ? 1f : RunOutAlpha;
         }
         for (int i = 0; i < Switch.Length; i++)
             Switch[i].GetComponent<Image>().color = (i == 1) == ShownPinBottom ? chosenColour : tileColour;
@@ -296,6 +331,7 @@ public sealed class MatchLoadPicker : MonoBehaviour
         Tiles = new Button[count];
         tileArt = new RectTransform[count];
         captions = new TMP_Text[count];
+        tileFade = new CanvasGroup[count];
         for (int i = 0; i < count; i++)
         {
             int row = i / perRow, column = i % perRow;
@@ -310,6 +346,11 @@ public sealed class MatchLoadPicker : MonoBehaviour
             tileBack.color = tileColour;
             Button button = tile.gameObject.AddComponent<Button>();
             button.targetGraphic = tileBack;
+            // A load run out fades as a whole (tileFade); the tint's own disabled grey would fade its back twice.
+            ColorBlock tints = button.colors;
+            tints.disabledColor = Color.white;
+            button.colors = tints;
+            tileFade[i] = tile.gameObject.AddComponent<CanvasGroup>();
             int kind = i;
             button.onClick.AddListener(() => Choose(kind));
             Tiles[i] = button;

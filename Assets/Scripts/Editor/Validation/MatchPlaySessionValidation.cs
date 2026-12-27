@@ -34,6 +34,9 @@ using Object = UnityEngine.Object;
 //     (so a popup over the buttons covers it too). No match is on here, so the timed layout is set
 //     by hand (MatchHud.Arrange) and the clock and final panel are placed but hidden.
 //     MatchClockSessionValidation runs a match.
+//   - The match-load counter: in a timed match a gap left of Match Load, level with its middle, smaller than it,
+//     on no control and uncovered by the open picker, its numbers fitting. With no match on it is hidden.
+//     MatchLoadSupplySessionValidation checks what it counts.
 //   - The score as the field changes, every expected number worked out by hand from the manual:
 //       at the start                          0 - 0   the two yellow halves showing are nobody's
 //       a red/blue pin on RedSouth           5 - 0   its red half shows
@@ -524,11 +527,19 @@ public static class MatchPlaySessionValidation
         Rect pickerOn = On(picker);
         Claim(Near(pickerOn.xMin - loadOn.xMax, MatchHud.Gap) && Near(pickerOn.yMin, loadOn.yMin) && Near(pickerOn.yMax, loadOn.yMax),
             $"...the match-load picker is {MatchHud.Gap} right of Match Load, in its line (picker {Show(pickerOn)})");
-        Clashes(canvas, canvasRect, scaler, "timer on", choices, hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel);
+        Rect counterOn = hud.LoadCounter != null ? On(hud.LoadCounter) : default;
+        Claim(hud.LoadCounter != null && Near(loadOn.xMin - counterOn.xMax, MatchHud.Gap) && Near(counterOn.center.y, loadOn.center.y) &&
+              Near(counterOn.width, MatchHud.CounterSize.x) && Near(counterOn.height, MatchHud.CounterSize.y) &&
+              counterOn.height < loadOn.height,
+            $"...the match-load counter is {MatchHud.Gap} left of Match Load, level with its middle, {MatchHud.CounterSize.x} by " +
+            $"{MatchHud.CounterSize.y}, lower than the button (counter {Show(counterOn)}, Match Load {Show(loadOn)})");
+        if (hud.LoadCounter == null) return;
+        Clashes(canvas, canvasRect, scaler, "timer on", choices, hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel, hud.LoadCounter);
         hud.Picker.Open();
         Rect choicesOn = On(hud.Picker.Choices);
         Claim(Near(loadOn.yMin - choicesOn.yMax, MatchHud.Gap) && Near(choicesOn.center.x, loadOn.center.x),
             $"...and the picker's panel opens centred on Match Load, {MatchHud.Gap} under its line (panel {Show(choicesOn)})");
+        Claim(!choicesOn.Overlaps(counterOn), $"...leaving the counter uncovered (counter {Show(counterOn)}, panel {Show(choicesOn)})");
         Clashes(canvas, canvasRect, scaler, "timer on and the picker open", choices, hud.Picker.Choices);
         hud.Picker.Close();
 
@@ -565,19 +576,30 @@ public static class MatchPlaySessionValidation
             $"The words fit their panels, {TextInset} in from each side: '{autoLabel}' needs {autoNeeds.x:0} by {autoNeeds.y:0} of the " +
             $"clock's {MatchHud.ClockSize.x} by {MatchHud.ClockSize.y}, the countdown {countdownNeeds.x:0} by {countdownNeeds.y:0} of " +
             $"{MatchHud.CountdownSize.x} by {MatchHud.CountdownSize.y}");
+        // The counter's widest number, the 10 of a full supply, in the room each half leaves it.
+        string most = MatchLoadSupply.MatchPins.ToString();
+        Vector2 numberNeeds = hud.PinsLeftText.GetPreferredValues(most);
+        float numberRoom = hud.PinsLeftText.rectTransform.rect.width;
+        Claim(numberNeeds.x <= numberRoom && numberNeeds.y <= MatchHud.CounterSize.y &&
+              Near(numberRoom, MatchHud.CounterSize.x / 2f - MatchHud.CounterNumberAt),
+            $"...and the counter's '{most}' needs {numberNeeds.x:0} by {numberNeeds.y:0} of the {numberRoom:0} by {MatchHud.CounterSize.y} " +
+            "beside each drawing");
 
-        RectTransform[] panels = { hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel, hud.CountdownPanel };
+        RectTransform[] panels = { hud.RedPanel, hud.BluePanel, hud.ClockPanel, hud.FinalPanel, hud.CountdownPanel, hud.LoadCounter };
         Graphic[] graphics = panels.SelectMany(p => p.GetComponentsInChildren<Graphic>(true)).ToArray();
         Claim(graphics.Length >= 10 && graphics.All(g => !g.raycastTarget),
-            $"Nothing on the scores, the clock, the final panel or the countdown takes a touch ({graphics.Count(g => g.raycastTarget)} of " +
+            $"Nothing on the scores, the clock, the final panel, the countdown or the counter takes a touch ({graphics.Count(g => g.raycastTarget)} of " +
             $"{graphics.Length} graphics would)");
         Claim(hud.RedPanel.GetSiblingIndex() == reset.GetSiblingIndex() + 1 && hud.BluePanel.GetSiblingIndex() == camera.GetSiblingIndex() + 1 &&
               hud.ClockPanel.GetSiblingIndex() == hud.BluePanel.GetSiblingIndex() + 1 &&
               hud.FinalPanel.GetSiblingIndex() == hud.ClockPanel.GetSiblingIndex() + 1 &&
               hud.CountdownPanel.GetSiblingIndex() == hud.FinalPanel.GetSiblingIndex() + 1 &&
+              hud.LoadCounter.GetSiblingIndex() == hud.MatchLoad.GetSiblingIndex() + 1 &&
               panels.All(p => p.parent == reset.parent) && camera.parent == reset.parent,
             "Each score is drawn just after its button, the clock just after the blue score, the final panel just after the " +
-            "clock and the countdown just after that, so whatever covers the buttons covers them too");
+            "clock, the countdown just after that and the counter just after Match Load, so whatever covers the buttons covers them too");
+        Claim(!hud.LoadCounter.gameObject.activeSelf,
+            "With no match on (free driving: no limit on match loads) the counter is hidden");
     }
 
     // Whether any of `panels` is off the screen or on a button or stick, on each of Screens. The picker's
