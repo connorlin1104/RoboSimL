@@ -1593,6 +1593,20 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 - The AI's own cost (Mac editor, full field, 12-12): one AI robot's chooser averages 7.4 ms a price, 33 ms the worst step.
   - Three AI robots ask three times as much. Since 4c they take turns, one price a drawn frame (see BUILT).
   - Next saving if it is still too much: a robot that switches task reads the field twice on that step, once to price and once as the task begins.
+- **What three AI robots cost (Mac M2, 12-27, `RobotCostProbe`): drawing is the biggest part.** Not a phone number.
+  - Physics and scripts, frames held to 30 fps: Alone 4.3 ms a frame, 2v2 10.0 (physics 3.0 → 6.4, scripts' FixedUpdate 1.1 → 3.4).
+  - Drawing one frame from the player's camera (phone quality level, 2532x1170), until the GPU is done:
+
+    | the three AI robots | draws | triangles | ms |
+    | --- | --- | --- | --- |
+    | as they are | 2,307 | 7.08M | 43.0 |
+    | as they are, no shadows | 2,307 | 7.08M | 34.5 |
+    | merged, one draw per link and material | 285 | 7.08M | 30.6 |
+    | the home screen's model, merged | 54 | 3.16M | 26.8 |
+    | not drawn | 0 | 0 | 18.1 |
+
+  - The home screen's model is one stiff piece. It shows how much there is to save; it can't be used as it is.
+  - A v3 draws 2.36M triangles (`3092363`), not the 946k of `3b9897e`: that one shredded its c-channels.
 - If four don't fit, make the AI robots lighter BEFORE writing more AI.
   - Options: decimated meshes (see `3b9897e`), fewer physics parts, fewer or cheaper prices.
 
