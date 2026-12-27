@@ -154,6 +154,30 @@ public class ClawGrab : MonoBehaviour
         foreach (Held h in held) if (h.rb != null) into.Add(h.rb);
     }
 
+    public int HeldCount => held.Count;
+
+    // Whether the clamp is shut, the way that grabs (retracted, for jaws that sit sprung open).
+    public bool Closed => IsGrabbing();
+
+    // Shuts the clamp through its piston, as the clamp's button does, so the driver's next press opens it.
+    public void Close()
+    {
+        if (clampPneumatic == null) return;
+        if (grabWhenRetracted) clampPneumatic.Retract();
+        else clampPneumatic.Extend();
+    }
+
+    // Takes `rb` into the claw now, as if it had been caught in the mouth: stood up (whichever end is uppermost stays
+    // on top), ghosted, riding the hold point. For a piece put there before any physics step has seen it in the mouth
+    // (MatchPreload). The clamp must be shut as well, or the next step lets it go. False if the claw is full or holds
+    // it already.
+    public bool TryCapture(Rigidbody rb)
+    {
+        if (rb == null || held.Count >= maxHeld || IsHeld(rb)) return false;
+        Capture(rb);
+        return IsHeld(rb);
+    }
+
     private readonly HashSet<Rigidbody> inMouth = new HashSet<Rigidbody>();
     private readonly HeldPieceProxies proxies = new HeldPieceProxies();
     private readonly List<Rigidbody> exemptScratch = new List<Rigidbody>();
@@ -180,7 +204,8 @@ public class ClawGrab : MonoBehaviour
     private readonly List<Releasing> releasingScratch = new List<Releasing>();
     private bool wasGrabbing;
 
-    private Transform HoldTf => holdPoint != null ? holdPoint : transform;
+    // The frame held pieces ride in: the hold point, or the mouth itself if it has none.
+    public Transform HoldTf => holdPoint != null ? holdPoint : transform;
 
     // The world direction a grabbed piece is stood along, right now.
     //

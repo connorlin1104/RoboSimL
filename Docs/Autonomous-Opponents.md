@@ -45,7 +45,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - ✅ Every robot starts holding a match load (12-13, Connor: "all bots start with a matchload of their alliance color / yellow ... inside the intake for now, with yellow facing away from the intake"). `MatchPreload`.
     - Its alliance's pin alone, in its floor intake (the lowest `IntakePull`), lying along the slots, yellow end away from the mouth. The player's robot and every AI robot.
     - On v3 that lands it yellow UP when scored, its alliance half hidden in the goal. So it is worth 10 only on a goal whose Toggle shows your colour, and 0 at the start: the AI scores the pin once that quadrant's Toggle is its colour. (Before 12-13 it turned a Toggle first; Toggles now count a fifth early.) Flipping it (alliance colour up, 5 points anywhere) is one line in `MatchPreload.Give`.
-    - A robot with no `IntakePull` (a claw robot) starts with nothing for now.
+    - A robot with no `IntakePull` holds it in its claw instead (12-26, see "Claw robots get their preload" below).
     - `MatchPreloadSettings.On` (no menu yet) switches it off. The older Play sessions start empty: `HeadlessPlaySession.Begin(name, preload: false)` is the default, and the setting is put back after.
   - ✅ The AI grabs field stacks (12-13, Connor: "irl its better to grab a stack"). Not yet driven by Connor.
     - A standing cup with a pin in it (16 on the full field at the start) is ONE choice for the goal task, fetched by the cup. Priced as both pieces: the pin lands first, turned over, then the cup, turned over.
@@ -688,6 +688,23 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - Mutants: 30 of 30 caught, each by the claim it targets (and an unchanged control passed).
     - 18 in the session: the Toggle rule reversed, blue halves dropped, the goal pins left in (all, or the Midfield goal's), no Skills setup, no Skills clock, an autonomous period, a match's loads, the pool not shared, 10 and 10, the match's owners, the blue score shown, the score in red, the HUD showing red's points, a match's final, the Skills button playing a Match, the Match button keeping Skills, Reset forgetting Skills.
     - 5 in `MatchValidation`, 2 in `MatchLoadValidation`, 5 in `HomeSceneValidation` (the Skills button wired to Match, misnamed or smaller; the old timer label; LiteScene back in the build).
+- ✅ **Claw robots get their preload** (12-26, Connor's answer: "in the claw on a claw robot"). `MatchPreload`, `ClawGrab`.
+  - A robot with no floor intake gets its alliance's pin in its claw.
+    - Standing up the robot's up, yellow end on top, its middle on the claw's hold point.
+    - The clamp shuts through its piston (`ClawGrab.Close`), as its button would. The driver's next press opens it.
+    - `ClawGrab.TryCapture` takes it in as a caught piece: ghosted, riding the hold point. No new serialized field, so the bundle layout pin is unchanged.
+  - Dropped on a goal without the flip, it lands yellow end UP, its alliance half down in the goal.
+    - v2's flip is a 180 roll about the robot's forward line, at the claw. It turns a held pin over, so a driver who flips scores it red up.
+    - v2's claw arm does not turn it: the claw mount follows the arm at -1, so the claw stays level as the arm swings.
+  - 654V_v2 is the only claw robot. v3 and every intake robot are unchanged.
+  - Checks:
+    - `ClawPreloadSessionValidation` (new, 6 claims, in `validate-all.sh`): v2 as the player, red, on the full field.
+      - On its first physics step: its claw holds its pin alone, the clamp shut, the pin carried, red half below, yellow on top.
+      - Settled: still so, its middle 0.017 from the hold point, its bottom 0.43 over the floor.
+      - The clamp's toggle opens it: the claw lets go, the pin solid and loose.
+      - Stood over GoalRedSouth at the attitude it was held in, it reads "goal > pin R/Y".
+    - v3 unchanged: `AiTwoVsTwoSessionValidation` 16 of 17, every robot's preload in place in its intake; its one red is the known one (Blue 2 loses its preload on a goal, 12-24). `MatchLoadSupplySessionValidation` 22 of 22 (a preload takes nothing).
+  - Mutants: 8 of 8 caught, each by the claim it targets: a claw robot starting empty, the clamp not shut, the clamp shut the wrong way, the pin not put on the hold point, the other alliance's pin, the capture skipped; the yellow turn skipped and the pin stood along the robot's down (both also land 'goal > pin Y/R' on the goal).
 - ✅ **2g — close-out** (12-01): both match Play sessions are in `Tools/validate-all.sh`, and every check was run once on the finished code.
   - 46 pass, 11 fail. All 11 were failing before slice 2, with the same messages and numbers as the 11-29 baseline:
     - FieldAtRest, GoalEntrapment, LiftMotion, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotBundle (layout pin), RobotPhysics, TipOver, WheelTyre.

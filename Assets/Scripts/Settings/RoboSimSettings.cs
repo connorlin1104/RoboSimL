@@ -246,7 +246,7 @@ public static class GameModeSettings
 // and the final score comes up (MatchClock).
 // Off: free drive with no clock, as before the clock existed. Read as the field wakes, so flipping it
 // takes effect on the next Match. Skills is always timed, whatever this says (GameModeSettings).
-// Every robot starts the match holding its alliance's pin in its floor intake (MatchPreload, Connor 12-13).
+// Every robot starts the match holding its alliance's pin in its floor intake, or its claw (MatchPreload, Connor 12-13, 12-26).
 // Not in the menus yet. The older Play sessions switch it off, so they start empty as they were written to.
 public static class MatchPreloadSettings
 {
