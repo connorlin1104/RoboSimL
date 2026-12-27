@@ -120,8 +120,12 @@ public static class PieceStickProbe
     internal static string PoseName(int pose) => Poses[pose];
 
     // One press. `fix` 0 is with PieceContactMass off (no robot collider flagged, as before it), 1 with it on.
-    internal static Result Press(GameObject prefab, GameObject loadPrefab, int way, float angleDeg, int pose, int fix, bool noWall = false)
+    // `wallName` set: the wall is that part of a goal (named as FieldSetupTools names them), under a GoalStack
+    // registered as Play registers one, so a goal's inside or outside can be pressed into.
+    internal static Result Press(GameObject prefab, GameObject loadPrefab, int way, float angleDeg, int pose, int fix, bool noWall = false,
+        string wallName = null)
     {
+        GoalStack goal = null;
         SimulationMode previous = Physics.simulationMode;
         bool wasOn = PieceContactMass.Enabled;
         bool wasOpen = openFloor;
@@ -151,9 +155,15 @@ public static class PieceStickProbe
             Vector3 normal = rot * Vector3.back;   // the face that looks at the robot
             Vector3 flat = new Vector3(com.x, floorY, com.z);
             Vector3 faceAhead = flat + dir * (front + Gap);
-            var wall = new GameObject("Wall");
+            var wall = new GameObject(wallName ?? "Wall");
             wall.transform.SetPositionAndRotation(faceAhead + Vector3.up * 5f - normal * (thickness / 2f), rot);
             wall.AddComponent<BoxCollider>().size = new Vector3(40f, 10f, thickness);
+            if (wallName != null)
+            {
+                goal = new GameObject("Goal").AddComponent<GoalStack>();
+                wall.transform.SetParent(goal.transform, true);
+                PieceContactMass.RegisterGoal(goal);   // its OnEnable, which edit mode does not run
+            }
 
             // The cup, from a match load, where the robot's line meets the wall face.
             var go = (GameObject)PrefabUtility.InstantiatePrefab(loadPrefab, UnityEngine.SceneManagement.SceneManager.GetActiveScene());
@@ -232,6 +242,7 @@ public static class PieceStickProbe
         }
         finally
         {
+            if (goal != null) PieceContactMass.UnregisterGoal(goal);
             PieceContactMass.Enabled = wasOn;
             openFloor = wasOpen;
             Physics.simulationMode = previous;

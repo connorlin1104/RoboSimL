@@ -2,8 +2,8 @@ using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
 
-// A loose game piece PINNED against something fixed (a wall, a goal) counts as Heavier times its own mass in its
-// contacts with a robot. Nowhere else, and not while it is free.
+// A loose game piece PINNED against something fixed (a wall, a goal's outside) counts as Heavier times its own mass
+// in its contacts with a robot. Nowhere else, and not while it is free or sitting in a goal.
 //
 // WHY. Connor, 12-26: "pieces stick onto all of the bots. like if you drive into a wall that has a cup right in
 // front it, that cup will stick to the bot." A 0.07 cup squeezed between an 11-mass robot and a wall is a 157:1
@@ -29,6 +29,15 @@ using UnityEngine;
 // inverse mass and inertia in that pair are scaled by 1/Heavier, as if it were that much heavier there. Gravity is
 // untouched, and so is the piece against the floor, a goal or another piece. A carried piece is kinematic, so
 // nothing changes for it.
+//
+// WHY NOT IN A GOAL (12-27). A piece sitting in a goal touches the goal's pocket walls side-on, so it read as pinned
+// for as long as it sat there, and every robot that scored on it met a stack 30x heavier than before. The full suite
+// on the Step 3 code found it: AiScoreSession let its second cup go 0.42 above its place (-0.03 with the rule off),
+// AiGoalTaskSession and AiFollowSession went red, and all three were green with the rule off. A tally of the scaled
+// pairs put nearly all of AiScore's and AiGoalTask's on a piece against GoalWall_Inner_Pocket and v3's
+// HeldPieceProxy. So a goal's inside (GoalWall_Inner*, GoalFloor*, registered by each GoalStack) never pins a piece.
+// Its outside (GoalWall_Outer*, GoalWall_Lower*) still does, as a field wall does: a cup squeezed there is the same
+// squeeze.
 //
 // HOW. Contact modification on its own subscription, as NonSupportingLinkModel does it. Each piece's colliders are
 // flagged (a pair comes here when either collider is), so every pair a piece is in comes here. In each call:
@@ -66,7 +75,8 @@ public static class PieceContactMass
 
     private static readonly Dictionary<Rigidbody, Piece> pieces = new Dictionary<Rigidbody, Piece>();
     private static readonly Dictionary<ArticulationBody, Robot> robots = new Dictionary<ArticulationBody, Robot>();
-    private static NativeArray<EntityId> pieceIds, linkIds;
+    private static readonly Dictionary<GoalStack, EntityId[]> goalInsides = new Dictionary<GoalStack, EntityId[]>();
+    private static NativeArray<EntityId> pieceIds, linkIds, insideIds;
     private static NativeArray<int> pinnedAt;   // by pieceIds' order: the call the piece was last pinned in
     private static int calls;
     private static bool subscribed;
@@ -100,6 +110,7 @@ public static class PieceContactMass
     public static void ResetCounters() { scaled = 0; pinnings = 0; }
     public static bool IsPiece(Rigidbody body) => body != null && pieces.ContainsKey(body);
     public static bool IsRobot(ArticulationBody root) => root != null && robots.ContainsKey(root);
+    public static int InsideColliderCount { get { int n = 0; foreach (EntityId[] ids in goalInsides.Values) n += ids.Length; return n; } }
 
     // --- Registration (main thread) ------------------------------------------------------------
 
@@ -136,10 +147,34 @@ public static class PieceContactMass
         Rebuild();
     }
 
+    // The colliders inside `goal`, its pocket walls and floor: a piece touching one sits in the goal, in play, and is
+    // not pinned by it. Called again for the same goal it reads the goal afresh.
+    public static void RegisterGoal(GoalStack goal)
+    {
+        if (goal == null) return;
+        var ids = new List<EntityId>();
+        foreach (Collider c in goal.GetComponentsInChildren<Collider>(true))
+            if (c != null && IsGoalInside(c.name)) ids.Add(c.GetEntityId());
+        goalInsides[goal] = ids.ToArray();
+        Rebuild();
+    }
+
+    public static void UnregisterGoal(GoalStack goal)
+    {
+        if (goal == null || !goalInsides.Remove(goal)) return;
+        Rebuild();
+    }
+
+    // The names FieldSetupTools gives a goal's inside.
+    public static bool IsGoalInside(string colliderName) =>
+        colliderName.StartsWith("GoalWall_Inner", System.StringComparison.Ordinal) ||
+        colliderName.StartsWith("GoalFloor", System.StringComparison.Ordinal);
+
     public static void Clear()
     {
         pieces.Clear();
         robots.Clear();
+        goalInsides.Clear();
         Rebuild();
     }
 
@@ -157,6 +192,7 @@ public static class PieceContactMass
 
     private static readonly List<Rigidbody> deadPieces = new List<Rigidbody>();
     private static readonly List<ArticulationBody> deadRobots = new List<ArticulationBody>();
+    private static readonly List<GoalStack> deadGoals = new List<GoalStack>();
 
     private static void Rebuild()
     {
@@ -167,9 +203,13 @@ public static class PieceContactMass
         deadRobots.Clear();
         foreach (ArticulationBody root in robots.Keys) if (root == null) deadRobots.Add(root);
         foreach (ArticulationBody root in deadRobots) robots.Remove(root);
+        deadGoals.Clear();
+        foreach (GoalStack goal in goalInsides.Keys) if (goal == null) deadGoals.Add(goal);
+        foreach (GoalStack goal in deadGoals) goalInsides.Remove(goal);
 
         if (pieceIds.IsCreated) pieceIds.Dispose();
         if (linkIds.IsCreated) linkIds.Dispose();
+        if (insideIds.IsCreated) insideIds.Dispose();
         if (pinnedAt.IsCreated) pinnedAt.Dispose();
 
         var links = new List<EntityId>();
@@ -182,8 +222,11 @@ public static class PieceContactMass
             return;
         }
 
+        var inside = new List<EntityId>();
+        foreach (EntityId[] goalIds in goalInsides.Values) inside.AddRange(goalIds);
         pieceIds = Sorted(ids);
         linkIds = Sorted(links);
+        insideIds = Sorted(inside);
         pinnedAt = new NativeArray<int>(pieceIds.Length, Allocator.Persistent);
         for (int i = 0; i < pinnedAt.Length; i++) pinnedAt[i] = int.MinValue / 2;   // never pinned
         if (!subscribed) { Physics.ContactModifyEvent += OnContactModify; subscribed = true; }
@@ -202,21 +245,22 @@ public static class PieceContactMass
     // NativeArray and arithmetic only, no Unity objects.
     private static void OnContactModify(PhysicsScene scene, NativeArray<ModifiableContactPair> pairs)
     {
-        if (!pieceIds.IsCreated || !linkIds.IsCreated || !pinnedAt.IsCreated) return;
-        NativeArray<EntityId> piecesNow = pieceIds, linksNow = linkIds;
+        if (!pieceIds.IsCreated || !linkIds.IsCreated || !pinnedAt.IsCreated || !insideIds.IsCreated) return;
+        NativeArray<EntityId> piecesNow = pieceIds, linksNow = linkIds, insideNow = insideIds;
         NativeArray<int> pinned = pinnedAt;
         int now = System.Threading.Interlocked.Increment(ref calls);
         const float inverse = 1f / Heavier;
 
-        // 1. Pieces against something that is neither a piece nor a robot, side-on.
+        // 1. Pieces against something that is neither a piece, a robot nor a goal's inside, side-on.
         for (int p = 0; p < pairs.Length; p++)
         {
             ModifiableContactPair pair = pairs[p];
             EntityId first = pair.bodyEntityId, second = pair.otherBodyEntityId;
             int i = IndexOf(piecesNow, first);
-            EntityId other = second;
-            if (i < 0) { i = IndexOf(piecesNow, second); other = first; }
+            EntityId other = second, otherCollider = pair.otherColliderEntityId;
+            if (i < 0) { i = IndexOf(piecesNow, second); other = first; otherCollider = pair.colliderEntityId; }
             if (i < 0 || IndexOf(piecesNow, other) >= 0 || IndexOf(linksNow, other) >= 0 || !SideOnContact(pair)) continue;
+            if (IndexOf(insideNow, otherCollider) >= 0) continue;   // sitting in a goal, not pinned
             pinned[i] = now;
             System.Threading.Interlocked.Increment(ref pinnings);
         }

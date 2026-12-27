@@ -606,6 +606,58 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
   - What it taught:
     - A piece resting on the floor cannot be kept spinning by setting its angular velocity, even every frame: friction stops it within a physics step. A test poses it kinematic about its centre of mass instead.
     - A fixed stop limit (1.5 s) was 0.03 s from failing. Limits come from the drivetrain's own numbers now.
+- ✅ **Pieces stop sticking to robots; the loader gate waits** (12-26, Connor's list items 2 and 8). `PieceContactMass`, `MatchLoaderController`.
+  - Measured first (`PieceStickProbe`, which asserts nothing): a 0.07 cup squeezed against a wall by an 11 robot, 157 to 1.
+    - A robot part goes 0.1 to 0.4 through the cup's 0.01 wall and threads it.
+  - Connor picked F6 and the gate fix ("do the F6 fix and the matchload fix").
+  - The cup fix: a piece PINNED against something fixed counts 30 times heavier against robots (contact modification).
+    - Pinned: it touches, side-on, a body that is neither a piece nor a robot. It stays pinned while it keeps touching a robot.
+    - A free piece is left alone. On every contact, F6 broke intakes: a roller cannot pull in a 30x cup (the AI's first cup was pushed 2.24, against 0.31).
+    - Tried and failed: exempting rollers and wheels (v3's front is rollers: 10 of 16 stuck, as shipped); letting go as the cup leaves the wall (v2 wedged it in its open claw: 9 of 16).
+  - Stuck, of 16 presses into a wall, before then after:
+    - v3 10-13 → 3-5. 360Rpm 10-12 → 0. v1 8-12 → 3-6. v2 10-12 → 2-4.
+    - No measurable cost: about 0.58 ms a physics step, on or off.
+    - Left: v3's front roller can drag a cup a couple of units, v1's idle intake can catch one, v2's open claw can wedge one.
+    - Untested: a cup pinned on a wall is heavy to an intake too, so taking one off a wall may be harder.
+  - 12-27, found by the close-out suite: a goal's INSIDE no longer pins a piece.
+    - A piece sitting in a goal touches its pocket walls side-on, so it read as pinned the whole time it sat there.
+    - A robot scoring on it met a stack 30x heavier. AiScoreSession let its second cup go 0.42 above its place (-0.03 with the rule off).
+    - A tally of the pairs the rule scaled put nearly all of them on a goal's `GoalWall_Inner_Pocket` and v3's `HeldPieceProxy`.
+    - Now each `GoalStack` registers its inside (`GoalWall_Inner*`, `GoalFloor*`), and a contact with it never pins.
+    - A goal's outside (`GoalWall_Outer*`, `GoalWall_Lower*`) still pins, as a field wall does.
+    - Checks: `PieceStickValidation` (26): a cup pressed into a goal's inside scales nothing, into its outside some; the names; all 9 goals on the full field have their inside under them. AiScoreSession 50/50 again.
+    - Mutants: 5 of 5 caught by their own claims (the inside pinning again, no name inside, every goal wall inside, the piece's own collider read, goals never registering; the last only in Play, by AiScoreSession).
+  - The stuck counts vary from run to run on the same code: v2 read 2 to 6 of 16 over four runs (12-27). Its limit is 7 (was 5). The regression it guards against gave 9.
+  - The loader's gate:
+    - It moves one physics step at a time (it was once a frame, so it jumped further at low frame rates).
+    - It waits to come down while a loose piece is in its path.
+    - Gate-down jams: 20 of 135 loads before, 0 now.
+    - About 1 in 100 loads dropped as the gate rises still settles into the loader's fixed frame. The old code had the same rate.
+  - Checks: `PieceStickValidation` (new, 22, in `validate-all.sh`), `MatchLoadValidation` (236), `PhysicalScoringValidation` (180), Intake Carry, Intake Handoff, and the AiPickup, AiLoadTask and MatchPlay sessions.
+  - Mutants: 15 of 17 caught. Two survive, both seen only in Play:
+    - the gate moving once a frame again;
+    - a robot arriving while the gate waits not cancelling the wait.
+- ✅ **A tap outside closes the picker; R is Match Load** (12-26, items 3 and 9). `MatchLoadPicker`, `MatchLoadButton`.
+  - A mouse press or a finger anywhere outside the open panel closes it. The press still reaches what is under it, such as a drive control.
+  - Inside the panel works as before. Choosing a load closes it. The Pin on bottom switch leaves it open.
+  - R does what a tap on Match Load does, only while the button is ready. In Automatic Matchloading it does nothing.
+    - The key is fixed in code until keybinds (see STILL TO BUILD).
+  - Checks: `MatchPlaySessionValidation` (61 then): presses on the panel, on its chip and outside it; a finger outside it; R with the button grey and ready. `ControllerConfigLayoutValidation` 1983, unchanged.
+  - Mutants: 6 of 8 caught. Two survive:
+    - R skipping the ready check: the loader refused anyway. It matters from the pause on, when the button greys.
+    - The picker's own touch hookup: the camera already switches touch on. It is a backup.
+- ✅ **Driver's view camera** (12-26, item 7). `DriverViewCamera`, `CameraViewToggle`, `CameraViewSettings`.
+  - The camera button cycles Free → Follow → Driver → Free. The choice is saved. An old saved "follow robot" carries over.
+  - It stands where the driver would:
+    - 6 behind the wall nearest the spawner's spot (0.6 m), level with that spot along the wall;
+    - 16 over the floor (1.6 m). For red: (23.84, 16.72, 7.91).
+  - It only turns, lightly smoothed, to keep the robot in the middle. No drag or zoom.
+  - It stands at the robot's START, so switching to it mid-match puts you where you stood.
+  - Build Drive Controls makes the `DriverCamera` object. SampleScene and LiteScene each gained only the camera (98 lines).
+  - Checks: `CameraViewSessionValidation` (new, in `validate-all.sh`):
+    - edit mode, 22: the spot worked by hand for a start by each wall, the setting, both scenes wired;
+    - Play, 11: driven 23.5 off its start first; the camera moved 0.000 while the robot drove another 12.6; it turned up to 33.5° and never lost it; centred once it stopped.
+  - Mutants: 8 of 8 caught, each by its own claim.
 - ✅ **The autonomous period and the pause** (12-26, Connor's list item 4).
   - A timed match: 0:15 autonomous, a 3 s pause, then 1:45 of driver control. The buzzer is 2:03 after the start.
     - Autonomous is driver control for now. The AI plays as in the driver period, but never blocks (SG7).
@@ -705,6 +757,27 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
       - Stood over GoalRedSouth at the attitude it was held in, it reads "goal > pin R/Y".
     - v3 unchanged: `AiTwoVsTwoSessionValidation` 16 of 17, every robot's preload in place in its intake; its one red is the known one (Blue 2 loses its preload on a goal, 12-24). `MatchLoadSupplySessionValidation` 22 of 22 (a preload takes nothing).
   - Mutants: 8 of 8 caught, each by the claim it targets: a claw robot starting empty, the clamp not shut, the clamp shut the wrong way, the pin not put on the hold point, the other alliance's pin, the capture skipped; the yellow turn skipped and the pin stood along the robot's down (both also land 'goal > pin Y/R' on the goal).
+- ✅ **The 12-26 list's close-out** (12-27, Step 11).
+  - The full suite on `ee700bf`: 71 pass, 13 fail, of 84.
+    - The 8 old reds, same text: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics (turn 1.0°), TipOver, WheelTyre.
+    - Red before 12-26, the same claims on a copy of `9ce1ec1` (12-24):
+      - AiBlockTaskSession 2 of 23 (shoved -8.99, turned 113°; the SG9 claim);
+      - AiTwoVsTwoSession 1 of 17 (Blue 2 loses its preload);
+      - AiGoalTaskSession's two floor-trial claims (one or both, run to run).
+    - New, all from Step 3's pinned-piece rule. Each went back to its 12-24 result on today's code with `PieceContactMass.Enabled` false:
+      - AiScoreSession 1 of 50, AiGoalTaskSession 3 more, AiFollowSession 1 of 16.
+  - Fixed: a goal's inside no longer pins a piece (see "Pieces stop sticking" above).
+  - Every Play session again, on the fix: 17 of 21 pass. AiScoreSession 50 of 50.
+    - AiGoalTask 1 of 25 and AiBlockTask 2 of 23: as on 12-24. 2v2 1 of 17: as before.
+    - 🔨 AiFollowSession 1 of 16, still red: "red put down across the field, it was back in front of it pushing": never, at (-11.82, 6.06).
+      - The rule scaled nothing during that trial (it last did at 21.5 s; the trial ran from about 22 s to 37 s).
+      - Earlier in the run it held a cup against the field wall and a pin against a goal's outside, as it is built to. The pieces then lay elsewhere, and in the next trial the blocker wedged on ordinary pins just off its guard spot for all 15 s.
+      - An AI weakness the new layout shows. It waits with the other AI work (Connor 12-26: the AI problems get fixed later in the plan).
+  - How the new reds were traced to Step 3, all in copies of the project in the scratchpad (Connor's tree untouched):
+    - the 4 AI sessions on `9ce1ec1`;
+    - the same on today's code with the rule off;
+    - a tally of the pairs the rule scaled, by collider, with the rule on.
+  - `PieceStickValidation`'s v2 limit was flaky (6 against 5 once, then 2, on the same code). It is 7 now.
 - ✅ **2g — close-out** (12-01): both match Play sessions are in `Tools/validate-all.sh`, and every check was run once on the finished code.
   - 46 pass, 11 fail. All 11 were failing before slice 2, with the same messages and numbers as the 11-29 baseline:
     - FieldAtRest, GoalEntrapment, LiftMotion, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotBundle (layout pin), RobotPhysics, TipOver, WheelTyre.
@@ -1174,7 +1247,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
-  - The autonomous period is built (12-26), as driver control. 🔨 The Autonomous Bonus (12) and real autonomous routines.
+  - The autonomous period is built (12-26), as driver control. 🔨 The Autonomous Bonus (12) and real autonomous routines (the autonomous planner, below).
   - 🔨 The match loaders still guess their side from the transform (`MatchLoaderController.AllianceSign`). `RobotAlliance` does not reach them.
   - 🔨 Conduct rules: protected alliance goals (SG9), the possession limit (SG6). Nothing enforces them on a player.
     - The AI keeps SG9 itself: `AiGoalValue.MayScoreOn` (3b). SG6: Connor, 12-09, "2 is fine", which is all v3 holds.
@@ -1185,7 +1258,34 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - 🔨 **Difficulty knobs + UI** (Communication etc.) and presets on a settings screen.
 - 🔨 **Headless self-play runner** in batch mode, for SPSA and for regression tests.
   - Proven possible: `AiPlaySessionValidation` already runs a real Play session headless.
-- 🔨 **Autonomous period** (deferred).
+- 🔨 **Keybinds** (Connor 12-26: "setting up keybinds so they can map whichever button they want to be each of the buttons on screen"). Build order 8.
+  - On Home's Controls tab, beside Configure Controller: a key for each of the 2 sticks' directions, the 12 buttons, and Match Load.
+  - Today's keys are fixed in `RobotControls.inputactions`: W/S, A/D, 1 to 4, the arrows, Q, C, Z, E.
+    - R (Match Load) is hard-coded in `MatchLoadButton.Update`. It becomes an action, so it can be rebound too.
+  - Input System rebinding (`PerformInteractiveRebinding`). The overrides are saved as JSON (`SaveBindingOverridesAsJson`) in PlayerPrefs and loaded before the field's controls switch on.
+  - The overrides change the one shared asset, not the robots, so the AI input isolation still holds.
+    - Check: `AiInputIsolationValidation` still finds no route from the controls into an AI robot.
+  - Open for Connor: one set for every robot, or one per robot like the button map (`ButtonMap_<robotId>`)? Game-controller buttons too, or keys only?
+  - It needs nothing from the AI, so it can be built at any time.
+- 🔨 **Macros** (Connor 12-26: "so that the user can code what buttons to do"). Build order 9, after keybinds.
+  - A macro is a timed list: which of the 12 buttons go down and up, and where the sticks are, over time.
+  - A key or button plays it, so it needs keybinds first.
+  - It plays through the virtual gamepad the on-screen controls write (`OnScreenButton`, `<Gamepad>/...`).
+    - So it reaches only the player's robot, the way a thumb does, and the AI input isolation still holds.
+  - It is driver control: the pause and the buzzer switch it off with every other control.
+  - Open for Connor: made by recording a run, or by editing the list, or both?
+- 🔨 **Autonomous planner** (Connor 12-26: "so that in the future users can sort of block code their autonomous"). First under Build order 11.
+  - The player lines up blocks, and their robot runs them in the 15 s autonomous (built 12-26 as driver control).
+  - The blocks are the AI's built skills:
+    - drive to a point (A* and `AiDriver`);
+    - pick up (`AiPickup`);
+    - score on a goal (`AiScore`);
+    - strike a Toggle (`AiToggleTask`);
+    - match load (`AiLoadTask`);
+    - wait.
+  - The player's controls are off while it runs, as in the 3 s pause (`MatchClock.Hold`). It drives through `SetManualInput` and the actuators, as the AI does.
+  - The AI's own autonomous routines are then written with it. The Autonomous Bonus (12) waits for it.
+  - Open for Connor: where the blocks are edited, and whether a plan is saved per robot.
 
 ## What already exists (use it, don't rebuild it)
 - Drive: `RobotMotorController.SetManualInput(throttle, turn)` (`Assets/Scripts/Drivetrain/RobotMotorController.cs:1441` as of 11-30).
@@ -1199,7 +1299,7 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 - Goals: `GoalStack` — `SeatedCount`, `SeatedPieces(list)`, `IsSeated`, `TryGetSeat`, `DescribeStack`. Read-only: it moves nothing.
 - The score and the clock (slice 2): one `MatchScoreboard` per field, on the "Match" object, with `MatchClock` and `MatchHud`.
   - `MatchScoreboard.Red` / `Blue`, `Goals` (each goal's points), `TallyFor(alliance)`.
-  - `MatchClock.State` (Off / Running / Buzzed / Final), `Remaining`, `StartMatch(seconds)`.
+  - `MatchClock.State` (Off / Autonomous / Pause / Running / Buzzed / Final), `Remaining` (to the buzzer), `PhaseRemaining`, `StartMatch(autonomous, driver)`, `StartSkills(seconds)`, `Supply`.
   - `RobotAlliance.Of(robot)`, `FieldLayout` (quadrants, their goals and Toggle, the Midfield), `MatchRules.ScoreGoal`.
 - Robot-vs-robot collision works: self-collision is muted per robot root (`IgnoreRobotSelfCollision`).
 - There are almost no singletons.
@@ -1409,8 +1509,12 @@ Planned 2026-10-26. Line numbers are from that date — check them against the c
 5. Opponent assignment with the Communication knob.
 6. AI ally working around the human.
 7. Other knobs + presets + settings UI.
-8. 🔨 Headless self-play runner → SPSA tuning.
-9. Autonomous period.
+8. Keybinds, on the same Controls tab (see STILL TO BUILD). It needs nothing from the AI, so it can move earlier.
+9. Macros, each played by a keybind.
+10. 🔨 Headless self-play runner → SPSA tuning.
+11. Autonomous period (the 15 s period is built, 12-26, as driver control):
+   1. The autonomous planner: block-coded routines from the AI's skills.
+   2. The AI's own routines, written with the planner, and the Autonomous Bonus (12).
 
 ## Rules
 - Drive through `SetManualInput` and the actuators — the same path a player uses.

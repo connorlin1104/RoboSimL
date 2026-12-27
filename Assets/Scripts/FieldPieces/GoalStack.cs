@@ -171,7 +171,14 @@ public class GoalStack : MonoBehaviour
 
     void FixedUpdate() => StepPull(Time.fixedDeltaTime);
 
-    void OnDisable() => ReleaseAll();
+    // Its inside never pins a piece against a robot (PieceContactMass, 12-27).
+    void OnEnable() => PieceContactMass.RegisterGoal(this);
+
+    void OnDisable()
+    {
+        ReleaseAll();
+        PieceContactMass.UnregisterGoal(this);
+    }
 
     // Let go of `piece`, and of everything held above it, if a goal holds it. An intake or claw taking a
     // piece calls this first, while the piece's colliders are still on (see the header).
