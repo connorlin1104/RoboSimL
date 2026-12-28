@@ -52,7 +52,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 - **Known AI problems, parked** (Connor 12-26: "i think later on in the plan it will get fixed"). Each with where it gets fixed:
   - **A blocker wedges on loose pins.** It sat on pins just off its guard spot for all 15 s of a trial (`AiFollowSession`, red since 12-27).
     - Maybe a second case: in a 2v2 run (12-27) Blue 2 sat at about (-5, -2) from 42 s to 90 s with no robot holding it. What held it was not looked at.
-    - → Slice 4e.
+    - ✅ Fixed in slice 4e (12-28). It was mostly shaking, not pins.
   - **Nothing shares out the work.** In 90 s of the 2v2, the three AI robots strike a Toggle about once between them.
     - → Slice 5.
   - **A task's price ignores other robots:** an opponent nearer the piece, or a teammate already going for it.
@@ -82,7 +82,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Next: the rest of slice 4** (see Build order): the blocker on loose pins (4e), the robot that comes apart (4f), the full suite (4g). Then slice 5.
+- **Next: the rest of slice 4** (see Build order): the robot that comes apart (4f), the full suite (4g). Then slice 5.
   - Connor chose slice 4 first (12-27), and answered its two questions:
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
@@ -1209,6 +1209,28 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Red, all known before 4d: Follow (wedged at (-11.82, 6.06)), GoalTask (pushed 1.01), BlockTask (the shove turns it 113 degrees), 2v2 (Blue 2's preload).
     - In `AiBlockTaskSession` the attacker stands in for a player, so it does not keep clear of robots. When it did, it drove round the blocker and scored in one run.
   - Not solved: a robot lines up on a goal from one side. With another robot parked in that line it says Stuck and picks another job. It does not try another side.
+- ✅ **Nothing holds a blocker for good** (slice 4e, 12-28; `AiBlockTask`, `AiDriver.KeepOff`).
+  - Two faults looked like one. The run red since 12-27 was not held by pins: it was shaking.
+  - Shaking on its turning point, following: at 0.6 off, "turn to red" and "reach back" turned it opposite ways, for 12 s.
+    - Once turning, it stays on it until 0.7 further off (`TurningSlack`). A whole turn moves it up to 0.6.
+    - Blocking keeps its own 0.3 (`OnSpotSlack`): it has to stand on its spot.
+  - Shaking behind a goal, following: "round in front of red" was one line, and it sat on it for 18 s. It has 1 unit of slack now (`RoundSlack`).
+  - Following, a route to the front of red goes round red. It drove into red's side before (moved it 2.5).
+  - Held for real: the driver's stuck watchdog covers its routes only, and the last few units are not a route.
+    - Closing in or turning, held 2 s (`heldSeconds`), it drives 3 units straight off, along its own length.
+    - Then it comes back by a route that keeps off the place that held it, for 12 s.
+    - Pushing the opponent it touches is not being held.
+  - Checked by `AiBlockHeldSessionValidation` (Play, lite field, 12 claims, about 70 seconds). `-heldParts 1,4` runs only those parts.
+    - A pin that will not budge: pushing red in about 8 s, following; on its spot in about 8 to 10 s, blocking. Without the watchdog, never in 16 s.
+    - Corner to corner with red: off and pushing in about 7 s. Without it, not in 10 s.
+    - 42 starts round its turning point all settle in under 2.5 s. With no slack, some never did in 4 s.
+  - Planted bugs: 7 of 8 caught. `RoundSlack` at 0 is not: it made one start of 54 less smooth, and no check holds it.
+  - `AiFollowSession` is GREEN again, 16 of 16. It runs on a fixed 1/30 s frame now. Its test no longer puts red down by red's own goals, where SG9 has blue leave it alone.
+  - Green: Robots 22, Pin 8, Chooser 23, Toggle 13, Load 28, Pickup 36, Score 50, MatchLineup 36, Drive 22, DriveStuck 15, and the edit-mode Navigation, Block Task and Input Isolation checks.
+  - Red, both known before: 2v2 (Blue 2's preload), GoalTask (pushed 1.01).
+  - 🔨 `AiBlockTaskSession` varies from run to run: 0 and 1 red on the old code, 2 and 3 on the new.
+    - Compared from the same 14 starts on a fixed frame: the attacker was stopped 9 times and scored past 5, on the old code and on the new.
+    - So the attacker gets round the blocker about a third of the time. Known before, not fixed here.
 - ✅ **Three AI robots thinking at once** (slice 4c, 12-27).
   - Before: the clock starts every chooser on the same step. One drawn frame held 9 prices and took 199 ms.
   - One price a DRAWN FRAME between all the AI robots, longest-waiting first (`AiPriceTurn`). Not one a physics step: at 30 fps a frame holds 3 or 4 steps.
@@ -1471,7 +1493,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - v3 reaches 2.58 ahead, 2.84 behind and 1.79 to each side of the middle of its wheels. It cannot turn on the spot beside another robot.
   - 🔨 The route is not re-planned as pieces get knocked about.
     - It plans on `DriveTo`, when it is 2.5 units off its route, and after a turn on the spot.
-  - 🔨 Loose pieces only cost, they never block. A blocker sat wedged on loose pins just off its guard spot for all 15 s of a trial (`AiFollowSession`, 12-27).
+  - ✅ Loose pieces only cost, they never block. Held by one, the blocker now gets itself free (slice 4e). Before, it sat wedged on loose pins just off its guard spot for all 15 s of a trial (`AiFollowSession`, 12-27).
     - Near the opponent the block task drives straight, with no route, unless something fixed is in the way.
     - Since 12-26 a piece pinned against a wall or a goal's outside is 30 times heavier against robots (`PieceContactMass`). The AI cannot shove it away as it once could. A pinned piece may need to count as fixed. Not measured.
   - The TARGET cup is still priced like any other piece. It turned out not to matter (slice 1c):
@@ -1656,7 +1678,7 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
    2. ✅ Three AI robots thinking at once (4c, 12-27): one price a drawn frame, one shared set of fixed obstacles.
    3. ✅ A light body for the AI robots (12-27): about 70% off what they cost to draw.
    4. ✅ AI robots keep clear of other robots (4d, 12-27).
-   5. The blocker's wedge on loose pins (4e).
+   5. ✅ Nothing holds a blocker for good (4e, 12-28): the shaking, and the wedge on loose pins.
    6. The robot that comes apart after a few minutes, seen on v2 (4f, Connor 12-27; in "Known AI problems" above).
    7. The full suite (4g).
    - The phone run (Perf Gates 1 and 2) is skipped for now. Connor 12-27: "my mac doesn't even get warm now. ill don't want to get it on phone. just move onto 4d."

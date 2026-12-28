@@ -198,6 +198,8 @@ public class AiDriver : MonoBehaviour
     private Vector2 backTo;                 // backing off: the point its tail is backed onto
     private float backingSince;
     public int Snags => snags.Count;    // places this drive it keeps off because something unseen held it there
+    private Vector2 heldAt;             // KeepOff's
+    private float heldUntil = float.NegativeInfinity;
     private readonly List<Vector2> snags = new List<Vector2>();  // where its nose was each time it stuck, this drive
 
     // Another robot, and how it was moving when the route was planned.
@@ -327,6 +329,14 @@ public class AiDriver : MonoBehaviour
         return new Vector2(Vector2.Dot(to, new Vector2(forward.y, -forward.x)), Vector2.Dot(to, forward));
     }
 
+    // Something at `at` held the robot while it was off its routes, on a Reach (AiBlockTask): those planned in the next
+    // `seconds` go round there, as round a snag of its own.
+    public void KeepOff(Vector2 at, float seconds)
+    {
+        heldAt = at;
+        heldUntil = Time.time + seconds;
+    }
+
     // Stop where it is, braking, and go back to leaving the drivetrain alone.
     public void Stop()
     {
@@ -419,6 +429,7 @@ public class AiDriver : MonoBehaviour
             // And whatever it has stuck on, this drive. The plan cannot see what that was, only
             // where the robot's nose was: it is taken to be a thing about as wide as the robot.
             foreach (Vector2 snag in snags) grid.AddCost(snag, SnagRadius, SnagCost);
+            if (Time.time < heldUntil) grid.AddCost(heldAt, SnagRadius, SnagCost);
             PriceRobots();
             found = grid.FindPath(from, wanted, route);
         }

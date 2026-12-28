@@ -132,6 +132,9 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     [Tooltip("An opponent nearer its goal than this, in units, with this robot not between, is too late to block.")]
     public float lateWithin = 6.5f;
 
+    [Tooltip("Closing in or turning, held in one place this long, in seconds, it drives off and comes again. 0: never.")]
+    public float heldSeconds = 2f;
+
     [Header("Reading the opponent")]
     [Tooltip("An opponent slower than this, in units/s, is heading for its nearest goal; faster, the nearest along its way.")]
     public float movingAbove = 1f;
@@ -213,6 +216,8 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     public float Holding => seen != null && counts.TryGetValue(seen.Robot, out HoldCount c) && c.Counting ? c.Elapsed : 0f;
     // The longest any count has reached since Begin: what the checks hold to the 3-count.
     public float LongestHold { get; private set; }
+    // How many times something held it as it closed in and it drove off to get free.
+    public int Freed { get; private set; }
     // What it has decided and what has happened, oldest first, in words: for the Inspector and the checks.
     public IReadOnlyList<string> Log => log;
 
@@ -447,7 +452,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private float since, lookedAt, handsOffUntil;
     private string waitingFor = "";
 
-    private enum Move { None, Route, Reach, Swing, Push, Back, Stand }
+    private enum Move { None, Route, Reach, Swing, Push, Back, Stand, Free }
     private readonly List<PinRecord> pins = new List<PinRecord>();
     private Vector2 inward;             // pinning: from the wall it is pushing to, into the field
     private string wallName = "";
@@ -459,6 +464,16 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private bool backingOffForSG9;      // backing off an opponent that came to its alliance goal: until a tile apart
     private Vector2 movedFor;
     private float movedAt;
+    private Vector2 stillAt, stillFacing;   // where it was, and its nose, when it last got anywhere closing in
+    private Vector2 freeingFrom;
+    private float stillSince, freeingSince;
+    private const float HeldMoves = 0.5f;       // units, or HeldTurns degrees, that count as having got somewhere
+    private const float HeldTurns = 20f;
+    private const float FreeDistance = 3f;      // units it drives off to get free
+    private float routeUntil = float.NegativeInfinity;
+    private const float RouteAfterFree = 6f;    // seconds after that it comes back by a route, not straight
+    private const float KeepOffFor = 12f;       // ...and that its routes keep off where it was held
+    private const float FreeSeconds = 2.5f;     // the longest it tries to: something may be behind it too
 
     // The field, read for the choice.
     private readonly List<GoalStack> goals = new List<GoalStack>();
@@ -522,6 +537,8 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
             counts.Clear();
             leftAlone.Clear();
             LongestHold = 0f;
+            Freed = 0;
+            routeUntil = float.NegativeInfinity;
             pins.Clear();
         }
         pushing = false;
@@ -611,8 +628,8 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     void FixedUpdate()
     {
         if (State == TaskState.Off) return;
-        // The one robot its driver is not to keep clear of.
-        driver.MeantToTouch = seen != null ? seen.Robot : null;
+        // The one robot its driver is not to keep clear of. Following, a route to the front of it goes round it.
+        driver.MeantToTouch = seen != null && !(followOnPurpose && move == Move.Route) ? seen.Robot : null;
         WatchHolding();
         switch (State)
         {
@@ -620,13 +637,71 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
             case TaskState.Going:
             case TaskState.Guarding:
             case TaskState.Pushing:
-            case TaskState.KeepingOff: if (pinOnPurpose) Pin(); else if (followOnPurpose) Follow(); else Guard(); break;
+            case TaskState.KeepingOff:
+                if (Freeing()) break;
+                if (pinOnPurpose) Pin(); else if (followOnPurpose) Follow(); else Guard();
+                break;
             case TaskState.BackingOff: BackingOff(); break;
             case TaskState.HandsOff:
                 if (Time.time >= handsOffUntil) Decide();
                 else if (followOnPurpose && seen != null && seen.Robot != null) KeepAway(false);
                 break;
         }
+    }
+
+    // --- Getting free ----------------------------------------------------------------------------------
+
+    // The driver watches only its routes for being stuck. Closing in, turning to face and rounding the opponent are not
+    // routes, and a pin that will not budge, or the opponent's own corner, held it there for good (AiFollowSession,
+    // 12-28: 40 s corner to corner). Held for heldSeconds, it drives straight off, along its own length, and comes again
+    // by a route, which goes round loose pieces: straight back in met the same pin.
+    // Pushing the opponent it touches is not being held: that is the job.
+    private bool Freeing()
+    {
+        Vector2 at = driver.Position;
+        if (move == Move.Free)
+        {
+            if (driver.State == AiDriver.DriveState.Driving && Time.time - freeingSince < FreeSeconds &&
+                (at - freeingFrom).magnitude < FreeDistance - HeldMoves) return true;   // near enough: no turning back for the point
+            driver.Stop();
+            move = Move.None;
+            GotSomewhere(at);
+            routeUntil = Time.time + RouteAfterFree;
+            return false;
+        }
+        bool closing = move == Move.Reach || move == Move.Swing || (move == Move.Push && !Touching);
+        if (!closing || driver.State != AiDriver.DriveState.Driving || driver.HeldBy != null ||
+            (at - stillAt).magnitude > HeldMoves || Vector2.Angle(driver.Forward, stillFacing) > HeldTurns)
+        {
+            GotSomewhere(at);
+            return false;
+        }
+        if (heldSeconds <= 0f || Time.time - stillSince < heldSeconds) return false;
+
+        // Away from the opponent it touches; else back the way it came. The other way if something fixed is there.
+        float sign = Touching ? Mathf.Sign(Vector2.Dot(driver.Forward, at - seen.Middle))
+            : driver.LastCommand.throttle < 0f ? 1f : -1f;
+        Seen me = Self();
+        if (me != null && ClearAlong(me, at, driver.Forward * sign, FreeDistance) < FreeDistance &&
+            ClearAlong(me, at, -driver.Forward * sign, FreeDistance) >= FreeDistance) sign = -sign;
+        Vector2 to = at + driver.Forward * (sign * FreeDistance);
+        // What held it is where its nose was, or its tail, backing. A robot it touches is priced already.
+        if (!Touching && move != Move.Swing)
+            driver.KeepOff(at + driver.Forward * (driver.LastCommand.throttle < 0f ? -driver.RearReach : driver.FrontReach), KeepOffFor);
+        Freed++;
+        Say($"held {heldSeconds:F1} s {(Touching ? "against " + seen.Robot.name : "by something loose")}: driving {(sign > 0f ? "forwards" : "back")} to get free");
+        driver.Reach(new Vector2(0f, sign * 0.01f), new Vector3(to.x, 0f, to.y), backOffSpeed);
+        move = Move.Free;
+        freeingFrom = at;
+        freeingSince = Time.time;
+        return true;
+    }
+
+    private void GotSomewhere(Vector2 at)
+    {
+        stillAt = at;
+        stillFacing = driver.Forward;
+        stillSince = Time.time;
     }
 
     // --- Choosing ------------------------------------------------------------------------------------
@@ -819,7 +894,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
             return;
         }
 
-        if (off > routeWhenFarther)
+        if (off > (Time.time < routeUntil ? betweenWithin : routeWhenFarther))
         {
             State = TaskState.Going;
             bool driving = driver.State == AiDriver.DriveState.Driving;
@@ -1065,9 +1140,13 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
 
     // --- Following on purpose (a test mode: see the header) ---------------------------------------------
 
+    // As OnSpotSlack, but more than a whole turn moves it (0.6). Not for blocking: 0.9 off its spot, it was driven round.
+    private const float TurningSlack = 0.7f;
     private const float FollowGap = 0.2f;       // units between its nose and the opponent at the spot it follows from
     private const float KeepOffMargin = 0.5f;   // units past a tile it follows from, keeping off
     private const float RoundUntil = 0.5f;      // it rounds the opponent until this far along its front reach, towards the goal
+    private const float RoundSlack = 1f;        // units it may fall back behind that before it rounds the opponent again
+    private bool rounding = true;
     private const float RoundClearance = 0.6f;  // units between the two, rounding
     private const float FollowRouteBeyond = 8f; // nearer the opponent than this it drives straight (a route goes through it)
     private string followSaid = "";
@@ -1093,6 +1172,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         if (seen != best) Say($"following {best.Robot.name}: pushing it away from the goal it heads for, wherever it goes");
         seen = best;
         followSaid = "";
+        rounding = true;
         lookedAt = float.NegativeInfinity;
         State = TaskState.Going;
     }
@@ -1188,7 +1268,10 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         // which way (the session: 12 s and a dozen shoves to get round a parked robot).
         Vector2 rel = at - opponent;
         float frontOf = Extent(theirs, dir);
-        if (Vector2.Dot(rel, dir) < frontOf * RoundUntil)
+        // Once round, it stays round until it has fallen RoundSlack back: at one line for both, it shook on it for 18 s,
+        // reaching one way and routing the other (the session, 12-28).
+        rounding = Vector2.Dot(rel, dir) < frontOf * RoundUntil - (rounding ? 0f : RoundSlack);
+        if (rounding)
         {
             Vector2 across = new Vector2(dir.y, -dir.x);
             float clear = Extent(theirs, across) + Mathf.Max(driver.HalfWidth, driver.FrontReach) + RoundClearance;
@@ -1331,6 +1414,10 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private void Approach(Vector2 spot, float within, float speed, float routeBeyond, bool face)
     {
         float off = (spot - driver.Position).magnitude;
+        // Once turning on the spot it stays on it until it is TurningSlack further off: without it, it shook
+        // between turning to face the opponent and turning to reach back for 12 s (AiFollowSessionValidation, 12-28).
+        if (face && move == Move.Swing) within += TurningSlack;
+        if (Time.time < routeUntil) routeBeyond = Mathf.Min(routeBeyond, betweenWithin);
         if (off > routeBeyond || (off > within && !WayClear(spot)))
         {
             bool driving = driver.State == AiDriver.DriveState.Driving;
@@ -1339,6 +1426,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
             if ((move != Move.Route || !driving || (spot - movedFor).magnitude > replanWhenMoved) &&
                 (move != Move.Route || Time.time - movedAt >= lookEvery))
             {
+                driver.MeantToTouch = null;     // round the opponent too
                 driver.DriveTo(new Vector3(spot.x, 0f, spot.y));
                 move = Move.Route;
                 movedFor = spot;

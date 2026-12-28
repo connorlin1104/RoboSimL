@@ -81,6 +81,7 @@ public static class AiFollowSessionValidation
     private static IEnumerator Session()
     {
         KeepTheGameRunning();
+        Time.captureDeltaTime = 1f / 30f;   // a frame is 1/30 s of game however quick this machine is: quicker than real time
         Doing = "settling";
         foreach (object _ in Hold(Rest)) yield return null;
 
@@ -237,11 +238,14 @@ public static class AiFollowSessionValidation
 
         // --- 4. Wherever red goes ---------------------------------------------------------------
         int found = 0, tried = 0;
+        bool offRedGoals(Vector2 p) => !allGoals.Where((g, i) => AiGoalValue.AllianceGoalOf(g.name) == Alliance.Red &&
+            (goalPoints[i] - p).magnitude < task.allianceGoalArea + 5f).Any();
         var where = new List<string>();
         for (int n = 0; n < 2; n++)
         {
             Vector2 blueAt = follower.Position;
-            Vector2 spot = open.Where(p => (p - blueAt).magnitude >= 12f && (p - blueAt).magnitude <= 24f)
+            // Not by red's own goals, where SG9 has blue leave it alone.
+            Vector2 spot = open.Where(p => (p - blueAt).magnitude >= 12f && (p - blueAt).magnitude <= 24f && offRedGoals(p))
                 .OrderBy(p => Mathf.Abs((p - blueAt).magnitude - 16f))
                 .FirstOrDefault(p => InTheWay(target, p, centre - p).Count == 0);
             if (spot == default) { where.Add($"no clear spot 12-24 from blue at {Fmt(blueAt)}"); break; }
