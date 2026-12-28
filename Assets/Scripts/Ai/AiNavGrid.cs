@@ -168,6 +168,46 @@ public sealed class AiNavGrid
             }
     }
 
+    // Every cell whose middle is within `radius` of a robot's footprint, where it stands or anywhere on its way along
+    // `sweep` from there, costs at least (1 + cost) times its length to cross.
+    public void AddCost(AiBlockTask.Footprint body, Vector2 sweep, float radius, float cost)
+    {
+        float reach = new Vector2(Mathf.Max(body.Ahead, body.Behind), body.Side).magnitude + radius;
+        Vector2 to = body.Middle + sweep;
+        CellAt(Vector2.Min(body.Middle, to) - Vector2.one * reach, out int x0, out int z0);
+        CellAt(Vector2.Max(body.Middle, to) + Vector2.one * reach, out int x1, out int z1);
+        for (int z = Mathf.Max(z0, 0); z <= Mathf.Min(z1, Height - 1); z++)
+            for (int x = Mathf.Max(x0, 0); x <= Mathf.Min(x1, Width - 1); x++)
+            {
+                int cell = z * Width + x;
+                if (extra[cell] < cost && OffSwept(body, sweep, CellCentre(x, z)) <= radius) extra[cell] = cost;
+            }
+    }
+
+    // How far a point is from a footprint, 0 inside it.
+    public static float Off(AiBlockTask.Footprint body, Vector2 point)
+    {
+        Vector2 f = body.Forward, to = point - body.Middle;
+        float along = Vector2.Dot(to, f), across = Mathf.Abs(Vector2.Dot(to, new Vector2(f.y, -f.x)));
+        return new Vector2(Mathf.Max(along - body.Ahead, -along - body.Behind, 0f), Mathf.Max(across - body.Side, 0f)).magnitude;
+    }
+
+    // ...and from the nearest it comes, moving along `sweep`: looked at every SweepStep units of the way.
+    public static float OffSwept(AiBlockTask.Footprint body, Vector2 sweep, Vector2 point)
+    {
+        int steps = Mathf.CeilToInt(sweep.magnitude / SweepStep);
+        float off = Off(body, point);
+        Vector2 from = body.Middle;
+        for (int i = 1; i <= steps && off > 0f; i++)
+        {
+            body.Middle = from + sweep * ((float)i / steps);
+            off = Mathf.Min(off, Off(body, point));
+        }
+        return off;
+    }
+
+    private const float SweepStep = 0.5f;
+
     // --- From a scene ---------------------------------------------------------------------------
 
     // Room for the whole full field in one query: four robots at ~220 colliders each, 73 pieces at

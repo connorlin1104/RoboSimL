@@ -81,6 +81,7 @@ public static class AiNavigationValidation
     {
         checks = 0;
         RoutesOnAMadeUpFloor();
+        RobotsCostFloor();
         FollowerArithmetic();
         AMadeUpRobotFollowsARoute();
         TheLastFewUnits();
@@ -225,6 +226,41 @@ public static class AiNavigationValidation
     }
 
     // --- The follower's arithmetic --------------------------------------------------------------
+
+    // The floor round another robot (slice 4d), by hand: a robot 2 long each way and 1 to each side at (10, 10),
+    // facing along x, on an empty floor of 0.5 cells.
+    private static void RobotsCostFloor()
+    {
+        var body = new AiBlockTask.Footprint { Middle = new Vector2(10f, 10f), Forward = Vector2.right, Ahead = 2f, Behind = 2f, Side = 1f };
+        Hold(AiNavGrid.Off(body, new Vector2(11f, 10.5f)) == 0f && Mathf.Abs(AiNavGrid.Off(body, new Vector2(13f, 10f)) - 1f) < 1e-4f &&
+             Mathf.Abs(AiNavGrid.Off(body, new Vector2(10f, 8f)) - 1f) < 1e-4f && Mathf.Abs(AiNavGrid.Off(body, new Vector2(15f, 15f)) - 5f) < 1e-4f,
+            "how far a point is from a robot's footprint comes out wrong");
+        Vector2 sweep = new Vector2(0f, 4f);
+        Hold(AiNavGrid.OffSwept(body, sweep, new Vector2(10f, 14f)) == 0f && Mathf.Abs(AiNavGrid.OffSwept(body, sweep, new Vector2(10f, 16f)) - 1f) < 1e-4f &&
+             Mathf.Abs(AiNavGrid.OffSwept(body, sweep, new Vector2(10f, 8f)) - 1f) < 1e-4f,
+            "a robot on the move should be measured from where it is and from everywhere it is about to be");
+
+        var grid = new AiNavGrid(Vector2.zero, new Vector2(20f, 20f), 0.5f);
+        grid.AddCost(body, sweep, 1.5f, 7f);
+        grid.AddCost(body, Vector2.zero, 1.5f, 3f);
+        int wrong = 0;
+        for (int z = 0; z < grid.Height; z++)
+            for (int x = 0; x < grid.Width; x++)
+            {
+                Vector2 at = grid.CellCentre(x, z);
+                if (grid.ExtraCost(at) != (AiNavGrid.OffSwept(body, sweep, at) <= 1.5f ? 7f : 0f) || grid.IsBlocked(x, z)) wrong++;
+            }
+        Hold(wrong == 0, $"the floor within reach of a robot on the move should cost, the dearer price winning, and none of it be shut ({wrong} cells are wrong)");
+        var path = new List<Vector2>();
+        Hold(grid.FindPath(new Vector2(4f, 12f), new Vector2(16f, 12f), path) && path.Count > 2, "a route should go round a robot standing on the straight line");
+        Hold(grid.FindPath(new Vector2(4f, 12f), body.Middle, path) && (path[path.Count - 1] - body.Middle).magnitude < 0.01f,
+            "a route to where a robot stands should still be found: its floor costs, it is not shut");
+
+        Hold(AiDriver.SegmentsApart(new Vector2(0f, 0f), new Vector2(4f, 0f), new Vector2(2f, -1f), new Vector2(2f, 1f)) == 0f &&
+             Mathf.Abs(AiDriver.SegmentsApart(new Vector2(0f, 0f), new Vector2(4f, 0f), new Vector2(0f, 2f), new Vector2(4f, 3f)) - 2f) < 1e-4f &&
+             Mathf.Abs(AiDriver.SegmentsApart(new Vector2(0f, 0f), new Vector2(4f, 0f), new Vector2(7f, 4f), new Vector2(9f, 9f)) - 5f) < 1e-4f,
+            "how far apart two ways ahead pass comes out wrong");
+    }
 
     // 654V_v3's numbers, near enough: what AiDriver reads off the robot.
     private static AiPurePursuit.Drive V3 => new AiPurePursuit.Drive

@@ -474,40 +474,22 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private AiNavGrid grid;
     private static Collider[] hits = new Collider[64];
 
-    // An opponent as this task sees it: where it is, which way it drives, how big it is, what it carries.
+    // An opponent as this task sees it: its body, what it carries, and where it seems to be going.
     private sealed class Seen
     {
-        public RobotAlliance Robot;
-        public RobotMotorController Motor;
-        public ArticulationBody Root;
-        public Vector3 MiddleLocal;     // the middle of its footprint, in its root's frame
-        public float HalfLength, HalfWidth, Low, High;  // footprint about the middle; Low/High above the root
+        public AiRobotBody Body;
         public IntakePull[] Intakes;
         public ClawGrab[] Claws;
         public int Heading = -1;        // the goal (index into goals) it is thought to be heading for
 
-        public Vector2 Middle
-        {
-            get
-            {
-                Vector3 m = Root != null ? Root.transform.TransformPoint(MiddleLocal) : Robot.transform.position;
-                return new Vector2(m.x, m.z);
-            }
-        }
-
-        public Vector2 Forward
-        {
-            get
-            {
-                Vector3 f = Motor != null ? Motor.DriveForwardWorld : Robot.transform.forward;
-                var flat = new Vector2(f.x, f.z);
-                return flat.sqrMagnitude > 1e-6f ? flat.normalized : Vector2.up;
-            }
-        }
-
-        public Vector2 Velocity => Root != null ? new Vector2(Root.linearVelocity.x, Root.linearVelocity.z) : Vector2.zero;
-
-        public Footprint Footprint => new Footprint { Middle = Middle, Forward = Forward, Ahead = HalfLength, Behind = HalfLength, Side = HalfWidth };
+        public RobotAlliance Robot => Body.Robot;
+        public ArticulationBody Root => Body.Root;
+        public float HalfLength => Body.HalfLength;
+        public float HalfWidth => Body.HalfWidth;
+        public Vector2 Middle => Body.Middle;
+        public Vector2 Forward => Body.Forward;
+        public Vector2 Velocity => Body.Velocity;
+        public Footprint Footprint => Body.Footprint;
     }
 
     void Awake()
@@ -608,7 +590,11 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     // Stop playing, where it is.
     public void Stop()
     {
-        if (State != TaskState.Off && driver != null) driver.Stop();
+        if (State != TaskState.Off && driver != null)
+        {
+            driver.Stop();
+            driver.MeantToTouch = null;
+        }
         move = Move.None;
         pushing = false;
         backingOffForSG9 = false;
@@ -625,6 +611,8 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     void FixedUpdate()
     {
         if (State == TaskState.Off) return;
+        // The one robot its driver is not to keep clear of.
+        driver.MeantToTouch = seen != null ? seen.Robot : null;
         WatchHolding();
         switch (State)
         {
@@ -1477,49 +1465,9 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private Seen See(RobotAlliance robot)
     {
         if (known.TryGetValue(robot, out Seen o)) return o;
-        RobotMotorController motor = robot.GetComponentInChildren<RobotMotorController>();
-        ArticulationBody root = motor != null ? motor.GetComponent<ArticulationBody>() : null;
-        if (motor == null || root == null) return null;
-
-        // Its footprint, measured once from its solid colliders along the way it drives: each collider's
-        // own box, turned with it. Not their world bounds, which are axis-aligned: seen 11 degrees off
-        // the axes, v3 measured 2.34 a side instead of 1.80, and a wall half a unit off read as pinning it.
-        Vector3 f3 = motor.DriveForwardWorld;
-        f3.y = 0f;
-        f3 = f3.sqrMagnitude > 1e-6f ? f3.normalized : Vector3.forward;
-        Vector3 r3 = Vector3.Cross(Vector3.up, f3);
-        float fMin = float.PositiveInfinity, fMax = float.NegativeInfinity, rMin = float.PositiveInfinity, rMax = float.NegativeInfinity;
-        float yMin = float.PositiveInfinity, yMax = float.NegativeInfinity;
-        foreach (Collider c in robot.GetComponentsInChildren<Collider>())
-        {
-            if (c.isTrigger || !c.enabled) continue;
-            if (!AiDriver.TryGetLocalBounds(c, out Bounds b)) continue;
-            for (int i = 0; i < 8; i++)
-            {
-                Vector3 p = c.transform.TransformPoint(new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y,
-                                                                   (i & 4) == 0 ? b.min.z : b.max.z));
-                float pf = Vector3.Dot(p, f3), pr = Vector3.Dot(p, r3);
-                fMin = Mathf.Min(fMin, pf); fMax = Mathf.Max(fMax, pf);
-                rMin = Mathf.Min(rMin, pr); rMax = Mathf.Max(rMax, pr);
-                yMin = Mathf.Min(yMin, p.y); yMax = Mathf.Max(yMax, p.y);
-            }
-        }
-        if (float.IsInfinity(fMin)) return null;
-        Vector3 middle = f3 * (fMin + fMax) * 0.5f + r3 * (rMin + rMax) * 0.5f;
-        middle.y = root.transform.position.y;
-        o = new Seen
-        {
-            Robot = robot,
-            Motor = motor,
-            Root = root,
-            MiddleLocal = root.transform.InverseTransformPoint(middle),
-            HalfLength = (fMax - fMin) * 0.5f,
-            HalfWidth = (rMax - rMin) * 0.5f,
-            Low = yMin - root.transform.position.y,
-            High = yMax - root.transform.position.y,
-            Intakes = robot.GetComponentsInChildren<IntakePull>(),
-            Claws = robot.GetComponentsInChildren<ClawGrab>(),
-        };
+        AiRobotBody body = AiRobotBody.Of(robot);
+        if (body == null) return null;
+        o = new Seen { Body = body, Intakes = robot.GetComponentsInChildren<IntakePull>(), Claws = robot.GetComponentsInChildren<ClawGrab>() };
         known[robot] = o;
         return o;
     }
@@ -1653,8 +1601,8 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private static void Band(Seen o, out float low, out float high)
     {
         float rootY = o.Root.transform.position.y;
-        low = rootY + o.Low + FixedBandAbove;
-        high = rootY + o.High;
+        low = rootY + o.Body.Low + FixedBandAbove;
+        high = rootY + o.Body.High;
     }
 
     // The first thing fixed (not a robot, not a piece, nothing that moves) inside a box on the floor:

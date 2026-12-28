@@ -521,7 +521,7 @@ public static class AiFollowSessionValidation
 
     // Moves the robot whole (an articulation root moves only by TeleportRoot): its driver's middle to `at`, its nose
     // along `facing`; and lets it settle.
-    private static IEnumerable PutDown(BlockPlay.Bot bot, Vector2 at, Vector2 facing)
+    internal static IEnumerable PutDown(BlockPlay.Bot bot, Vector2 at, Vector2 facing)
     {
         bot.Driver.Stop();
         ArticulationBody root = bot.Motor.GetComponent<ArticulationBody>();

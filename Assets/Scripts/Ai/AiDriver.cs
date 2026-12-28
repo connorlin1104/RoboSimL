@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Footprint = AiBlockTask.Footprint;
 
 // Drives an AI robot to a point on the field: DriveTo(point), and it finds a way there and goes.
 //
@@ -42,8 +43,18 @@ using UnityEngine;
 // that, and it stops and says Stuck rather than push on something for the rest of the match. A
 // Reach is not watched: whoever asked for one knows how long it should take.
 //
-// NOT YET (see the doc): other robots are not obstacles until it has run into one, and the route is
-// not re-planned as pieces get knocked about.
+// OTHER ROBOTS (slice 4d), the player's and the AI's alike, are kept clear of in three ways:
+//   - The plan: the floor round each one, and round where it is about to be, is priced (robotCost). A cost
+//     and not a wall, so a robot can never be shut in. The route is planned again when one comes onto it.
+//   - The brake: with one in the way it slows, and stops short of it (HeldBy). On a Reach too, which has no
+//     route: whoever asked for it gives up when it takes too long. On a route, standing held counts as being
+//     stuck, so after stuckSeconds it backs off and goes another way: at once, if that robot is waiting for
+//     this one to let it out.
+//   - Giving way: of two AI robots meeting on their routes, the one on the field later stands still and
+//     lets the other round it. Both dodging, they mirror each other.
+// All but MeantToTouch: the robot a block is aimed at.
+//
+// NOT YET (see the doc): the route is not re-planned as pieces get knocked about.
 [DefaultExecutionOrder(-10)]
 [DisallowMultipleComponent]
 public class AiDriver : MonoBehaviour
@@ -95,6 +106,22 @@ public class AiDriver : MonoBehaviour
              "it stops, and State says Stuck.")]
     public int unstickTries = 3;
 
+    [Header("Other robots")]
+    [Tooltip("Keep clear of the other robots: routes go round them, and it stops short of one in its way. OFF drives " +
+             "into them, for tests that need to show what this is for.")]
+    public bool avoidRobots = true;
+    [Tooltip("The floor round another robot costs this many times extra to drive over. A cost, not a wall: with no " +
+             "other way it still plans through, and stops when it gets there.")]
+    public float robotCost = 20f;
+    [Tooltip("Room a route keeps between this robot's side and another robot, in units.")]
+    public float robotClearance = 0.8f;
+    [Tooltip("A moving robot is priced where it will be up to this many seconds from now, too.")]
+    public float robotSeconds = 0.6f;
+    [Tooltip("How far short of another robot it stops, in units.")]
+    public float standOff = 0.4f;
+    [Tooltip("Meeting another AI robot, the one that gives way stands still at most this long, in seconds.")]
+    public float giveWaySeconds = 3f;
+
     [Header("Debug")]
     [Tooltip("Draw the planning grid's blocked squares in the Scene view while this robot is selected.")]
     public bool drawGrid;
@@ -119,6 +146,18 @@ public class AiDriver : MonoBehaviour
 
     // How long it has been since the robot last got anywhere, in seconds: see stuckSeconds.
     public float StillFor => State == DriveState.Driving && !Reaching && !Swinging && !BackingOff ? Time.time - stillSince : 0f;
+
+    // The robot a task means to drive into (AiBlockTask): the only one not kept clear of. Null: none.
+    public RobotAlliance MeantToTouch { get; set; }
+
+    // The robot it has stopped short of or is giving way to, this step; null when none is in its way.
+    public RobotAlliance HeldBy { get; private set; }
+
+    // True while HeldBy is an AI robot it is letting past.
+    public bool GivingWay { get; private set; }
+
+    // How many times it has planned again because of another robot since it was last told where to go.
+    public int RobotReplans { get; private set; }
 
     // The route being followed, as corners on the floor (x, z). Empty when there is none.
     public IReadOnlyList<Vector2> Route => route;
@@ -158,7 +197,30 @@ public class AiDriver : MonoBehaviour
     private float stillSince;
     private Vector2 backTo;                 // backing off: the point its tail is backed onto
     private float backingSince;
+    public int Snags => snags.Count;    // places this drive it keeps off because something unseen held it there
     private readonly List<Vector2> snags = new List<Vector2>();  // where its nose was each time it stuck, this drive
+
+    // Another robot, and how it was moving when the route was planned.
+    private sealed class Other
+    {
+        public AiRobotBody Body;
+        public AiDriver Driver;             // null: the player's
+        public Vector2 PlannedAt, PlannedVelocity;
+        public float GaveWaySince = -1f;    // giving way to it since, or -1
+        public float NoMoreUntil;           // it has given way to it long enough, and goes first until then
+    }
+    private readonly List<Other> others = new List<Other>();
+    private float othersAt = float.NegativeInfinity;
+    private int order;                      // which came onto the field first: the lower goes first
+    private static int made;
+    private const float LookForRobotsEvery = 1f;
+    private const float ReplanRobotsEvery = 0.5f;
+    private const float ReplanAhead = 12f;      // units of route looked along for a robot that has come onto it
+    private const float RobotMoved = 1f;        // units, or RobotTurned units/s, that make it somewhere new
+    private const float RobotTurned = 3f;
+    private const float WayStep = 0.5f;         // units between looks along the way ahead
+    private const float Closing = 0.05f;        // units nearer that count as driving at it and not past or away
+    private const float MeetWithin = 14f;       // two robots' middles nearer than this can be meeting
 
     private const float StuckMoves = 0.5f;      // units that count as having got somewhere
     private const float BackOffSpeed = 4f;      // units/s
@@ -167,6 +229,7 @@ public class AiDriver : MonoBehaviour
 
     void Awake()
     {
+        order = made++;
         motor = GetComponentInChildren<RobotMotorController>();
         if (motor != null) root = motor.GetComponent<ArticulationBody>();
     }
@@ -204,6 +267,7 @@ public class AiDriver : MonoBehaviour
         Swinging = false;
         BackingOff = false;
         BackedOff = 0;
+        RobotReplans = 0;
         snags.Clear();
         if (!Ready()) return false;
         GotSomewhere(Position);
@@ -266,6 +330,8 @@ public class AiDriver : MonoBehaviour
     // Stop where it is, braking, and go back to leaving the drivetrain alone.
     public void Stop()
     {
+        HeldBy = null;
+        GivingWay = false;
         route.Clear();
         Reaching = false;
         Swinging = false;
@@ -353,6 +419,7 @@ public class AiDriver : MonoBehaviour
             // And whatever it has stuck on, this drive. The plan cannot see what that was, only
             // where the robot's nose was: it is taken to be a thing about as wide as the robot.
             foreach (Vector2 snag in snags) grid.AddCost(snag, SnagRadius, SnagCost);
+            PriceRobots();
             found = grid.FindPath(from, wanted, route);
         }
         else
@@ -374,6 +441,20 @@ public class AiDriver : MonoBehaviour
         Destination = new Vector3(end.x, root.transform.TransformPoint(centreLocal).y, end.y);
         State = DriveState.Driving;
         return true;
+    }
+
+    // The floor round every other robot, and round where it is going to be, priced; and where each was, kept.
+    private void PriceRobots()
+    {
+        if (!avoidRobots) return;
+        LookForRobots();
+        foreach (Other o in others)
+        {
+            if (!Minds(o)) continue;
+            o.PlannedAt = o.Body.Middle;
+            o.PlannedVelocity = o.Body.Velocity;
+            grid.AddCost(o.Body.Footprint, o.PlannedVelocity * robotSeconds, HalfWidth + robotClearance, robotCost);
+        }
     }
 
     // The heights the robot's body spans right now, for asking what on the field it could touch. The
@@ -517,17 +598,20 @@ public class AiDriver : MonoBehaviour
             // longer standing on.
             bool farOff = command.offRoute > replanWhenOff && Time.time >= nextReplan;
             bool turnedOff = wasPivoting && !progress.pivoting && command.offRoute > replanAfterPivotWhenOff;
-            if (!command.arrived && (farOff || turnedOff))
+            bool robotOnIt = !command.arrived && !farOff && !turnedOff && RobotCameOntoRoute();
+            if (robotOnIt) RobotReplans++;
+            if (!command.arrived && (farOff || turnedOff || robotOnIt))
             {
                 if (!Plan()) return;
                 command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
             }
 
-            if (!command.arrived && IsStuck(pose.position))
+            if (!command.arrived && (IsStuck(pose.position) || BlocksTheWayOut()))
             {
                 if (BackedOff >= unstickTries)
                 {
                     route.Clear();
+                    HeldBy = null;
                     motor.SetManualInput(0f, 0f);
                     State = DriveState.Stuck;
                     return;
@@ -535,7 +619,8 @@ public class AiDriver : MonoBehaviour
                 BackedOff++;
                 BackingOff = true;
                 backingSince = Time.time;
-                snags.Add(pose.position + forward * FrontReach);
+                // A robot is priced where it stands, and moves: only a thing the plan cannot see leaves a mark.
+                if (HeldBy == null) snags.Add(pose.position + forward * FrontReach);
                 backTo = pose.position - forward * (RearReach + backOff);
             }
         }
@@ -543,13 +628,261 @@ public class AiDriver : MonoBehaviour
         if (command.arrived && new Vector2(velocity.x, velocity.z).magnitude < stoppedBelow)
         {
             LastCommand = command;
+            HeldBy = null;
             motor.SetManualInput(0f, 0f);
             State = DriveState.Arrived;
             return;
         }
 
+        MindRobots(ref command, pose);
         LastCommand = command;
         motor.SetManualInput(command.throttle, command.turn);
+    }
+
+    // --- Other robots ---------------------------------------------------------------------------
+
+    private bool Minds(Other o) => o.Body.There && o.Body.Robot != MeantToTouch;
+
+    private void LookForRobots()
+    {
+        if (Time.time - othersAt < LookForRobotsEvery) return;
+        othersAt = Time.time;
+        others.RemoveAll(o => !o.Body.There);
+        foreach (RobotAlliance robot in FindObjectsByType<RobotAlliance>(FindObjectsSortMode.None))
+        {
+            if (robot.gameObject == gameObject || others.Exists(o => o.Body.Robot == robot)) continue;
+            AiRobotBody body = AiRobotBody.Of(robot);
+            if (body == null) continue;
+            others.Add(new Other { Body = body, Driver = robot.GetComponent<AiDriver>(), PlannedAt = body.Middle });
+        }
+    }
+
+    // One that has moved since the route was planned is on the route now, or about to be.
+    private bool RobotCameOntoRoute()
+    {
+        if (!avoidRobots || !avoidObstacles || Time.time < nextReplan - 0.5f + ReplanRobotsEvery) return false;
+        LookForRobots();
+        float length = Mathf.Min(AiPurePursuit.Length(route), progress.along + ReplanAhead);
+        foreach (Other o in others)
+        {
+            if (!Minds(o)) continue;
+            Vector2 velocity = o.Body.Velocity;
+            if ((o.Body.Middle - o.PlannedAt).magnitude < RobotMoved && (velocity - o.PlannedVelocity).magnitude < RobotTurned) continue;
+            Footprint body = o.Body.Footprint;
+            for (float at = progress.along; at <= length; at += WayStep)
+                if (AiNavGrid.OffSwept(body, velocity * robotSeconds, AiPurePursuit.PointAt(route, at)) < HalfWidth + standOff) return true;
+        }
+        return false;
+    }
+
+    // Slows the robot for another one in its way, and stops it standOff short; stands still for one it gives way to.
+    private void MindRobots(ref AiPurePursuit.Command command, in AiPurePursuit.Pose pose)
+    {
+        HeldBy = null;
+        GivingWay = false;
+        if (!avoidRobots) return;
+        LookForRobots();
+
+        if (OnRoute)
+            foreach (Other o in others)
+            {
+                if (!GivesWayTo(o)) continue;
+                HeldBy = o.Body.Robot;
+                GivingWay = true;
+                GotSomewhere(pose.position);    // waiting its turn is not being stuck
+                command.throttle = command.turn = 0f;
+                return;
+            }
+
+        // Turning on the spot, its corners swing out: not into another robot. Unless it is boxed in: it has backed off
+        // already and still cannot turn, and brushing past is the only way out.
+        if (Mathf.Abs(command.throttle) < 0.001f)
+        {
+            Other beside = TurnsInto(Mathf.Sign(command.turn), pose);
+            if (Mathf.Abs(command.turn) < 0.001f || beside == null || (OnRoute && BackedOff > 0)) return;
+            HeldBy = beside.Body.Robot;
+            command.turn = 0f;
+            return;
+        }
+        // Round a bend it does not face along its route yet: its nose swings wide of it.
+        Other wide = SwingsInto(command, pose);
+        if (wide != null)
+        {
+            HeldBy = wide.Body.Robot;
+            command.throttle = command.turn = 0f;
+            return;
+        }
+        float room = RoomAhead(Mathf.Sign(command.throttle), pose, out Other inTheWay);
+        if (inTheWay == null) return;
+        float most = Mathf.Sqrt(2f * follow.approachDecel * Mathf.Max(room, 0f)) / drive.topSpeed;
+        if (room <= 0f)
+        {
+            HeldBy = inTheWay.Body.Robot;
+            command.throttle = command.turn = 0f;
+        }
+        else if (Mathf.Abs(command.throttle) > most) command.throttle = Mathf.Sign(command.throttle) * most;
+    }
+
+    // It waits, on a route, for a robot that cannot get out because this one stands behind it: at a Toggle, say, or
+    // a loader. Waiting longer frees neither, so it makes room at once.
+    private bool BlocksTheWayOut()
+    {
+        if (HeldBy == null) return false;
+        Other o = others.Find(x => x.Body.Robot == HeldBy);
+        return o != null && o.Driver != null && !o.Driver.OnRoute && o.Driver.HeldBy != null && o.Driver.HeldBy.gameObject == gameObject;
+    }
+
+    private bool OnRoute => State == DriveState.Driving && !Reaching && !Swinging && !BackingOff && route.Count > 1;
+
+    // How far it can go, the way it is going (`sign`: forwards or tail first), before it is standOff from another
+    // robot: along its route on one, else straight. Looked for as far as it needs to stop in, and no further than
+    // it means to go. A robot it is beside, or driving away from, is not in its way.
+    private float RoomAhead(float sign, in AiPurePursuit.Pose pose, out Other inTheWay)
+    {
+        inTheWay = null;
+        bool alongRoute = OnRoute;
+        float far = pose.speed * pose.speed / (2f * follow.approachDecel) + 1f;
+        far = Mathf.Min(far, alongRoute ? AiPurePursuit.Length(route) - progress.along
+            : BackingOff ? backOff : Mathf.Max((reachTarget - pose.position).magnitude - Mathf.Abs(reachPoint.y), 0f));
+        float speed = Mathf.Max(Mathf.Abs(pose.speed), 2f);
+        var me = new Footprint { Middle = pose.position, Forward = pose.forward, Ahead = FrontReach, Behind = RearReach, Side = HalfWidth };
+        float nearest = float.PositiveInfinity;
+        foreach (Other o in others)
+        {
+            if (!Minds(o)) continue;
+            Footprint now = o.Body.Footprint;
+            if ((now.Middle - me.Middle).magnitude > far + TurnRadius * 2f + o.Body.Velocity.magnitude * robotSeconds) continue;
+            float gapNow = AiBlockTask.Gap(me, now);
+            Vector2 velocity = o.Body.Velocity;
+            for (float gone = WayStep; gone < Mathf.Min(far + WayStep, nearest); gone += WayStep)
+            {
+                Footprint then = me, there = now;
+                if (alongRoute)
+                {
+                    // From where it is, which may be a little to one side of the route.
+                    Vector2 on = AiPurePursuit.PointAt(route, progress.along + gone);
+                    then.Middle += on - AiPurePursuit.PointAt(route, progress.along);
+                    Vector2 leg = on - AiPurePursuit.PointAt(route, progress.along + gone - WayStep);
+                    if (leg.sqrMagnitude > 1e-6f) then.Forward = leg.normalized * sign;
+                }
+                else then.Middle += pose.forward * (sign * gone);
+                there.Middle += velocity * Mathf.Min(gone / speed, robotSeconds);
+                float gap = AiBlockTask.Gap(then, there);
+                if (gap >= standOff || gap >= gapNow - Closing) continue;
+                nearest = gone;
+                inTheWay = o;
+                break;
+            }
+        }
+        return nearest - WayStep;
+    }
+
+    // The robot it would touch, turning on the spot from here to the right (`sign` above 0) or the left. Null: none.
+    private Other TurnsInto(float sign, in AiPurePursuit.Pose pose)
+    {
+        var me = new Footprint { Middle = pose.position, Forward = pose.forward, Ahead = FrontReach, Behind = RearReach, Side = HalfWidth };
+        foreach (Other o in others)
+        {
+            if (!Minds(o)) continue;
+            Footprint there = o.Body.Footprint;
+            if ((there.Middle - me.Middle).magnitude > TurnRadius * 2f) continue;
+            float gapNow = AiBlockTask.Gap(me, there);
+            foreach (float degrees in TurnLooks)
+                if (Touches(Turned(me, sign * degrees * Mathf.Deg2Rad), there, gapNow)) return o;
+        }
+        return null;
+    }
+
+    // The robot it would touch in the next moment, driving and turning at once as it is now. Null: none.
+    private Other SwingsInto(in AiPurePursuit.Command command, in AiPurePursuit.Pose pose)
+    {
+        // As fast as it turns now, or, from standing, as it is about to.
+        float rate = Mathf.Abs(pose.yawRate) > Mathf.Abs(command.turn) * SwingFrom ? pose.yawRate : command.turn * SwingFrom;
+        if (Mathf.Abs(rate) < 0.1f) return null;    // going straight: RoomAhead's
+        var me = new Footprint { Middle = pose.position, Forward = pose.forward, Ahead = FrontReach, Behind = RearReach, Side = HalfWidth };
+        foreach (Other o in others)
+        {
+            if (!Minds(o)) continue;
+            Footprint now = o.Body.Footprint;
+            if ((now.Middle - me.Middle).magnitude > TurnRadius * 2f + (Mathf.Abs(pose.speed) + o.Body.Velocity.magnitude) * SwingLooks[^1]) continue;
+            float gapNow = AiBlockTask.Gap(me, now);
+            foreach (float t in SwingLooks)
+            {
+                Footprint then = Turned(me, rate * t), there = now;
+                then.Middle += (me.Forward + then.Forward).normalized * (pose.speed * t);
+                there.Middle += o.Body.Velocity * t;
+                if (Touches(then, there, gapNow)) return o;
+            }
+        }
+        return null;
+    }
+
+    // `body` turned on the spot by `radians`, to the right above 0.
+    private static Footprint Turned(Footprint body, float radians)
+    {
+        float c = Mathf.Cos(radians), n = -Mathf.Sin(radians);
+        body.Forward = new Vector2(body.Forward.x * c - body.Forward.y * n, body.Forward.x * n + body.Forward.y * c);
+        return body;
+    }
+
+    private static bool Touches(Footprint then, Footprint there, float gapNow)
+    {
+        float gap = AiBlockTask.Gap(then, there);
+        return gap < TurnClear && gap < gapNow - 0.01f;
+    }
+
+    private static readonly float[] SwingLooks = { 0.08f, 0.16f, 0.25f };   // seconds on from now
+    private const float SwingFrom = 1.6f;                                   // radians/s at full turn, from standing
+    private static readonly float[] TurnLooks = { 5f, 10f, 20f };   // degrees on from here
+    private const float TurnClear = 0.1f;                            // units
+
+    // Whether to stand still for `o`: an AI robot that came onto the field first, on a route that crosses this one's
+    // or comes the other way along it, near by. Not one going the same way, which the brake follows.
+    private bool GivesWayTo(Other o)
+    {
+        bool meeting = Minds(o) && o.Driver != null && o.Driver.order < order && Time.time >= o.NoMoreUntil && Meets(o.Driver);
+        if (!meeting)
+        {
+            o.GaveWaySince = -1f;
+            return false;
+        }
+        if (o.GaveWaySince < 0f) o.GaveWaySince = Time.time;
+        if (Time.time - o.GaveWaySince < giveWaySeconds) return true;
+        o.NoMoreUntil = Time.time + giveWaySeconds;
+        o.GaveWaySince = -1f;
+        return false;
+    }
+
+    private bool Meets(AiDriver other)
+    {
+        if (!other.OnRoute || other.HeldBy != null && other.GivingWay) return false;
+        if ((other.Position - Position).magnitude > MeetWithin) return false;
+        Vector2 mine = WayAhead(out Vector2 myEnd), theirs = other.WayAhead(out Vector2 theirEnd);
+        if (Vector2.Dot(mine, theirs) > SameWay) return false;
+        return SegmentsApart(Position, myEnd, other.Position, theirEnd) < HalfWidth + other.HalfWidth + standOff;
+    }
+
+    private const float SameWay = 0.5f;     // the cosine of 60 degrees: nearer the same way than this is following
+
+    // The way it is about to go, straightened out: to where its route is half of MeetWithin on.
+    private Vector2 WayAhead(out Vector2 end)
+    {
+        end = AiPurePursuit.PointAt(route, Mathf.Min(progress.along + MeetWithin * 0.5f, AiPurePursuit.Length(route)));
+        return (end - Position).normalized;
+    }
+
+    // The least distance between two lines on the floor, a to b and c to d. 0 when they cross.
+    public static float SegmentsApart(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+    {
+        static float Side(Vector2 p, Vector2 q, Vector2 r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+        static float Off(Vector2 p, Vector2 q, Vector2 r)
+        {
+            Vector2 way = q - p;
+            float t = way.sqrMagnitude > 1e-8f ? Mathf.Clamp01(Vector2.Dot(r - p, way) / way.sqrMagnitude) : 0f;
+            return (p + way * t - r).magnitude;
+        }
+        if (Side(a, b, c) * Side(a, b, d) < 0f && Side(c, d, a) * Side(c, d, b) < 0f) return 0f;
+        return Mathf.Min(Mathf.Min(Off(a, b, c), Off(a, b, d)), Mathf.Min(Off(c, d, a), Off(c, d, b)));
     }
 
     // --- Getting unstuck ------------------------------------------------------------------------

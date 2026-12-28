@@ -120,6 +120,8 @@ public static class AiBlockTaskSessionValidation
         red.name = AttackerName;
         var blocker = new BlockPlay.Bot("blocker", blue);
         var attacker = new BlockPlay.Bot("attacker", red);
+        // It stands in for a player, who does not steer round a blocker to be polite.
+        attacker.Driver.avoidRobots = false;
         Claim(RobotAlliance.Of(player.transform) == Alliance.Red && task.State == AiBlockTask.TaskState.Off,
             $"the player's robot plays for red, and the block task starts off ({RobotAlliance.Of(player.transform)}, {task.State})");
         Vector2 northAt = Flat(FieldLayout.PositionOf(north)), redGoalAt = Flat(FieldLayout.PositionOf(redGoal));

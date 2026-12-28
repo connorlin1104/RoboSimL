@@ -50,10 +50,9 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 - **The phone has never run more than one robot.** Slice 1f was never measured.
   - The lite field is out of the game, so every phone run is now on the full field.
 - **Known AI problems, parked** (Connor 12-26: "i think later on in the plan it will get fixed"). Each with where it gets fixed:
-  - **It does not steer round other robots.** It drives into them: the player's parked robot was shoved 14 units (1e).
-    - → Slice 4: other robots as cost zones (Layer 2).
   - **A blocker wedges on loose pins.** It sat on pins just off its guard spot for all 15 s of a trial (`AiFollowSession`, red since 12-27).
-    - → Slice 4, with the robots (Layer 2).
+    - Maybe a second case: in a 2v2 run (12-27) Blue 2 sat at about (-5, -2) from 42 s to 90 s with no robot holding it. What held it was not looked at.
+    - → Slice 4e.
   - **Nothing shares out the work.** In 90 s of the 2v2, the three AI robots strike a Toggle about once between them.
     - → Slice 5.
   - **A task's price ignores other robots:** an opponent nearer the piece, or a teammate already going for it.
@@ -69,21 +68,26 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - **Rule readings deferred** (Connor 12-12: "deal with pinning and holding later"):
     - what counts as Pinning;
     - whether the Holding count runs until a tile apart.
+- **The robot comes apart after a few minutes of playing** (Connor 12-27, seen on v2). A bug in the game, not in the AI.
+  - His words: "After a few minutes of playing, the robot start morphing, for the v2 bot, the toggles gets wider and misplaced and the drivetrain wheels go into the outer metal and even sometimes outside the metal. Basically the CAD isn't keeping a rigid shape and moving around".
+  - → Slice 4f, its own step. Not looked into yet: the cause is not known.
+  - What is known (from the prefab only):
+    - v2 has 25 physics links. The parts he names are all links on joints: 6 wheels, each on a droop link, and 2 toggles.
+    - Those links are very light: a droop link 0.01, a toggle 0.008, next to a chassis of 4.
+  - How to start:
+    - Reproduce it first: a long headless Play drive of v2, noting how far every link is from where its joint allows it to be, against time. The same on v1, v3 and the 360.
+    - Then see what sets it off: time, one hard hit, a full-speed turn, carrying, or Reset.
+    - Then fix it, with a check that drives for minutes and holds every link to its place.
 - Smaller, waiting on Connor:
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Next: slice 4 or slice 5** (see Build order).
-  - The plan has slice 4 first:
-    - four robots in a real match;
-    - robots steering round robots;
-    - then 4 v3s measured on the phone. If the phone cannot run four, the AI robots get lighter before more AI is written.
-  - Slice 5 (Hungarian) could go first instead: the Editor's 2v2 already puts four robots on the field to build and test it on.
+- **Next: the rest of slice 4** (see Build order): the blocker on loose pins (4e), the robot that comes apart (4f), the full suite (4g). Then slice 5.
   - Connor chose slice 4 first (12-27), and answered its two questions:
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
-  - Everything: `Tools/validate-all.sh`, 84 entries, a few hours.
+  - Everything: `Tools/validate-all.sh`, 87 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
   - Expected reds (12-27): 12.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
@@ -1184,6 +1188,27 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A body that does not fit the robot is refused: the AI robot keeps its full body and the Console says why.
   - Checked by `AiRobotBodyValidation` (every part follows its own link) and `MatchLineupSessionValidation` (worn in the real game).
   - Not on the phone yet. Numbers: Performance.
+- ✅ **AI robots keep clear of other robots** (slice 4d, 12-27; `AiDriver`, `AiRobotBody`, `AiNavGrid.AddCost`). Yours and each other's.
+  - The route: the floor round every other robot costs 20 times extra, and so does the floor where it will be in the next 0.6 s.
+    - A cost, not a wall: a robot can never be shut in.
+    - It plans again when a robot comes onto the next 12 units of its route, at most every 0.5 s.
+  - The brake: with a robot in its way it slows and stops about 0.4 short. This also covers the straight moves with no route: onto a piece, into a goal, at a Toggle.
+    - Held on a route for 2 s, it backs off and tries again. After 3 tries it says Stuck, and its task picks something else.
+  - Giving way: when two AI robots meet, the one that came onto the field later stands still for up to 3 s and the other goes round. It never expects you to give way.
+  - Turning: it watches its corners on the spot, and its nose round a bend (it swings wide of the route).
+    - Boxed in, with a back-off already tried, it may brush past on the spot. That is the only way out.
+  - Making room: waiting on a route behind an AI robot that wants to back out, it backs off at once.
+  - The robot a block, pin or follow is aimed at is not avoided (`MeantToTouch`).
+  - `avoidRobots` on `AiDriver` switches it all off, for tests.
+  - Checked by `AiRobotsSessionValidation` (Play, lite field, 22 claims, 35 seconds), with `AiNavigationValidation` for the arithmetic.
+    - Parked across its way, put down on its route, driven across it, head-on, standing where it is sent, in the way of a straight move, beside the goal it scores on.
+    - With it switched off, the same runs hit the other robot: parked, it was shoved 14.7 units.
+  - Results (12-28): 22 of 22 claims. All 14 planted bugs caught.
+    - Found by the session and fixed: rounding a bend beside a parked robot, its nose drove 0.85 into it.
+    - Green: Pin, Toggle, Load, Chooser, Pickup, Score, MatchLineup, Drive, DriveStuck, and the edit-mode Navigation, Block Task and Input Isolation checks.
+    - Red, all known before 4d: Follow (wedged at (-11.82, 6.06)), GoalTask (pushed 1.01), BlockTask (the shove turns it 113 degrees), 2v2 (Blue 2's preload).
+    - In `AiBlockTaskSession` the attacker stands in for a player, so it does not keep clear of robots. When it did, it drove round the blocker and scored in one run.
+  - Not solved: a robot lines up on a goal from one side. With another robot parked in that line it says Stuck and picks another job. It does not try another side.
 - ✅ **Three AI robots thinking at once** (slice 4c, 12-27).
   - Before: the clock starts every chooser on the same step. One drawn frame held 9 prices and took 199 ms.
   - One price a DRAWN FRAME between all the AI robots, longest-waiting first (`AiPriceTurn`). Not one a physics step: at 30 fps a frame holds 3 or 4 steps.
@@ -1441,10 +1466,8 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 
 ## Layer 2 — Getting there (A* + pure pursuit)
 - ✅ Built in slice 1b: see BUILT. What it does NOT do yet:
-  - 🔨 Other robots are not obstacles (slice 4, first). An AI robot drives straight into the player's, and shoves it (14 units, measured in 1e).
-    - Planned: other robots as moving cost zones.
-    - Where it shows since: a follow-mode blocker on a long approach bumped the robot it was after 3.4 units before lining up (12-13). In the 2v2, four robots crowd the same Toggles.
-    - Already round robots, without the grid: the block task's guard spot counts every other robot as in the way (`ClearFor`, 12-13).
+  - ✅ Other robots are kept clear of (slice 4d, 12-27). See BUILT.
+    - Not done: a turn on the spot beside a robot is not watched, and its corners can brush it.
     - v3 reaches 2.58 ahead, 2.84 behind and 1.79 to each side of the middle of its wheels. It cannot turn on the spot beside another robot.
   - 🔨 The route is not re-planned as pieces get knocked about.
     - It plans on `DriveTo`, when it is 2.5 units off its route, and after a turn on the spot.
@@ -1584,7 +1607,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 - The iPhone 13 already misses 60 fps with ONE robot.
   - LiteScene 22 ms; Serious heat → 30 fps. See `Docs/Device-Performance.md`.
   - The lite field is out of the game since 12-26, so the phone always runs the full field now. It costs more than the 22 ms.
-- Gate 1 (slice 1f, 2 robots) was never run. Gate 2 (4 robots) comes before assignment. Both are Connor's, on the phone.
+- Gate 1 (slice 1f, 2 robots) was never run. Gate 2 (4 robots) neither: Connor skipped the phone for now (12-27). How to run them when he wants to:
   - Best done together, once slice 4 puts AI robots in the game: one build, then the same drive alone and in a 2v2.
   - Since 4a one build does both: Match Robots picks the run, and no scene is changed or saved.
     - follow "Before each run" and "Turning it on" in `Docs/Device-Performance.md`;
@@ -1592,7 +1615,6 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - run A: Match Robots on **Alone**. Tap Match, and do run 4 (10 minutes of normal driving);
     - let the phone cool until the readout says `Heat Nominal` again;
     - run B: Match Robots on **2v2**, and do run 4 again the same way.
-    - Keep clear of the AI robots until 4d: they do not steer round a robot.
   - Compare the two runs with each other, not with the September table: the field was decimated since.
   - Send both logs (Files ▸ On My iPhone ▸ RoboSimL ▸ Performance, AirDrop). Compared:
     - `cpu_main_ms`: each robot is another set of physics, and each AI robot asks its tasks for prices;
@@ -1632,9 +1654,13 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
 4. **Slice 4 — four robots in a real match:**
    1. ✅ AI robots in the game (4a, 12-27): Match Robots, Alone / 1v1 / 2v2. Skills stays one robot.
    2. ✅ Three AI robots thinking at once (4c, 12-27): one price a drawn frame, one shared set of fixed obstacles.
-   3. Other robots as moving cost zones (Layer 2, 4d). The blocker's wedge on loose pins (4e).
-   4. Perf Gate 2 on the phone (with Gate 1): alone, then four.
-      - If four don't fit: lighter AI robots first.
+   3. ✅ A light body for the AI robots (12-27): about 70% off what they cost to draw.
+   4. ✅ AI robots keep clear of other robots (4d, 12-27).
+   5. The blocker's wedge on loose pins (4e).
+   6. The robot that comes apart after a few minutes, seen on v2 (4f, Connor 12-27; in "Known AI problems" above).
+   7. The full suite (4g).
+   - The phone run (Perf Gates 1 and 2) is skipped for now. Connor 12-27: "my mac doesn't even get warm now. ill don't want to get it on phone. just move onto 4d."
+     - So how four robots run on the iPhone 13 is still not known.
 5. **Slice 5 — assignment (Hungarian) with the Communication knob** (Layer 1).
    - Replaces each robot's own pick (`AiChooser`). Slots: each trip, Toggle, loader and opponent; one robot at a goal at a time.
    - Prices allow for the other robots (an opponent nearer, a teammate already going).
