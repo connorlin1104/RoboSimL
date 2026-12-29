@@ -50,7 +50,7 @@ SaveRobotPrefab.RunBatchValidate UrdfValidation.RunBatchValidateTestbot
 UrdfValidation.RunBatchValidateMechanisms UrdfValidation.RunBatchValidateMassFromGeometry
 UrdfValidation.RunBatchValidateJointTool"
 # Real Play sessions: no -quit, the session exits the editor itself when its claims are in.
-PLAY="AiPlaySessionValidation.RunBatch AiDriveSessionValidation.RunBatch
+PLAY="RobotShapeSessionValidation.RunBatch AiPlaySessionValidation.RunBatch AiDriveSessionValidation.RunBatch
 AiDriveSessionValidation.RunBatchStuck AiPickupSessionValidation.RunBatch
 AiScoreSessionValidation.RunBatch MatchPlaySessionValidation.RunBatch
 MatchClockSessionValidation.RunBatch AiGoalTaskSessionValidation.RunBatch AiToggleTaskSessionValidation.RunBatch AiLoadTaskSessionValidation.RunBatch

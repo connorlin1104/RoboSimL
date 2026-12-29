@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
 
 // Motor-torque drivetrain controller for the ArticulationBody-rigged robot.
 //
@@ -241,11 +242,7 @@ public class RobotMotorController : MonoBehaviour
     private float lastForwardSpeed;
     private float leanDeg;                // nose-UP positive
     private float leanRateDegPerSec;
-    private bool leanPosed;               // the transform currently carries the lean
-    private Vector3 posedPosition;
-    private Quaternion posedRotation;
-    private Vector3 physicsPosition;
-    private Quaternion physicsRotation;
+    private RobotDrawnParts drawn;        // what the lean moves; found on the first frame drawn
 
     // How far the body is leaning right now, nose-UP positive. Read-only and render-only: nothing
     // in the physics reads it. Exposed so ChassisLeanValidation can watch a stop happen.
@@ -685,7 +682,6 @@ public class RobotMotorController : MonoBehaviour
         frontPivotOffset = rearPivotOffset = Vector3.zero;
         fullLeanAccel = 0f;
         leanDeg = leanRateDegPerSec = 0f;
-        leanPosed = false;
         if (rootBody == null || allWheels.Length == 0) return;
 
         Transform t = rootBody.transform;
@@ -798,50 +794,31 @@ public class RobotMotorController : MonoBehaviour
     // trick: the chase camera reads the robot in its LateUpdate and therefore always sees the true
     // physics pose. Lean the robot before the camera has looked at it and the camera follows the
     // lean, cancelling most of it and wobbling the aim for the rest.
-    // Put the physics pose back BEFORE the step, not just before the next frame.
     //
-    // PoseForRender leans the root transform for the camera and undoes it on the next render. That
-    // was enough while every link below the chassis was revolute: a wheel's joint coordinate is an
-    // ANGLE about its own axle, and shifting the chassis a couple of millimetres does not write to
-    // it. The droop links (WheelDroopRig) are prismatic and their coordinate IS a vertical offset —
-    // exactly what a lean about a pivot ahead of or behind the wheels produces — so a FixedUpdate
-    // landing between two renders reads the leaned pose and the cosmetic lean becomes real physics.
-    // Measured by ChassisLeanValidation: 2.7 mm on 654V_v1 and 2.1 on v3, against a 0.8 mm floor for
-    // re-running the identical simulation, and gone the moment the droop joints are locked.
-    private void UnposeBeforePhysics()
-    {
-        if (!leanPosed || rootBody == null) return;
-        Transform t = rootBody.transform;
-        if (t.position != posedPosition || t.rotation != posedRotation) return;  // physics moved on
-        t.SetPositionAndRotation(physicsPosition, physicsRotation);
-        leanPosed = false;
-    }
-
-    private void PoseForRender()
+    // Only what is drawn is moved, never the robot's own transform: see RobotDrawnParts for what that did to the
+    // joints. It is put back as soon as the picture is drawn, so no script ever reads a leaned part.
+    public void PoseForRender()
     {
         if (rootBody == null || !isActiveAndEnabled) return;
         Transform t = rootBody.transform;
-
-        // PhysX writes this transform once per physics step, and a frame can contain no steps at
-        // all above 100 fps. So: if it still reads exactly as we left it, nothing has overwritten
-        // our lean and the pose we cached is the physics one. If it has changed, physics has been
-        // through since and the transform IS the physics pose.
-        if (leanPosed && t.position == posedPosition && t.rotation == posedRotation)
-            t.SetPositionAndRotation(physicsPosition, physicsRotation);
-
-        physicsPosition = t.position;
-        physicsRotation = t.rotation;
-        leanPosed = false;
+        if (drawn == null) drawn = new RobotDrawnParts(t);
+        drawn.PutBack();
         if (Mathf.Abs(leanDeg) < 0.001f) return;
 
-        LeanedPose(physicsPosition, physicsRotation, leanDeg, frontPivotOffset, rearPivotOffset,
+        t.GetPositionAndRotation(out Vector3 position, out Quaternion rotation);
+        LeanedPose(position, rotation, leanDeg, frontPivotOffset, rearPivotOffset,
             driveRightLocal, out Vector3 leanedPosition, out Quaternion leanedRotation);
-        t.SetPositionAndRotation(leanedPosition, leanedRotation);
-
-        posedPosition = t.position;
-        posedRotation = t.rotation;
-        leanPosed = true;
+        drawn.Move(position, rotation, leanedPosition, leanedRotation);
     }
+
+    private void AfterRender(ScriptableRenderContext context, List<Camera> cameras)
+    {
+        // The editor's Scene view draws by itself, and may come before the game's own picture.
+        foreach (Camera camera in cameras)
+            if (camera.cameraType == CameraType.Game) { UnposeAfterRender(); return; }
+    }
+
+    public void UnposeAfterRender() => drawn?.PutBack();
 
     void OnEnable()
     {
@@ -854,6 +831,7 @@ public class RobotMotorController : MonoBehaviour
         else if (!manualInput) Debug.LogWarning("RobotMotorController: 'Right Joystick Action' is not assigned in the Inspector.", this);
 
         Application.onBeforeRender += PoseForRender;
+        RenderPipelineManager.endContextRendering += AfterRender;
         if (rootBody != null) PieceContactMass.RegisterRobot(rootBody);
     }
 
@@ -863,19 +841,10 @@ public class RobotMotorController : MonoBehaviour
         if (rightJoystickAction != null) rightJoystickAction.action.Disable();
 
         Application.onBeforeRender -= PoseForRender;
+        RenderPipelineManager.endContextRendering -= AfterRender;
+        drawn?.PutBack();
         WheelTyreModel.Unregister(this);
         PieceContactMass.UnregisterRobot(rootBody);
-
-        // Hand the transform back exactly as physics left it. A robot despawned or disabled mid-lean
-        // would otherwise keep the last frame's couple of degrees forever, and PhysX — which never
-        // reads this transform — would never correct it.
-        if (leanPosed && rootBody != null)
-        {
-            Transform t = rootBody.transform;
-            if (t.position == posedPosition && t.rotation == posedRotation)
-                t.SetPositionAndRotation(physicsPosition, physicsRotation);
-            leanPosed = false;
-        }
     }
 
     void FixedUpdate()
@@ -899,14 +868,7 @@ public class RobotMotorController : MonoBehaviour
     // manualInput is the path a scripted routine is supposed to take anyway.
     public void ApplyStep(float dt)
     {
-        // Before anything reads the transform: put back the pose PhysX last wrote. PoseForRender
-        // leans the root for the camera and undoes it on the next rendered frame, which leaves the
-        // leaned pose in place for any step that lands in between. Harmless while every link below
-        // the chassis was revolute — a joint ANGLE about an axle does not care that the chassis
-        // moved 2 mm — and not harmless at all once the droop links made that offset a prismatic
-        // joint COORDINATE. In FixedUpdate this only fixed the play path; edit-mode harnesses call
-        // ApplyStep directly and never run FixedUpdate, which is why 654V_v3 still leaked 2.2 mm.
-        UnposeBeforePhysics();
+        drawn?.PutBack();   // for a frame posed but never drawn
 
         // Arcade Drive (Left Stick controls Forward/Backward, Right Stick controls Turning).
         float throttleTarget;

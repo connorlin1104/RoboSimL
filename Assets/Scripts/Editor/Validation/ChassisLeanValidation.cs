@@ -45,6 +45,9 @@ public static class ChassisLeanValidation
     // from there, so 5 mm is still an order of magnitude under the thing being caught.
     private const float RerunNoiseFloor = 0.05f;
 
+    // How far a joint may read as apart, in units (0.3 mm). The lean used to pull them apart for good (RobotDrawnParts).
+    private const float JointGapAllowed = 0.003f;
+
     [MenuItem("Tools/RoboSim/Validate/Validate Chassis Lean", false, 16)]
     public static void Validate()
         => ValidationUtil.RunInteractive("Load Transfer", Run);
@@ -362,7 +365,7 @@ public static class ChassisLeanValidation
             //   2026-11-16: two reruns were not always enough either. With the halved coast brake,
             // 654V_v2's slam read lean-on-vs-off 2.5-2.8 mm against 0.4-0.5 mm of noise on two runs of
             // three and passed on the third (0.57 vs 1.54) — and in a batch run "lean on vs off" is
-            // itself just one more rerun (see the KNOWN GAP in Drive). A third control.
+            // itself just one more rerun, as it was then: nothing posed it until 12-28. A third control.
             float noise = Mathf.Max(FurthestApart(leaning, control),
                 Mathf.Max(FurthestApart(leaning, control2), FurthestApart(leaning, control3)));
             float applied = FurthestApart(leaning, level);
@@ -397,7 +400,14 @@ public static class ChassisLeanValidation
                           $"u/s^2 from {slam.topSpeed:0.0} u/s ({slam.topPlanarSpeed:0.0} in any direction) ({slam.decelSeconds * 1000f:0} ms of " +
                           $"braking) · lean on vs off moved the physics {applied * 100f:0.000} mm over " +
                           $"{leaning.Count} steps, against {noise * 100f:0.000} mm of run-to-run noise");
-            checks += 2;
+            if (slam.frameProblem != "")
+                failures.Add($"'{prefab.name}', one leaned frame: {slam.frameProblem ?? "it never leaned"}");
+            else if (slam.shape.Worst > JointGapAllowed)
+                failures.Add($"'{prefab.name}' came apart: its joints were up to {slam.shape.Worst:F4} units off ({slam.shape.Furthest}), allowed {JointGapAllowed}");
+            else
+                lines.Add($"      a leaned frame leans all {slam.leaned} meshes and writes to none of the {slam.owned} links and colliders; " +
+                          $"the worst of {slam.shape.Count} joints was {slam.shape.Worst:F4} units off");
+            checks += 4;
         }
 
         ValidationUtil.Assert(tested > 0,
@@ -432,6 +442,9 @@ public static class ChassisLeanValidation
         public float peakDecel;        // u/s^2, differentiated from the robot's own velocity
         public float decelSeconds;     // how long the stop lasted, which bounds what any spring can do
         public float fullLeanAccel;    // the traction limit: the deceleration that asks for a full lean
+        public RobotShape shape;       // how far its joints ever came apart
+        public string frameProblem;    // what was wrong with one leaned frame; null when it never leaned
+        public int leaned, owned;
     }
 
     // Full throttle until it is up to speed, then the stick thrown the other way and held.
@@ -490,6 +503,7 @@ public static class ChassisLeanValidation
 
             slam = new Slam
             {
+                shape = new RobotShape(root.gameObject),
                 fullLeanAccel = DrivetrainTuning.MeasureFriction(
                     TestRobot.FindWheels(root, out _, out _)) * Mathf.Abs(Physics.gravity.y),
             };
@@ -519,13 +533,13 @@ public static class ChassisLeanValidation
             motor.ApplyStep(ValidationUtil.StepSeconds);
             TestRobot.Step(1);
             track.Add(root.transform.position);
-            // KNOWN GAP (2026-11-16): no headless step fires Application.onBeforeRender, so in a batch
-            // run the lean is NEVER posed and "lean on vs off" compares two identical simulations —
-            // this check only means something in the GUI editor. Posing it here by hand
-            // (PoseForRender via reflection after each step) found a real, deterministic leak:
-            // 360RpmDrivetrain 11.3 mm and 654V_v1 9.5 mm over the 400 steps, against 0.000 mm of
-            // rerun noise; v2/v3 within noise. Pre-existing, ~1 cm in 4 s, not something a driver can
-            // feel; left for a fix that leans the renderers instead of the articulation root.
+            slam.shape.Measure();
+            // No headless step fires Application.onBeforeRender, so every step is posed here by hand, as a frame would.
+            // Until 12-28 it was not, and "lean on vs off" compared two identical simulations.
+            motor.PoseForRender();
+            motor.UnposeAfterRender();
+            if (slam.frameProblem == null && Mathf.Abs(motor.LeanDegrees) > MinVisibleLeanDeg)
+                slam.frameProblem = RobotShape.LeanedFrameProblem(motor, out slam.leaned, out slam.owned);
             slam.peakLeanDeg = Mathf.Max(slam.peakLeanDeg, Mathf.Abs(motor.LeanDegrees));
 
             float now = Forward(root, motor);

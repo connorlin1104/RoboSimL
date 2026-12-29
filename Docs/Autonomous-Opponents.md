@@ -70,7 +70,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - whether the Holding count runs until a tile apart.
 - **The robot comes apart after a few minutes of playing** (Connor 12-27, seen on v2). A bug in the game, not in the AI.
   - His words: "After a few minutes of playing, the robot start morphing, for the v2 bot, the toggles gets wider and misplaced and the drivetrain wheels go into the outer metal and even sometimes outside the metal. Basically the CAD isn't keeping a rigid shape and moving around".
-  - → Slice 4f, its own step. Not looked into yet: the cause is not known.
+  - ✅ Fixed in slice 4f (12-28). The visual lean was pulling the joints apart.
   - What is known (from the prefab only):
     - v2 has 25 physics links. The parts he names are all links on joints: 6 wheels, each on a droop link, and 2 toggles.
     - Those links are very light: a droop link 0.01, a toggle 0.008, next to a chassis of 4.
@@ -82,7 +82,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Next: the rest of slice 4** (see Build order): the robot that comes apart (4f), the full suite (4g). Then slice 5.
+- **Next: the rest of slice 4** (see Build order): the full suite (4g). Then slice 5.
   - Connor chose slice 4 first (12-27), and answered its two questions:
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
@@ -1209,6 +1209,18 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Red, all known before 4d: Follow (wedged at (-11.82, 6.06)), GoalTask (pushed 1.01), BlockTask (the shove turns it 113 degrees), 2v2 (Blue 2's preload).
     - In `AiBlockTaskSession` the attacker stands in for a player, so it does not keep clear of robots. When it did, it drove round the blocker and scored in one run.
   - Not solved: a robot lines up on a goal from one side. With another robot parked in that line it says Stuck and picks another job. It does not try another side.
+- ✅ **A robot keeps its shape** (slice 4f, 12-28; `RobotDrawnParts`, `RobotMotorController.PoseForRender`).
+  - Cause: the visual lean (the body tips a little when it speeds up or stops). It moved the chassis for each picture, then put it back.
+    - Unity hands every link under a moved chassis back to the physics. Each time the joints end up a little off, for good.
+    - Putting it back does not help: moved and put straight back drifts too.
+    - 90 s of driving on v2: roller bars 0.46 units (46 mm) off, toggles 0.30, wheel mounts 0.20 to 0.32, and growing. Without the lean: 0.
+  - Fix: the lean moves only the drawn meshes. Nothing with a joint or a collider is ever written to.
+    - A mesh that shares its object with a collider is drawn by a child made on the first frame (275 on v2).
+    - It looks the same. It costs about 0.3 ms a frame on v2 (Mac).
+  - Why no test saw it: a headless run draws nothing, so the lean never ran in one. It was noted 11-16 as a small leak, measured over 4 s only.
+  - Checked by `RobotShapeSessionValidation` (Play, v2, 40 s; `-shapeSeconds 300` for longer, `-shapeRobot 654V_v3`) and by `ChassisLeanValidation` on all four robots.
+    - v2 driven for 5 minutes and v3 for 2: no joint off by 0.0001.
+  - Planted bugs: 4 of 5 caught. The fifth (links without a collider forgotten) changes nothing on today's robots.
 - ✅ **Nothing holds a blocker for good** (slice 4e, 12-28; `AiBlockTask`, `AiDriver.KeepOff`).
   - Two faults looked like one. The run red since 12-27 was not held by pins: it was shaking.
   - Shaking on its turning point, following: at 0.6 off, "turn to red" and "reach back" turned it opposite ways, for 12 s.
@@ -1679,7 +1691,7 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
    3. ✅ A light body for the AI robots (12-27): about 70% off what they cost to draw.
    4. ✅ AI robots keep clear of other robots (4d, 12-27).
    5. ✅ Nothing holds a blocker for good (4e, 12-28): the shaking, and the wedge on loose pins.
-   6. The robot that comes apart after a few minutes, seen on v2 (4f, Connor 12-27; in "Known AI problems" above).
+   6. ✅ The robot that comes apart after a few minutes (4f, 12-28; Connor 12-27, seen on v2).
    7. The full suite (4g).
    - The phone run (Perf Gates 1 and 2) is skipped for now. Connor 12-27: "my mac doesn't even get warm now. ill don't want to get it on phone. just move onto 4d."
      - So how four robots run on the iPhone 13 is still not known.
