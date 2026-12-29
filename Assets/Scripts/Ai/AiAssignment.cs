@@ -25,6 +25,11 @@ public static class AiAssignment
 
         public bool Clashes(Job other) => Uses(other.Goal) || Uses(other.Piece) || Uses(other.Also) ||
                                           Uses(other.Toggle) || Uses(other.Loader) || Uses(other.Opponent);
+
+        // Uses nothing that `other` does not (an empty job uses nothing).
+        public bool Within(Job other) => In(Goal, other) && In(Piece, other) && In(Also, other) && In(Toggle, other) && In(Loader, other) && In(Opponent, other);
+        public bool Same(Job other) => Within(other) && other.Within(this);
+        private static bool In(object thing, Job other) => thing == null || other.Uses(thing);
     }
 
     public struct Way

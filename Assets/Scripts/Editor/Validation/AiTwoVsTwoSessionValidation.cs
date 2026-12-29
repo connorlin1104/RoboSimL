@@ -48,7 +48,9 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiTwoVsTwoSessionValidation.RunBatchValidate -quit
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiTwoVsTwoSessionValidation.RunBatch [-aiPlayOut <file>]
 //         (or .RunBatchAtGoal: the player at a red goal, which its teammate keeps off;
-//          .RunBatchRivals: an opponent driving at a piece, and one at a Toggle, make them count for less)
+//          .RunBatchRivals: an opponent driving at a piece, and one at a Toggle, make them count for less;
+//          .RunBatchTalk: blue's two on made-up tasks, at each Communication level)
+//         [-aiTalk <0 to 1>]     RunBatch at a lower Communication: the same job for both is then noted, not claimed
 //
 // Exit code 0 only if every claim held. The Play half has no menu item, on purpose (it exits the editor). Scenes are
 // opened and never saved.
@@ -328,6 +330,7 @@ public static class AiTwoVsTwoSessionValidation
         Register(Name, Session, () => RestoreSelectedModel(Name), 2700);
         Register(AtGoalName, AtGoalSession, () => RestoreSelectedModel(AtGoalName), 2700);
         Register(RivalsName, RivalsSession, () => RestoreSelectedModel(RivalsName), 2700);
+        Register(TalkName, TalkSession, () => RestoreSelectedModel(TalkName), 2700);
     }
 
     public static void RunBatch()
@@ -543,6 +546,155 @@ public static class AiTwoVsTwoSessionValidation
         Claim(before == 0f && Mathf.Approximately(at, us.lessForToggle),
             $"an opponent at the {quadrant.Name} Toggle, {away:F1} from it: it counts {us.lessForToggle * 100f:F0}% less ({before:F2} off before, {at:F2} then)");
         Claim(parked == 0f, $"stood there {AiRivals.MovedWithin + 1.5f:F1} s, it is parked, and takes nothing off ({parked:F2})");
+    }
+
+    private static float TalkLevel()
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, "-aiTalk");
+        return i >= 0 ? float.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture) : 1f;
+    }
+
+    // A FOURTH SESSION: blue's two choosers at each Communication level (slice 5d), on made-up tasks, so what each is
+    // offered is known. Both want X most; the pair is worth the most with the first on X and the second on Y.
+    private const string TalkName = "AiTalkSessionValidation";
+    public static void RunBatchTalk()
+    {
+        RequireBatchMode(TalkName);
+        Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
+        AddTestAiRobot.AddTwoVsTwo(scene, out List<string> problems);
+        if (problems.Count > 0) throw new InvalidOperationException("No clear spot: " + string.Join("; ", problems));
+        GiveThePlayer(TalkName, AddTestAiRobot.AiPrefabPath);
+        Begin(TalkName, preload: true);
+    }
+
+    // A task with fixed ways that, like the real ones, asks its chooser what is taken before it settles on one.
+    private class MadeUp : AiChooser.ITask
+    {
+        private readonly AiChooser chooser;
+        private readonly List<AiChooser.Offer> ways;
+        public MadeUp(AiChooser chooser, params (object goal, float rate)[] ways)
+        {
+            this.chooser = chooser;
+            this.ways = ways.Select(w => new AiChooser.Offer { Rate = w.rate, Points = 10f * w.rate, Seconds = 10f, What = (string)w.goal, Job = new AiAssignment.Job { Goal = w.goal } }).ToList();
+        }
+        public bool Begin(bool forget) { Job = ways.Where(w => !chooser.Taken(w.Job.Goal)).OrderByDescending(w => w.Rate).Select(w => w.Job).FirstOrDefault(); return true; }
+        public void Stop() => Job = default;
+        public AiChooser.Offer Price() => ways.OrderByDescending(w => w.Rate).First();
+        public IReadOnlyList<AiChooser.Offer> Ways => ways;
+        public AiAssignment.Job Job { get; set; }
+        public bool Idle => !Job.Any;
+        public bool MayStop => true;
+    }
+
+    private static IEnumerator TalkSession()
+    {
+        KeepTheGameRunning();
+        Doing = "settling";
+        foreach (object _ in Hold(Rest)) yield return null;
+        AiChooser[] blues = AllChoosers().Where(c => RobotAlliance.Of(c) == Alliance.Blue).OrderBy(c => c.name).ToArray();
+        Claim(blues.Length == 2, "two blue AI robots");
+        if (blues.Length != 2) yield break;
+        Claim(AllChoosers().All(c => c.communication == 1f), "every AI robot starts with Communication at 1");
+        AiChooser one = blues[0], two = blues[1];
+        const string X = "X", Y = "Y", W = "W";
+
+        // The seeds whose first two jobs are heard of, and whose first is missed, at a half.
+        int hears = Enumerable.Range(1, 100).First(s => { var r = new System.Random(s); return r.NextDouble() > 0.6 && r.NextDouble() > 0.6; }), misses = Enumerable.Range(1, 100).First(s => new System.Random(s).NextDouble() < 0.4);
+        void Give(AiChooser c, float level, int seed, params (object, float)[] ways)
+        {
+            c.communication = level;
+            c.talkSeed = seed;
+            c.Begin();
+            typeof(AiChooser).GetField("tasks", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(c, new AiChooser.ITask[] { new MadeUp(c, ways), null, null, null });
+        }
+
+        // The first starts, the second half a second later. The seconds both were on X, whether at the end, and where each ended.
+        float together = 0f;
+        string ended = "";
+        bool offersOpen = true, moved = false;
+        IEnumerable Trial(float first, float second, int seed)
+        {
+            foreach (AiChooser c in AllChoosers()) c.Stop();
+            int[] said = blues.Select(c => c.Log.Count).ToArray();
+            together = 0f;
+            offersOpen = true;
+            Give(one, first, seed, (X, 3.5f), (Y, 0.5f));
+            foreach (object _ in Hold(0.5f)) yield return null;
+            Give(two, second, seed, (X, 5f), (Y, 4f));
+            EachStep(() =>
+            {
+                if (one.Job.Clashes(two.Job)) together += Time.fixedDeltaTime;
+                foreach (AiChooser c in blues) for (int t = 0; t < 4; t++) offersOpen &= c.Open[t].Rate == c.Offers[t].Rate || c.Prices == 0;
+            });
+            foreach (object _ in Hold(7f)) yield return null;
+            StopEachStep();
+            ended = $"{one.Job.Goal ?? "nothing"} and {two.Job.Goal ?? "nothing"}";
+            moved = blues.Where((c, i) => c.Log.Skip(said[i]).Any(l => l.Contains("better done by its teammate") || l.Contains("another robot of ours has"))).Any();
+        }
+
+        Doing = "Communication 1";
+        foreach (object _ in Trial(1f, 1f, misses)) yield return null;
+        Claim(together == 0f && ended == "X and Y", $"at 1: never on one job, and the best pair ({ended}; together {together:F2} s)");
+        Doing = "Communication 0.5, heard";
+        foreach (object _ in Trial(0.5f, 0.5f, hears)) yield return null;
+        // The second hears 2 s after the first began, 1.5 s after it began itself; then one look (0.5 s) and its turn to ask.
+        Claim(together > 1.2f && together < 2.6f && ended == "X and Y", $"at 0.5, the job heard of late: both on X for {together:F2} s, then the best pair ({ended})");
+        Doing = "Communication 0.5, missed";
+        foreach (object _ in Trial(0.5f, 0.5f, misses)) yield return null;
+        Claim(together > 6f && ended == "X and X" && !moved, $"at 0.5, both jobs missed: both stay on X ({ended}, {together:F2} s)");
+        Doing = "Communication 0";
+        foreach (object _ in Trial(0f, 0f, hears)) yield return null;
+        Claim(together > 6f && ended == "X and X" && offersOpen && !moved, $"at 0: each takes its own best offer, both on X, and neither gives way ({ended}, {together:F2} s, {(offersOpen ? "every offer open" : "an offer HELD BACK")})");
+        // The first between jobs, and asking for none, for longer than any news takes: knowing that, the second would leave X
+        // for it, the best pair.
+        var firstAsks = Field<float[]>(one, "pricedAt");
+        for (int i = 0; i < firstAsks.Length; i++) firstAsks[i] = float.PositiveInfinity;
+        ((MadeUp)Field<AiChooser.ITask[]>(one, "tasks")[0]).Job = default;
+        foreach (object _ in Hold(AiTeamTalk.LatestNews + 1.5f)) yield return null;
+        Claim(one.Offers[0].Any && !one.Job.Any && ReferenceEquals(two.Job.Goal, X), $"at 0, its teammate between jobs for {AiTeamTalk.LatestNews + 1.5f} s: it stays on its own best ({two.Job.Goal})");
+        Doing = "Communication 1 and 0";
+        foreach (object _ in Trial(1f, 0f, hears)) yield return null;
+        float oneWay = together;
+        foreach (object _ in Trial(0f, 1f, hears)) yield return null;
+        Claim(oneWay > 6f && together > 6f && !moved, $"one at 1 with one at 0, either way round: as at 0 (together {oneWay:F2} and {together:F2} s)");
+
+        // What a task is told is taken, as its teammate moves from X to W. The one asking chooses nothing itself.
+        Doing = "Taken";
+        IEnumerable Move(float level, float after)
+        {
+            foreach (AiChooser c in blues) c.Stop();
+            Give(one, level, hears, (X, 3f));
+            Give(two, level, hears, (Y, 1f));
+            foreach (AiChooser c in blues)
+            {
+                var pricedAt = Field<float[]>(c, "pricedAt");
+                for (int i = 0; i < pricedAt.Length; i++) pricedAt[i] = float.PositiveInfinity;
+            }
+            var task = (MadeUp)Field<AiChooser.ITask[]>(one, "tasks")[0];
+            task.Job = new AiAssignment.Job { Goal = X };
+            foreach (object _ in Hold(3f)) yield return null;
+            task.Job = new AiAssignment.Job { Goal = W };
+            foreach (object _ in Hold(after)) yield return null;
+        }
+        string TakenNow() => string.Join(" ", new[] { X, Y, W }.Where(g => two.Taken(g)));
+        // Both on X, and it has heard so: neither drops it for that.
+        foreach (object _ in Move(0.5f, 2.5f)) yield return null;
+        AiAssignment.Job own = two.Job;
+        bool wasTaken = two.Taken(W);
+        ((MadeUp)Field<AiChooser.ITask[]>(two, "tasks")[0]).Job = new AiAssignment.Job { Goal = W };
+        Claim(!own.Any && wasTaken && !two.Taken(W), $"at 0.5, W is taken while it has nothing on ({wasTaken}), and not once it is on W itself ({!two.Taken(W)})");
+        foreach (object _ in Move(1f, 0.1f)) yield return null;
+        string atOne = TakenNow();
+        foreach (object _ in Move(0.5f, 1.5f)) yield return null;
+        string before = TakenNow();
+        foreach (object _ in Hold(1f)) yield return null;
+        string later = TakenNow();
+        foreach (object _ in Move(0f, 0.1f)) yield return null;
+        string atNone = TakenNow();
+        Claim(atOne == W && before == X && later == W && atNone == "",
+            $"its teammate moving from X to W, what is taken: at 1 [{atOne}] at once (W); at 0.5 [{before}] 1.5 s later (X), [{later}] 2.5 s later (W); at 0 [{atNone}] (nothing)");
+        foreach (AiChooser c in blues) c.Stop();
     }
 
     private static IEnumerator AtGoalSession()
@@ -832,7 +984,8 @@ public static class AiTwoVsTwoSessionValidation
             }
             if (framePrices > mostPrices) { mostPrices = framePrices; crowded = $"{Time.time:F2} s"; }
         }
-        EachStep(() => { SeePreloads(preloads); CountPrices(); });
+        float level = TalkLevel();
+        EachStep(() => { foreach (AiChooser c in AllChoosers()) c.communication = level; SeePreloads(preloads); CountPrices(); });
         foreach (object _ in Hold(Rest)) yield return null;
         StopEachStep();
 
@@ -1108,11 +1261,12 @@ public static class AiTwoVsTwoSessionValidation
             $"the three plan on grids of their own that share one set of fixed obstacles, found once (found {AiNavGrid.FieldsBuilt} times)");
         // --- Sharing the jobs out (slice 5) ---
         Claim(listWrong == "", $"what each task offers is the best of the ways it lists, each with its job ({(listWrong == "" ? "always" : listWrong)})");
-        Claim(clashSteps == 0,
+        if (level >= 1f) Claim(clashSteps == 0,
             $"blue's two were never on the same job: a goal, a piece, a Toggle, a loader or an opponent ({(clashSteps == 0 ? "watched every step" : $"{clashes} times, first {firstClash}")})");
         Claim(spatWorth == "", $"no AI robot put down a piece worth something on some goal ({(spatWorth == "" ? $"{spat.Values.Sum()} put down in all" : spatWorth)})");
         Claim(longestIdle.Values.Max() <= IdleAtMost, $"no AI robot stood idle for more than {IdleAtMost} s with a job free for it: " +
             string.Join(", ", ais.Select(a => $"{a.Name} {longestIdle[a]:F1} s")));
+        Note($"MEASURED talk at {level}: " + string.Join(", ", blues.Select(a => $"{a.Name} missed {a.Chooser.Talk.Misses} of its teammate's {a.Chooser.Talk.NewJobs} jobs")));
         Note($"MEASURED jobs: blue's two on the same job {clashes} times, {clashSteps * Time.fixedDeltaTime:F1} s in all (first {firstClash}); the teammate bound for " +
              $"the player's goal {atPlayersGoalSteps * Time.fixedDeltaTime:F1} s ({atPlayersGoal}); longest idle with something on offer " +
              string.Join(", ", ais.Select(a => $"{a.Name} {longestIdle[a]:F1} s")) + "; put down what it held " +

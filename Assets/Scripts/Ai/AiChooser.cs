@@ -49,6 +49,13 @@ using static MatchRules;
 //     task asks Taken before it settles on anything, and the two are never on the same job.
 // With you as its teammate there is nothing to share: it keeps off a goal you are at.
 //
+// HOW WELL THE TWO TALK (`communication`, AiTeamTalk, slice 5d). 1: all of the above, on its teammate's real job. Lower:
+// it hears of that job late, and of some never.
+//   - What it has heard is up to date: the best pair, as above.
+//   - It is not: it keeps off the last job it heard of, chooses for itself, and asks its teammate to move for nothing.
+//   - The two can then be on one job. The first to hear sorts it out.
+// 0: neither hears a thing, and each chooses for itself.
+//
 // THE OPPONENTS (AiRivals): a piece one of them is about to take, or a Toggle one of them is at, counts for less. The
 // goal and Toggle tasks ask how much (LessForPiece, LessForToggle) as they read the field.
 [DefaultExecutionOrder(-40)]
@@ -105,6 +112,13 @@ public class AiChooser : MonoBehaviour
     [Tooltip("The task it is doing counts as worth this much more than its offer: 0.3 = 30% more. Stops two tasks worth " +
              "about the same taking turns.")]
     public float keepBonus = 0.3f;
+
+    [Header("Its teammate")]
+    [Tooltip("How well it and its AI teammate share out the jobs. 1: each always knows the other's. Lower: it hears late " +
+             "(up to 4 s) and misses some. 0: each plays for itself. The lower of the two robots' settings counts.")]
+    [Range(0f, 1f)] public float communication = 1f;
+    [Tooltip("Which of its teammate's jobs it misses: the same number, the same ones. 0: different every match.")]
+    public int talkSeed;
 
     [Header("The opponents")]
     [Tooltip("The part taken off a piece's points when an opponent with room for it is nearer and on its way there: 0.5 = " +
@@ -233,13 +247,36 @@ public class AiChooser : MonoBehaviour
     private readonly List<AiAssignment.Way> myWays = new List<AiAssignment.Way>(), theirWays = new List<AiAssignment.Way>();
     private static readonly List<RobotAlliance> AtIt = new List<RobotAlliance>();
 
+    // How well the two talk: the worse of them. What it has heard, below 1.
+    private float Between(AiChooser mate) => Mathf.Clamp01(Mathf.Min(communication, mate.communication));
+    private readonly AiTeamTalk talk = new AiTeamTalk();
+    public AiTeamTalk Talk => talk;
+
+    // Its teammate, if the two talk at all.
+    private AiChooser Partner
+    {
+        get
+        {
+            AiChooser mate = Teammate;
+            return mate != null && Between(mate) > 0f ? mate : null;
+        }
+    }
+
+    // Whether it knows its teammate's real job now.
+    private bool Knows(AiChooser mate) => Between(mate) >= 1f || talk.Knows(mate.Job);
+
+    // Something its teammate is on, as far as it knows. When the two are on one job (it heard too late), neither drops
+    // it for that: the best pair says which one does.
+    private bool TeammateHas(AiChooser mate, object thing) =>
+        Between(mate) >= 1f ? mate.Job.Uses(thing) : talk.Heard.Uses(thing) && !Job.Uses(thing);
+
     // Whether a goal, piece, Toggle, loader or opponent is another robot's of its alliance just now: its teammate's
     // job, the one kept for it, or a goal the player is at. The tasks ask before they settle on one.
     public bool Taken(object thing)
     {
         if (thing == null || State == Phase.Off) return false;
-        AiChooser mate = Teammate;
-        if (mate != null && (mate.Job.Uses(thing) || (Time.time - keptAt <= KeptFor && kept.Uses(thing)))) return true;
+        AiChooser mate = Partner;
+        if (mate != null && (TeammateHas(mate, thing) || (Time.time - keptAt <= KeptFor && kept.Uses(thing)))) return true;
         return thing is GoalStack goal && PlayerAt(goal);
     }
 
@@ -306,11 +343,14 @@ public class AiChooser : MonoBehaviour
 
     // The best pair of jobs for the two of them, and into `open` what this one may choose from: each task's best offer
     // beside its teammate's half of the pair, and not at a goal the player is at. Returns that half, and its task.
-    private AiAssignment.Job Pair(AiChooser mate, out int mateTask)
+    // Not knowing its teammate's job (`knows`), that half is the last job it heard of. Never one that clashes with what
+    // it is on: that may be old news, its teammate gone already, and both would leave the job and take the same next one.
+    private AiAssignment.Job Pair(AiChooser mate, bool knows, out int mateTask)
     {
         AiAssignment.Job theirs = default;
         mateTask = -1;
-        if (mate != null)
+        if (mate != null && !knows) theirs = talk.Heard.Clashes(Job) ? default : talk.Heard;
+        else if (mate != null)
         {
             AiAssignment.BestPair(SideOf(myWays), mate.SideOf(theirWays), out _, out int their);
             if (their >= 0) { theirs = theirWays[their].Job; mateTask = theirWays[their].Task; }
@@ -380,6 +420,7 @@ public class AiChooser : MonoBehaviour
         State = Phase.Choosing;
         kept = default;
         rivals.Begin(us);
+        talk.Begin(talkSeed != 0 ? talkSeed : System.Guid.NewGuid().GetHashCode());
         playerLookedAt = float.NegativeInfinity;
         if (!playing.Contains(this)) playing.Add(this);
         Say($"playing the match for {us}");
@@ -492,6 +533,7 @@ public class AiChooser : MonoBehaviour
     void FixedUpdate()
     {
         if (State == Phase.Choosing) rivals.Look();
+        if (State != Phase.Off && Teammate is AiChooser mate) talk.Listen(mate.Job, Time.time, Between(mate));
         switch (State)
         {
             case Phase.Choosing: Choosing(); break;
@@ -552,8 +594,9 @@ public class AiChooser : MonoBehaviour
 
     private void Decide()
     {
-        AiChooser mate = Teammate;
-        AiAssignment.Job theirs = Pair(mate, out int mateTask);
+        AiChooser mate = Partner;
+        bool knows = mate != null && Knows(mate);
+        AiAssignment.Job theirs = Pair(mate, knows, out int mateTask);
         int best = Choose(open, Doing, keepBonus);
         bool ending = EndOfMatch(out float remaining, out float parkSeconds, out int parkPoints);
         if (ending && ShouldPark(remaining, parkSeconds, parkPoints, best >= 0 ? open[best] : default, parkMargin, arriveWith))
@@ -588,7 +631,7 @@ public class AiChooser : MonoBehaviour
         // on is not its own any more, it starts again.
         bool lost = best >= 0 && best == Doing && !Free(Job, theirs);
         if (best == Doing && !lost) return;
-        if (mate != null && best >= 0 && mate.Doing >= 0 && open[best].Job.Clashes(mate.Job)) mate.GiveWay(open[best].Job, mateTask);
+        if (knows && best >= 0 && mate.Doing >= 0 && open[best].Job.Clashes(mate.Job)) mate.GiveWay(open[best].Job, mateTask);
         if (lost)
         {
             Say($"{TaskNames[Doing]}: choosing again, another robot of ours has what it was on");

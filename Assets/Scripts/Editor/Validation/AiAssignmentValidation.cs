@@ -20,6 +20,8 @@ using Way = AiAssignment.Way;
 //     left is on it.
 //   - An opponent is after a piece only with room for it, moving, on a line over it, and nearer; at a Toggle only near
 //     it, nearer than us, and not parked there. What that takes off is never everything (AiRivals, 5c).
+//   - What a robot has heard of its teammate's job (AiTeamTalk, 5d), against a slow reading of what it was really on:
+//     at 1 exact, at 0 nothing, between late and some missed, both growing as the level drops. The same seed repeats.
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiAssignmentValidation.RunBatchValidate -quit
 public static class AiAssignmentValidation
@@ -42,6 +44,7 @@ public static class AiAssignmentValidation
         Listing(checks, table);
         GoalList(checks, table);
         Rivals(checks, table);
+        Talking(checks, table);
         return checks.Report(Title, table.ToString());
     }
 
@@ -67,6 +70,12 @@ public static class AiAssignmentValidation
         checks.That(new Job { Goal = x, Piece = y }.Clashes(new Job { Goal = x, Loader = y == x ? y : Things[2] }),
             "a trip to a goal clashes with a match load for the same goal");
         checks.That(!new Job { Goal = x, Piece = y }.Clashes(new Job { Goal = Things[2], Piece = Things[3] }), "different goals and pieces do not clash");
+        foreach (var k in kinds)
+            checks.That(k.of(x).Same(k.of(x)) && !k.of(x).Same(k.of(y)) && !k.of(x).Same(default) && !default(Job).Same(k.of(x)),
+                $"two jobs are the same with the same {k.name}, and not with another or none");
+        Job trip = new Job { Goal = x, Piece = y }, carrying = new Job { Goal = x };
+        checks.That(carrying.Within(trip) && !trip.Within(carrying) && !carrying.Same(trip) && default(Job).Within(trip),
+            "a trip whose piece is in the intake is within the trip it was, not the same job");
     }
 
     // A random robot: a few ways over a few things, so clashes are common.
@@ -185,6 +194,86 @@ public static class AiAssignmentValidation
         checks.That(into.Count == 2 && into[0].CarryOn && Mathf.Approximately(into[0].Worth, 1.3f) && !into[1].CarryOn && Mathf.Approximately(into[1].Worth, 1f),
             $"ways: carrying on counts 30% more, another way of the same task does not ({string.Join(", ", into.Select(w => w.Worth))})");
         table.Append($"\nWays: {Trials} random robots, the same task as the chooser alone");
+    }
+
+    // A teammate at work: each job of `jobs` begins at a random moment, sometimes its piece picked up part-way, sometimes
+    // nothing after it. The robot's belief is checked every step against what the teammate was on LateBy before.
+    private static void Talking(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        const float step = 0.01f;
+        const int jobs = 400;
+        string wrong = "", unsure = "", ended = "";
+        int parts = 0;
+        // What it believed at every step, as text; how many new jobs, how many missed, and the longest it took to hear one.
+        string Play(float level, int seed, out int began, out int missed, out float latest)
+        {
+            var rng = new System.Random(11);        // the teammate's match: the same each time
+            var talk = new AiTeamTalk();
+            talk.Begin(seed);
+            var was = new List<(float at, Job job, int trip)>();
+            var believed = new StringBuilder();
+            var trips = new Dictionary<int, bool>();    // whether each trip was heard of
+            began = jobs;
+            latest = 0f;
+            float late = AiTeamTalk.LateBy(level), now = 0f;
+            Job job = default;
+            int waitedFor = 0;
+            for (int n = 0; n < jobs; n++)
+            {
+                job = new Job { Goal = "goal " + n, Piece = "piece " + n };
+                float length = 1f + 9f * (float)rng.NextDouble(), pickup = rng.Next(2) == 0 ? length * 0.5f : float.PositiveInfinity;
+                float gap = rng.Next(2) == 0 ? 6f : 0f;
+                float start = now;
+                was.Add((now, job, n));
+                for (int k = 0; now < start + length + gap; k++, now = start + k * step)
+                {
+                    Job now_ = now >= start + length ? default : now >= start + pickup ? new Job { Goal = job.Goal } : job;
+                    if (!now_.Same(was[was.Count - 1].job)) { was.Add((now, now_, now_.Any ? n : -1)); parts++; }
+                    talk.Listen(now_, now, level);
+                    // The slow way: what it was on `late` ago.
+                    int i = was.Count - 1;
+                    while (i > 0 && now - was[i].at < late) i--;
+                    (float at, Job job, int trip) then = now - was[i].at >= late ? was[i] : (0f, default, -1);
+                    Job says = talk.Heard;
+                    if (then.trip < 0 ? says.Any : says.Any && !says.Same(then.job)) wrong = wrong != "" ? wrong : $"level {level}, {now:F2} s: hears [{says.Goal}, {says.Piece}], it was on [{then.job.Goal}, {then.job.Piece}]";
+                    if (then.trip >= 0)
+                    {
+                        if (!trips.TryGetValue(then.trip, out bool told)) { trips[then.trip] = says.Any; if (says.Any) latest = Mathf.Max(latest, now - was[i].at); }
+                        else if (told != says.Any && wrong == "") wrong = $"level {level}, {now:F2} s: trip {then.trip} {(told ? "heard of, then not" : "missed, then heard of")}";
+                    }
+                    if (talk.Knows(now_) != (says.Same(now_) && !(then.trip >= 0 && !says.Any)) && unsure == "") unsure = $"level {level}, {now:F2} s";
+                    if (now >= start + length + late + step && !(talk.Knows(default) && !says.Any) && ended == "") ended = $"level {level}, {now:F2} s";
+                    believed.Append(says.Goal ?? "-").Append(says.Piece ?? "-");
+                    waitedFor++;
+                }
+            }
+            missed = trips.Values.Count(t => !t);
+            if ((talk.NewJobs != jobs || talk.Misses < missed) && wrong == "") wrong = $"level {level}: counts {talk.NewJobs} jobs and {talk.Misses} missed; {jobs} and {missed}";
+            return believed.ToString();
+        }
+
+        float lateWas = -1f;
+        int missedWas = -1;
+        foreach (float level in new[] { 1f, 0.75f, 0.5f, 0.25f, 0f })
+        {
+            string one = Play(level, 5, out int began, out int missed, out float latest), again = Play(level, 5, out _, out _, out _), other = Play(level, 6, out _, out _, out _);
+            // A trip shorter than the news of it is still heard, late. Of 400, the share missed is within 0.1 of the chance.
+            float share = missed / (float)began;
+            checks.That(one == again, $"talk at {level}: the same seed should hear the same words");
+            checks.That(level == 1f || level == 0f ? one == other : one != other, $"talk at {level}: another seed should {(level == 1f || level == 0f ? "change nothing" : "miss other jobs")}");
+            checks.That(level == 1f ? missed == 0 && latest == 0f : level == 0f ? missed == began :
+                        Mathf.Abs(share - (1f - level)) < 0.1f && Mathf.Abs(latest - AiTeamTalk.LatestNews * (1f - level)) < 0.02f,
+                $"talk at {level}: missed {missed} of {began}, heard the rest {latest:F2} s late at the most");
+            checks.That(missed > missedWas && (level == 0f || latest > lateWas), $"talk at {level}: later, and more missed, than at the level above ({missed} after {missedWas}; {latest:F2} s after {lateWas:F2})");
+            missedWas = missed;
+            lateWas = latest;
+            table.Append($"\nTalk at {level}: missed {missed} of {began} jobs, heard the rest {latest:F2} s late");
+        }
+        checks.That(wrong == "", $"talk: it only ever believes the job its teammate was on that long before, or nothing for one it missed ({wrong})");
+        checks.That(unsure == "", $"talk: it knows its teammate's job when that is the one it heard, and not when it missed it or news is on the way ({unsure})");
+        checks.That(ended == "", $"talk: a job over is always heard of ({ended})");
+        checks.That(parts > jobs, $"talk: the trials should often have a piece picked up part-way or a job end ({parts})");
+        checks.That(AiTeamTalk.LateBy(2f) == 0f && AiTeamTalk.MissChance(-1f) == 1f, "talk: a level out of range counts as the nearest end");
     }
 
     // The opponents, by hand. One at the origin, the piece 10 along x, this robot 12 from the piece.

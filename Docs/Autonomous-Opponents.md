@@ -45,11 +45,11 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - To see why it does what it does: keep its spawner selected while playing.
   - A field with a test spawner gets no line-up from the game: only the robots the menu added. Skills switches any AI robot off.
   - Never save a field scene with one in it: a saved spawner ships in the game.
-- **Two AI robots of one alliance share out the jobs (slice 5, 5a to 5c, 12-29).**
+- **Two AI robots of one alliance share out the jobs (slice 5, 5a to 5d, 12-29).**
   - The two never do the same job. The best pair of jobs wins, and one moves over if its job is better done by the other.
   - Your red teammate keeps off a goal you are standing at.
   - A piece an opponent is about to take, or a Toggle one is at, counts half (5c).
-  - Still to come: the Communication setting (5d).
+  - `communication` on `AiChooser`, 0 to 1, sets how well the two talk (5d). It is 1 for every robot until the difficulty menu (slice 7).
 - **The phone has never run more than one robot.** Slice 1f was never measured.
   - The lite field is out of the game, so every phone run is now on the full field.
 - **Known AI problems, parked** (Connor 12-26: "i think later on in the plan it will get fixed"). Each with where it gets fixed:
@@ -1485,11 +1485,11 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - Its teammate is a row filled with what it BELIEVES the teammate will do.
 - Hard (comm = 1): the teammate row holds the true task.
   - Both compute the same joint assignment and never double up.
-- Medium: the teammate row is a delayed, noisy guess made from watching the teammate move.
-  - A don't-duplicate penalty scales with comm.
+- Medium, as built (5d, Connor 12-28): the teammate's real job, told late and sometimes missed.
+  - A guess made from watching the teammate move waits for slice 6.
 - Easy (comm = 0): no teammate row.
   - Each robot picks the best task for itself; they can chase the same cup.
-  - This is how every AI robot plays today: each chooser is on its own.
+  - Built in 5d. The default is 1.
 - Medium's guess from watching has the same trap as the ally's: a robot driving round something looks as if it heads somewhere else.
 
 ## Other knobs (proposed — to cut or keep)
@@ -1735,7 +1735,22 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - 4 matches, red to blue: 63-36, 30-66, 18-86, 28-60. Blue's two on the same job 0 s in all four.
         - The best piece or Toggle was discounted at only some looks, mostly Toggles. No change in play is proven from this.
         - In match 1 Blue 2 lost its preload: worth 10 when it set off, nothing on any goal when it got there, so it put it down. Why the goal changed was not looked at.
-   4. 5d: the Communication setting.
+   4. ✅ 5d: the Communication setting (12-29).
+      - `AiChooser.communication`, 0 to 1, default 1. The lower of the two robots' settings counts.
+      - `AiTeamTalk` holds what a robot has heard. It is always a job its teammate really had.
+      - 1: as in 5b. Lower: heard late (4 s times what is missing from 1), and missed with that same chance. So 0.5 is 2 s late, half missed.
+      - 0: each robot plays for itself, as before slice 5. Keeping off the player's goal does not depend on it.
+      - What it heard is up to date: the best pair, as at 1. Not up to date: it keeps off the last job it heard of, and asks its teammate to move for nothing.
+      - Two on one job: neither drops it on old news. If both did, both would take the same next job (seen in the first run, fixed).
+      - `talkSeed`: the same number misses the same jobs. 0, the default, is different every match.
+      - The 4 s is a guess, not tuned.
+      - One match each, red to blue. Too few to say how much harder 1 is than 0:
+        - 1: 38-58, blue's two on the same job 0 s, all preloads scored.
+        - 0.5: 38-46, same job 6.7 s, Blue 2 lost its preload.
+        - 0: 10-48, same job 24.1 s, Blue 2 lost its preload.
+      - Checks: 32 new edit checks, and the new session `AiTwoVsTwoSession.RunBatchTalk` (10 claims, made-up tasks).
+        - Broken versions: 18 of 19 of the arithmetic caught, and all 6 of the live code. The one left only matters if the setting is raised during a match.
+        - `RunBatch -aiTalk 0.5` plays the 2v2 at a lower setting. The same job for both is then noted, not claimed.
    5. 5e: the full suite.
    - Replaces each robot's own pick (`AiChooser`). Slots: each trip, Toggle, loader and opponent; one robot at a goal at a time.
    - Prices allow for the other robots (an opponent nearer, a teammate already going).
