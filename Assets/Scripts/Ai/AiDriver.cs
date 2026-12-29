@@ -402,6 +402,15 @@ public class AiDriver : MonoBehaviour
         return grid;
     }
 
+    // The field a robot of this size drives on, only what is fixed, nothing priced: the caller's own to keep. Null when
+    // there are no walls to find it by.
+    public AiNavGrid FieldGrid()
+    {
+        if (motor == null || root == null) return null;
+        Measure();
+        return AiNavGrid.OfField(HalfWidth + clearance, cellSize, BandBottom, BandTop);
+    }
+
     // How far out from the middle of its wheels a corner of the robot swings as it turns on the spot.
     public float TurnRadius
     {

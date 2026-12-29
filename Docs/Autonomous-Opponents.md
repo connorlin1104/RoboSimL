@@ -69,7 +69,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Red stops short of blue each time, backs off 3 times, then stops for good (`Stuck`) after 17 s. It never reaches the zone, so the claim (blue lets go there, SG13) is not tried.
     - It turns on the start. The suite's start gave it 7 times out of 7. Red setting off 0.1, 0.3 or 0.6 s later: passed, 3 of 3.
     - Slice 5 did not change the driver or how a robot blocks. Slice 4's code was not run from this same start, so "older than slice 5" is likely, not proven.
-    - → Connor's call: make the driver go wider round a robot that keeps holding it, or leave it for slice 6.
+    - Connor 12-29: fine as it is, move on to slice 6. So it stays, and `AiChooserSession` may stay red.
   - **Two floor-pickup trials fail** (`AiGoalTaskSession`, red since 12-24):
     - a cup pushed 1.01 before the intake had it (limit 1.00);
     - no room to back off.
@@ -91,7 +91,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Next: slice 6** (the AI ally working around you; see Build order). Slice 5 is done (12-29).
+- **Now: slice 6** (the AI ally working around you; see Build order). 6a is built, next 6b. Slice 5 is done (12-29).
   - Slice 5's full suite (5e, 12-29, on `33cc13f`): 82 of 93 pass, 11 red.
     - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` and `AiGoalTaskSession`, 1 claim each.
     - `AiTwoVsTwoSession` passed. It can still go red by chance, on a lost preload.
@@ -106,7 +106,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
-  - Everything: `Tools/validate-all.sh`, 93 entries, a few hours.
+  - Everything: `Tools/validate-all.sh`, 96 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
   - Expected reds (12-29): 11.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
@@ -1770,6 +1770,25 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
    - Prices allow for the other robots (an opponent nearer, a teammate already going).
    - Could go before slice 4: the Editor's 2v2 already has four robots to build it on.
 6. AI ally working around the human.
+   - Connor's choices (12-29):
+     - You and the ally want the same thing: always left to you, even if it is already on its way.
+     - You drive at it: it moves aside, but not in the middle of scoring, loading or a Toggle.
+     - A short word for its job on its name plate. The ally only.
+   1. ✅ 6a: guessing what you are going for (12-29). Nothing plays differently yet.
+      - `AiPlayerGuess` watches a robot drive. Twice a second it gives each goal, piece, Toggle and loader a chance; they add up to 1.
+        - What counts: how far out of its way the last 1 and 3 seconds went, how near the thing is, whether it moves toward it, and whether it stands with its front or back to it.
+        - Each kind of thing counts alike, so 60 loose pieces do not outvote 4 Toggles.
+        - What it holds rules things out. Parked 3 s, it is after nothing.
+      - Chances, and not one guess as planned: early in a drive too many things lie the same way.
+        - One thing at 50% or more is "sure". 6b leaves that to you, and counts the others for less by their chance.
+      - Measured on robots, whose real target is known. Six runs, five of them on starts it was not fitted on:
+        - Sure at about 1 look in 8, and right 184 times of 239 (77%). Single runs: 62 to 88%. The same seed does not repeat exactly.
+        - The real thing gets 3 to 14 times the chance of knowing nothing.
+        - It mixes up pieces with the loader beside them, and a goal with the Toggle beside it.
+      - A robot is not a person. The real test is Connor's own drive, logged in 6b.
+      - One look takes up to 10 to 15 ms (one of 51 ms seen). To bring down, or take turns, in 6b.
+      - Checks: `AiPlayerGuessValidation`: 14 edit checks, and the sessions `RunBatch` (4 claims, real AI play) and `RunBatchTrips` (7 claims, known trips).
+        - Broken on purpose: 15 of the arithmetic and the parked rule, all caught.
 7. Other knobs + presets + settings UI.
 8. 🔨 Headless self-play runner → SPSA tuning.
 9. Autonomous (the 15 s period is built, 12-26, as driver control):
