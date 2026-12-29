@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -39,11 +40,14 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //     in the other alliance's Load Zone longer than passing through; the red teammate never took a load from the
 //     player's loader.
 //   - No AI robot set off for the Midfield before its drive there plus arriveWith (Connor 12-24: only the last 2-3 s).
+//   - Blue's two are never on the same job, watched every physics step; what a task offers is the best of the ways it
+//     lists; nobody puts down a piece worth something, or stands idle with a job free for it (slice 5).
 //   - No robot tipped over or left the field.
 // Notes the score, what each did, and what asking cost each chooser (three of them share every physics step).
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiTwoVsTwoSessionValidation.RunBatchValidate -quit
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiTwoVsTwoSessionValidation.RunBatch [-aiPlayOut <file>]
+//         (or .RunBatchAtGoal: the player at a red goal, which its teammate keeps off)
 //
 // Exit code 0 only if every claim held. The Play half has no menu item, on purpose (it exits the editor). Scenes are
 // opened and never saved.
@@ -68,6 +72,7 @@ public static class AiTwoVsTwoSessionValidation
     private const float PlateFacing = 1f;     // degrees off the camera's own turn
     private static float startedAt;
     private const int AskedAtLeast = 10;        // a chooser that is never held off asks 3.5 times a second
+    private const float IdleAtMost = 3f;        // seconds: a look (2) and its turns to ask
     private const float WaitedAtMost = 1.5f;    // three turns, in frames as long as this machine's slowest (0.33 s)
 
     // ---- Edit mode -----------------------------------------------------------------------------
@@ -317,7 +322,11 @@ public static class AiTwoVsTwoSessionValidation
 
     // ---- The Play session ----------------------------------------------------------------------
 
-    static AiTwoVsTwoSessionValidation() => Register(Name, Session, () => RestoreSelectedModel(Name), 2700);
+    static AiTwoVsTwoSessionValidation()
+    {
+        Register(Name, Session, () => RestoreSelectedModel(Name), 2700);
+        Register(AtGoalName, AtGoalSession, () => RestoreSelectedModel(AtGoalName), 2700);
+    }
 
     public static void RunBatch()
     {
@@ -328,6 +337,162 @@ public static class AiTwoVsTwoSessionValidation
         PlayerIntoLoadZone(scene, spawners);
         GiveThePlayer(Name, AddTestAiRobot.AiPrefabPath);
         Begin(Name, preload: true);
+    }
+
+    // A SECOND SESSION: the player's robot parked at a red goal, holding its pin, as if about to score. The red teammate
+    // is offered that goal and never goes for it (slice 5, Connor 12-28: "keep off your goal"). First, set up by the
+    // test, what a match seldom brings about: a pin worth something only on a goal that is taken, and a goal task
+    // choosing for itself while its teammate is on its way to score.
+    private const string AtGoalName = "AiTeammateSessionValidation";
+    private const string PlayersGoal = "GoalRedSouth";
+    private const float AtGoalSeconds = 60f, StandsOff = 5.5f;   // v3 lines up to score 5.3 out
+    public static void RunBatchAtGoal()
+    {
+        RequireBatchMode(AtGoalName);
+        Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
+        List<AiRobotSpawner> spawners = AddTestAiRobot.AddTwoVsTwo(scene, out List<string> problems);
+        if (problems.Count > 0) throw new InvalidOperationException("No clear spot: " + string.Join("; ", problems));
+        RobotSpawner player = AddTestAiRobot.FindPlayerSpawner(scene);
+        var so = new SerializedObject(player);
+        Vector3 was = so.FindProperty("spawnPosition").vector3Value, euler = so.FindProperty("spawnEuler").vector3Value;
+        GameObject v3 = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
+        GoalStack goal = Object.FindObjectsByType<GoalStack>(FindObjectsSortMode.None).First(g => g.name == PlayersGoal);
+        Vector3 goalAt = FieldLayout.PositionOf(goal), away = PlayRobot.FieldCentre() - goalAt;
+        away.y = 0f;
+        var taken = spawners.Select(sp =>
+        {
+            var o = new SerializedObject(sp);
+            return AddTestAiRobot.PlacedFootprint(v3, o.FindProperty("spawnPosition").vector3Value, o.FindProperty("spawnEuler").vector3Value, player);
+        }).ToList();
+        Vector3 ask = goalAt + away.normalized * StandsOff;
+        Vector3 at = MatchLineup.ClearSpot(MatchLineup.SizeOf(v3, euler), new Vector3(ask.x, was.y, ask.z), player, taken, out _, out string problem);
+        if (problem != null) throw new InvalidOperationException($"No clear spot for the player by {PlayersGoal}: {problem}");
+        so.FindProperty("spawnPosition").vector3Value = at;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        GiveThePlayer(AtGoalName, AddTestAiRobot.AiPrefabPath);
+        Begin(AtGoalName, preload: true);
+    }
+
+    // A chooser that counts as playing, so its tasks may ask it what is taken, and never asks or switches them itself.
+    private static void Quiet(AiChooser chooser)
+    {
+        chooser.Begin();
+        var pricedAt = (float[])typeof(AiChooser).GetField("pricedAt", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(chooser);
+        for (int i = 0; i < pricedAt.Length; i++) pricedAt[i] = float.PositiveInfinity;
+    }
+
+    private static MethodInfo Private(Type type, string method) => type.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic);
+
+    // Turns a quadrant's Toggle on, a face at a time as a strike does, until it is set to `colour`.
+    private static IEnumerable Turn(FieldLayout.Quadrant quadrant, FieldColour colour)
+    {
+        Rigidbody body = quadrant.Toggle.GetComponent<Rigidbody>();
+        Vector3 axis = (quadrant.Toggle.transform.rotation * quadrant.Toggle.GetComponent<HingeJoint>().axis).normalized;
+        for (int n = 0; n < 3 && quadrant.ToggleColour != colour; n++)
+        {
+            body.WakeUp();
+            body.angularVelocity = axis * 30f;      // rad/s: the catch stops it one face on (RollerSnap)
+            float from = Time.time;
+            while ((Time.time - from < 0.3f || !quadrant.Toggle.Seated) && Time.time - from < 3f) yield return null;
+        }
+    }
+
+    private static IEnumerator AtGoalSession()
+    {
+        KeepTheGameRunning();
+        Doing = "settling";
+        foreach (object _ in Hold(Rest)) yield return null;
+        AiChooser mate = AllChoosers().FirstOrDefault(c => RobotAlliance.Of(c) == Alliance.Red);
+        RobotAlliance player = Object.FindObjectsByType<RobotAlliance>(FindObjectsSortMode.None).FirstOrDefault(r => r.Alliance == Alliance.Red && r.GetComponentInChildren<AiRobot>() == null);
+        GoalStack goal = Object.FindObjectsByType<GoalStack>(FindObjectsSortMode.None).FirstOrDefault(g => g.name == PlayersGoal);
+        Claim(mate != null && player != null && goal != null, "a red teammate, the player's robot and " + PlayersGoal);
+        if (mate == null || player == null || goal == null) yield break;
+        float off = (MiddleOf(player.gameObject) - Flat(FieldLayout.PositionOf(goal))).magnitude;
+
+        // --- Set up by the test: that goal's Toggle red, blue's nearest goal's Toggle blue, so each pin is worth something there.
+        foreach (AiChooser c in AllChoosers()) c.Stop();
+        FieldLayout.TryBuild(out FieldLayout layout);
+        GoalStack blueGoal = Object.FindObjectsByType<GoalStack>(FindObjectsSortMode.None).FirstOrDefault(g => g.name == "GoalBlueEast");
+        foreach (object _ in Turn(layout.QuadrantAt(FieldLayout.PositionOf(goal)), FieldColour.Red)) yield return null;
+        foreach (object _ in Turn(layout.QuadrantAt(FieldLayout.PositionOf(blueGoal)), FieldColour.Blue)) yield return null;
+        Claim(layout.YellowOwner(goal) == Alliance.Red && layout.YellowOwner(blueGoal) == Alliance.Blue,
+            $"the test set the Toggles: {PlayersGoal}'s yellow is {layout.YellowOwner(goal)}'s, {blueGoal.name}'s {layout.YellowOwner(blueGoal)}'s");
+
+        // Its goal task alone, no other goal open to it that its pin scores on: it keeps hold of the pin and waits.
+        Doing = "keeping hold";
+        AiGoalTask mateGoal = mate.GetComponent<AiGoalTask>();
+        Quiet(mate);
+        mateGoal.forgetSeconds = 1000f;
+        foreach (GoalStack g in layout.QuadrantAt(FieldLayout.PositionOf(goal)).Goals)
+            if (g != goal) Private(typeof(AiGoalTask), "LeaveAlone").Invoke(mateGoal, new object[] { g, FieldLayout.PositionOf(g) });
+        mateGoal.Begin(false);
+        float asked = Time.time;
+        bool atIt = false, putDown = false;
+        EachStep(() =>
+        {
+            atIt |= ReferenceEquals(mateGoal.Job.Goal, goal);
+            putDown |= mateGoal.State == AiGoalTask.TaskState.Emptying;
+        });
+        while (mateGoal.State != AiGoalTask.TaskState.Waiting && !putDown && Time.time - asked < 15f) yield return null;
+        StopEachStep();
+        Rigidbody pin = mate.GetComponentInParent<MatchPreload>()?.Pin;
+        Claim(mateGoal.State == AiGoalTask.TaskState.Waiting && !putDown && !atIt && HoldsAnywhere(mate.gameObject, pin),
+            $"its pin worth something only on the player's goal, the teammate keeps hold of it and waits ({mateGoal.State}, " +
+            $"{(HoldsAnywhere(mate.gameObject, pin) ? "holding it" : "NOT holding it")}{(atIt ? ", WENT there" : "")}: {mateGoal.Log.LastOrDefault()})");
+        mateGoal.Stop();
+        mate.Stop();
+
+        // One blue robot going to score; the other's goal task, choosing for itself, takes no goal the first is on.
+        Doing = "one goal each";
+        AiChooser[] blues = AllChoosers().Where(c => RobotAlliance.Of(c) == Alliance.Blue).ToArray();
+        blues[0].Begin();
+        asked = Time.time;
+        while (blues[0].Job.Goal == null && Time.time - asked < 5f) yield return null;
+        string first = (blues[0].Job.Goal as GoalStack)?.name;
+        AiGoalTask second = blues[1].GetComponent<AiGoalTask>();
+        Quiet(blues[1]);
+        string both = "";
+        EachStep(() =>
+        {
+            if (both == "" && blues[0].Job.Clashes(second.Job)) both = $"{Time.time - asked:F1} s: {(second.Job.Goal as GoalStack)?.name}";
+        });
+        second.Begin(false);
+        asked = Time.time;
+        string[] went2 = { "" };
+        while (blues[0].Job.Goal != null && Time.time - asked < 12f)
+        {
+            if (second.Job.Goal is GoalStack to && !went2[0].Contains(to.name)) went2[0] += to.name + " ";
+            yield return null;
+        }
+        StopEachStep();
+        Claim(first != null && both == "",
+            $"one blue robot on its way to score on {first ?? "nothing"}, the other never took its job ({(both == "" ? $"it went for {went2[0]}then {second.State}" : both)})");
+        second.Stop();
+        blues[1].Stop();
+        foreach (AiChooser c in AllChoosers()) { c.Stop(); c.Begin(); }
+
+        Doing = "the player at a goal";
+        Object.FindAnyObjectByType<MatchClock>()?.StartMatch(AtGoalSeconds);
+        AiChooser.ITask[] tasks = { mate.GetComponent<AiGoalTask>(), mate.GetComponent<AiToggleTask>(), mate.GetComponent<AiLoadTask>(), mate.GetComponent<AiBlockTask>() };
+        string went = "";
+        int offered = 0, priced = 0, otherGoals = 0;
+        object lastGoal = null;
+        float started = Time.time;
+        EachStep(() =>
+        {
+            object bound = mate.Job.Goal;
+            if (ReferenceEquals(bound, goal) && went == "") went = $"{Time.time - started:F1} s, {mate.DoingName}";
+            if (bound != null && !ReferenceEquals(bound, lastGoal) && !ReferenceEquals(bound, goal)) otherGoals++;
+            lastGoal = bound;
+            if (mate.Prices == priced) return;
+            priced = mate.Prices;
+            if (tasks.Any(t => t.Ways.Any(w => w.Any && ReferenceEquals(w.Job.Goal, goal)))) offered++;
+        });
+        while (Time.time - started < AtGoalSeconds - 1f) yield return null;
+        StopEachStep();
+        Claim(offered > 0, $"the player stands {off:F1} from {PlayersGoal}, and that goal is worth something to its teammate (at {offered} askings of {priced})");
+        Claim(went == "", $"the teammate never went for the goal the player is at ({(went == "" ? "it did not" : went)}); it went for another {otherGoals} times");
+        foreach (string line in mate.Log) Note(line);
     }
 
     // The player's robot starts in front of the red loader nearest it, in that loader's Load Zone, as if matchloading
@@ -602,7 +767,7 @@ public static class AiTwoVsTwoSessionValidation
         Ai[] blues = ais.Where(a => a.Alliance == Alliance.Blue).ToArray();
         Ai mate = ais.First(a => a.Alliance == Alliance.Red);
         int clashSteps = 0, atPlayersGoalSteps = 0;
-        string firstClash = "", listWrong = "", atPlayersGoal = "";
+        string firstClash = "", spatWorth = "", listWrong = "", atPlayersGoal = "";
         bool clashing = false;
         int clashes = 0;
         var idleSince = new Dictionary<Ai, float>();
@@ -610,6 +775,28 @@ public static class AiTwoVsTwoSessionValidation
         var spat = ais.ToDictionary(a => a, _ => 0);
         var wasEmptying = new HashSet<Ai>();
         var pricesRead = new Dictionary<Ai, int>();
+        FieldLayout.TryBuild(out FieldLayout worthLayout);
+        // Where what the robot holds would score as it lies in the scoring intake, by the scoreboard's sums, whoever is on
+        // that goal: "" for nowhere. Never the task's own Price: asking it changes what its chooser reads.
+        string WorthPuttingOn(Ai a)
+        {
+            var driver = a.Robot.GetComponent<AiDriver>();
+            var holds = new List<Rigidbody>();
+            AiScore.ScoringIntake(a.Robot).HeldPieces(holds);
+            if (holds.Count == 0) return "";
+            Vector3 down = -new Vector3(driver.Forward.x, 0f, driver.Forward.y);
+            var lands = new List<MatchRules.StackPiece>();
+            foreach (Rigidbody p in holds) if (PieceHalves.TryStackPiece(p, down, out MatchRules.StackPiece read)) lands.Add(read);
+            var stack = new List<MatchRules.StackPiece>();
+            foreach (GoalStack g in goals)
+            {
+                if (!AiGoalValue.MayScoreOn(g.name, a.Alliance) || a.Goal.IsLeftAlone(g, FieldLayout.PositionOf(g)) || !g.TryGetSeat(holds[0], out _)) continue;
+                PieceHalves.ReadGoal(g, stack);
+                int net = AiGoalValue.OfAdding(stack, lands, worthLayout.YellowOwner(g), a.Alliance).Net;
+                if (net > 0) return $"{Time.time - startedAt:F1} s: {a.Name}, {holds[0].name} worth {net} on {g.name}";
+            }
+            return "";
+        }
         AiAssignment.Job JobOf(Ai a) => a.Chooser.Doing >= 0 ? a.Tasks[a.Chooser.Doing].Job : default;
         string Named(AiAssignment.Job j) => string.Join(", ", new[] { j.Goal, j.Piece, j.Also, j.Toggle, j.Loader, j.Opponent }
             .OfType<Object>().Where(o => o != null).Select(o => o.name));
@@ -634,7 +821,7 @@ public static class AiTwoVsTwoSessionValidation
             foreach (Ai a in ais)
             {
                 // Standing with nothing on while some task offers something.
-                bool idle = a.Chooser.State == AiChooser.Phase.Choosing && !a.Chooser.Readying && !JobOf(a).Any && a.Chooser.Offers.Any(o => o.Any);
+                bool idle = a.Chooser.State == AiChooser.Phase.Choosing && !a.Chooser.Readying && !JobOf(a).Any && a.Chooser.Open.Any(o => o.Any);
                 if (!idle) idleSince.Remove(a);
                 else
                 {
@@ -642,7 +829,11 @@ public static class AiTwoVsTwoSessionValidation
                     longestIdle[a] = Mathf.Max(longestIdle[a], Time.time - idleSince[a]);
                 }
                 bool emptying = a.Goal.State == AiGoalTask.TaskState.Emptying;
-                if (emptying && wasEmptying.Add(a)) spat[a]++;
+                if (emptying && wasEmptying.Add(a))
+                {
+                    spat[a]++;
+                    if (spatWorth == "") spatWorth = WorthPuttingOn(a);
+                }
                 if (!emptying) wasEmptying.Remove(a);
                 // What a task offers is the best of the ways it lists, each with a job.
                 pricesRead.TryGetValue(a, out int had);
@@ -742,7 +933,8 @@ public static class AiTwoVsTwoSessionValidation
                 for (; a.Noted < a.Chooser.Log.Count; a.Noted++) Note($"{a.Name}: {a.Chooser.Log[a.Noted]}");
                 // The goal task's say on scoring, missing and changing its mind (its log is kept short, so by text).
                 foreach (string line in a.Goal.Log)
-                    if ((line.Contains("scored ") || line.Contains("on the way there") || line.Contains("Missed") || line.Contains("OffTarget")) &&
+                    if ((line.Contains("scored ") || line.Contains("on the way there") || line.Contains("Missed") || line.Contains("OffTarget") ||
+                         line.Contains("putting down") || line.Contains("it will land") || line.Contains("another robot of ours")) &&
                         a.GoalNoted.Add(line))
                         Note($"{a.Name}, goal task: {line}");
             }
@@ -764,6 +956,11 @@ public static class AiTwoVsTwoSessionValidation
             $"the three plan on grids of their own that share one set of fixed obstacles, found once (found {AiNavGrid.FieldsBuilt} times)");
         // --- Sharing the jobs out (slice 5) ---
         Claim(listWrong == "", $"what each task offers is the best of the ways it lists, each with its job ({(listWrong == "" ? "always" : listWrong)})");
+        Claim(clashSteps == 0,
+            $"blue's two were never on the same job: a goal, a piece, a Toggle, a loader or an opponent ({(clashSteps == 0 ? "watched every step" : $"{clashes} times, first {firstClash}")})");
+        Claim(spatWorth == "", $"no AI robot put down a piece worth something on some goal ({(spatWorth == "" ? $"{spat.Values.Sum()} put down in all" : spatWorth)})");
+        Claim(longestIdle.Values.Max() <= IdleAtMost, $"no AI robot stood idle for more than {IdleAtMost} s with a job free for it: " +
+            string.Join(", ", ais.Select(a => $"{a.Name} {longestIdle[a]:F1} s")));
         Note($"MEASURED jobs: blue's two on the same job {clashes} times, {clashSteps * Time.fixedDeltaTime:F1} s in all (first {firstClash}); the teammate bound for " +
              $"the player's goal {atPlayersGoalSteps * Time.fixedDeltaTime:F1} s ({atPlayersGoal}); longest idle with something on offer " +
              string.Join(", ", ais.Select(a => $"{a.Name} {longestIdle[a]:F1} s")) + "; put down what it held " +

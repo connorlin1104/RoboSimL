@@ -152,6 +152,7 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
     private const float BackOffSlack = 2f;          // seconds backing off may take beyond its distance at backOffSpeed
 
     private AiDriver driver;
+    private AiChooser chooser;
     private AiPickup picker;
     private AiScore scorer;
     private FieldLayout layout;
@@ -272,6 +273,7 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
         if (driver == null) driver = GetComponent<AiDriver>();
         if (picker == null) picker = GetComponent<AiPickup>();
         if (scorer == null) scorer = GetComponent<AiScore>();
+        if (chooser == null) chooser = GetComponent<AiChooser>();
         us = RobotAlliance.Of(this);
         if (driver == null || us == Alliance.None) return false;
         return layout != null || FieldLayout.TryBuild(out layout);
@@ -344,6 +346,8 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
         }
 
         ReadToggles();
+        for (int i = 0; i < options.Count; i++)     // not one another robot of ours has
+            if (chooser != null && chooser.Taken(quadrants[i].Toggle)) { Option o2 = options[i]; o2.LeftAlone = true; options[i] = o2; }
         int best = Choose(options);
         if (best < 0) { Wait("no Toggle is worth a trip"); return; }
         quadrant = quadrants[best];

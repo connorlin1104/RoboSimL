@@ -255,7 +255,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         AiGoalChoice.Choice choice;
         if (held.Count > 0)
         {
-            if (!ChooseForHeld(out choice)) return AiChooser.Offer.Nothing("what it holds is worth nothing on any goal it may use");
+            if (!ChooseForHeld(out choice, false)) return AiChooser.Offer.Nothing("what it holds is worth nothing on any goal it may use");
             ListWays(0);
             return OfferOf(choice);
         }
@@ -342,6 +342,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         if (driver == null) driver = GetComponent<AiDriver>();
         if (picker == null) picker = GetComponent<AiPickup>();
         if (scorer == null) scorer = GetComponent<AiScore>();
+        if (chooser == null) chooser = GetComponent<AiChooser>();
         if (floorIntake == null) floorIntake = AiPickup.FloorIntake(gameObject);
         if (scoringIntake == null) scoringIntake = AiScore.ScoringIntake(gameObject);
         if (driver == null || picker == null || scorer == null || floorIntake == null || scoringIntake == null) return false;
@@ -402,6 +403,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         if (held.Count > 0) { ScoreHeld(); return; }
 
         ReadField(-1);
+        LeaveTaken();
         if (!AiGoalChoice.Choose(pieceData, goalData, toGoal, Costs, us, -1, false, out AiGoalChoice.Choice choice))
         {
             Wait("nothing on the floor is worth a trip");
@@ -513,14 +515,22 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         GoalStack goal = null;
         if (read)
         {
-            if (!ChooseGoalForHeld(out goal)) { StartEmptying("worth nothing on any goal it may use"); return; }
+            if (!ChooseGoalForHeld(out goal))
+            {
+                if (goalTaken) Wait(GoalTaken); else StartEmptying("worth nothing on any goal it may use");
+                return;
+            }
         }
         else if (Piece == chosen && Goal != null && Goal.TryGetSeat(Piece, out _))
             goal = Goal;
         else
             goal = AnyGoalFor(Piece);
         chosen = null;      // from here on the goal is chosen again for what it holds
-        if (goal == null) { StartEmptying("it goes on no goal it may use"); return; }
+        if (goal == null)
+        {
+            if (goalTaken) Wait(GoalTaken); else StartEmptying("it goes on no goal it may use");
+            return;
+        }
         Goal = goal;
 
         if (BackOffFrom(FieldLayout.PositionOf(goal), driver.TurnRadius + turnMargin + GoalRadius, TaskState.Scoring)) return;
@@ -547,7 +557,12 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         if (!regoaled && scorer.State != AiScore.ScoreState.HandingOver && scorer.Busy)
         {
             regoaled = true;
-            if (!ChooseGoalForHeld(out GoalStack goal)) { scorer.Cancel(); StartEmptying("worth nothing on any goal it may use, now it can see which way up it will land"); return; }
+            if (!ChooseGoalForHeld(out GoalStack goal))
+            {
+                scorer.Cancel();
+                if (goalTaken) Wait(GoalTaken); else StartEmptying("worth nothing on any goal it may use, now it can see which way up it will land");
+                return;
+            }
             if (goal != Goal)
             {
                 Say($"it will land {Describe(LandsAs)}: {goal.name} instead of {Goal.name}");
@@ -605,7 +620,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         goal = null;
         held.Clear();
         scoringIntake.HeldPieces(held);
-        if (!ChooseForHeld(out AiGoalChoice.Choice choice)) return false;
+        if (!ChooseForHeld(out AiGoalChoice.Choice choice, true)) return false;
         goal = goals[choice.Goal];
         LandsAs = choice.LandsAs;
         Points = choice.Points;
@@ -613,10 +628,13 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
     }
 
     // The best goal for `held` (filled by the caller), read the way the scoring intake lands it: the end
-    // ahead lands down. Changes nothing it has decided.
-    private bool ChooseForHeld(out AiGoalChoice.Choice choice)
+    // ahead lands down. Changes nothing it has decided. `leaveTaken`: not a goal another robot of ours is on (Taken).
+    // False with goalTaken set: it is worth something, but only on such a goal. It keeps hold of it until that is free,
+    // sooner than put it where it is worth nothing.
+    private bool ChooseForHeld(out AiGoalChoice.Choice choice, bool leaveTaken)
     {
         choice = default;
+        goalTaken = false;
         if (held.Count == 0) return false;
         Vector3 down = -new Vector3(driver.Forward.x, 0f, driver.Forward.y);
         if (!PieceHalves.TryStackPiece(held[0], down, out StackPiece first)) return false;
@@ -625,8 +643,40 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
 
         ReadField(0, new AiGoalChoice.Piece { Read = first, Held = true, HasThen = hasThen, Then = then, SecondsAlong = 0f });
         if (!AiGoalChoice.Choose(pieceData, goalData, toGoal, Costs, us, 0, true, out choice)) return false;
+        if (leaveTaken && Taken(goals[choice.Goal]))
+        {
+            bool worth = choice.Rate > 0f;
+            LeaveTaken();
+            bool other = AiGoalChoice.Choose(pieceData, goalData, toGoal, Costs, us, 0, true, out choice);
+            goalTaken = worth && (!other || choice.Rate <= 0f);
+            if (!other || goalTaken) return false;
+        }
         choice.LandsAs = first;
         return true;
+    }
+
+    private const string GoalTaken = "another robot of ours is on the goal for what it holds";
+    private bool goalTaken;
+    private AiChooser chooser;
+    private bool Taken(object thing) => chooser != null && chooser.Taken(thing);
+
+    // Out of the field as just read: the goals and the pieces another robot of ours has.
+    private void LeaveTaken()
+    {
+        for (int j = 0; j < goals.Count; j++)
+        {
+            if (!goalData[j].Allowed || !Taken(goals[j])) continue;
+            AiGoalChoice.Goal g = goalData[j];
+            g.Allowed = false;
+            goalData[j] = g;
+        }
+        for (int i = 0; i < pieceData.Count; i++)
+        {
+            if (pieceData[i].Held || !(Taken(candidates[i]) || Taken(candidateOn[i]))) continue;
+            AiGoalChoice.Piece p = pieceData[i];
+            p.SecondsAlong = p.SecondsAgainst = float.PositiveInfinity;
+            pieceData[i] = p;
+        }
     }
 
     // Any goal it may score on that the piece goes on, nearest first: somewhere to head for while the
@@ -634,11 +684,13 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
     private GoalStack AnyGoalFor(Rigidbody piece)
     {
         ReadGoals();
+        goalTaken = false;
         GoalStack best = null;
         float nearest = float.PositiveInfinity;
         for (int j = 0; j < goals.Count; j++)
         {
             if (!goalData[j].Allowed || !goals[j].TryGetSeat(piece, out _)) continue;
+            if (Taken(goals[j])) { goalTaken = true; continue; }
             float d = (driver.Position - Flat(FieldLayout.PositionOf(goals[j]))).sqrMagnitude;
             if (d < nearest) { nearest = d; best = goals[j]; }
         }

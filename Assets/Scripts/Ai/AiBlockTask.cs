@@ -441,6 +441,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private const float BackOffClearance = 0.2f, BackOffCheckEvery = 1f, BackOffCheckFrom = 1.5f;  // the "against something fixed" box starts this far above the opponent's lowest point
 
     private AiDriver driver;
+    private AiChooser chooser;
     private FieldLayout layout;
     private Alliance us, them;
     private readonly List<string> log = new List<string>();
@@ -596,6 +597,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     private bool Ready()
     {
         if (driver == null) driver = GetComponent<AiDriver>();
+        if (chooser == null) chooser = GetComponent<AiChooser>();
         us = RobotAlliance.Of(this);
         them = AiGoalValue.Other(us);
         if (driver == null || us == Alliance.None) return false;
@@ -728,6 +730,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
             Seen o = See(robot);
             if (o == null) continue;
             int goal = Assess(o, out Option option, out string not);
+            if (chooser != null && chooser.Taken(robot)) { goal = -1; not = "is another robot of ours' to block"; }
             if (goal < 0) { why.Add($"{o.Robot.name} {not}"); continue; }
             if (best == null || option.Rate > bestOption.Rate)
             {

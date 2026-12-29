@@ -41,8 +41,15 @@ using static MatchRules;
 // It moves the robot only through the tasks and AiDriver. Every AI robot has one (AiRobot.MakeAi adds
 // it). Off until Begin. It runs before the tasks each physics step.
 //
-// NOT YET: four robots sharing the work (slice 5's assignment replaces this); a task's price allowing
-// for the other robots (an opponent near the piece, an ally already going for it).
+// TWO AI ROBOTS OF ONE ALLIANCE SHARE THE JOBS OUT (slice 5, AiAssignment). Before it chooses, it finds the best
+// pair of jobs for the two of them, and chooses from what does not clash with its teammate's half:
+//   - Its teammate is doing the job this one should have: the teammate moves to its own first (GiveWay).
+//   - Its own job is now its teammate's: it starts again on another.
+//   - A task also chooses for itself, between askings (after a score, or seeing how a piece will land). So every
+//     task asks Taken before it settles on anything, and the two are never on the same job.
+// With you as its teammate there is nothing to share: it keeps off a goal you are at.
+//
+// NOT YET: a task's price allowing for the opponents (one nearer the piece).
 [DefaultExecutionOrder(-40)]
 [DisallowMultipleComponent]
 public class AiChooser : MonoBehaviour
@@ -125,6 +132,8 @@ public class AiChooser : MonoBehaviour
     public Vector2 ReadySpot { get; private set; }
     // What each task offered at the last look, in TaskNames' order.
     public IReadOnlyList<Offer> Offers => offers;
+    // ...and of those, what was this one's to choose from, beside its teammate's half.
+    public IReadOnlyList<Offer> Open => open;
     public Vector2 ParkSpot { get; private set; }
     public float ParkStartedAt { get; private set; } = -1f;     // Time.time it set off for the Midfield
     public float ParkStartedWith { get; private set; } = -1f;   // match seconds left then
@@ -189,6 +198,140 @@ public class AiChooser : MonoBehaviour
         if (State != Phase.Off) Stop();
     }
 
+    // --- Its teammate (slice 5) -----------------------------------------------------------------
+
+    // Every chooser playing. Another of the same alliance is this one's teammate.
+    private static readonly List<AiChooser> playing = new List<AiChooser>();
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void NobodyPlaying() => playing.Clear();
+
+    private AiChooser Teammate
+    {
+        get
+        {
+            foreach (AiChooser c in playing) if (c != null && c != this && c.us == us) return c;
+            return null;
+        }
+    }
+
+    // What it is doing now uses up. A score still finishing after its task was stopped counts: it is at that goal.
+    public AiAssignment.Job Job => State == Phase.Off ? default : Doing >= 0 ? tasks[Doing].Job : tasks[0]?.Job ?? default;
+
+    private const float KeptFor = 1f;       // seconds what is kept for its teammate stays so: two looks
+    private const float AtGoal = 3.5f;      // units from a goal's axis to the sides of the box a robot at it reaches into: v3's tail is 2.5 from it lining up
+    private AiAssignment.Job kept;          // the job the last pairing gave its teammate
+    private float keptAt = float.NegativeInfinity;
+    private readonly Offer[] open = new Offer[4];       // each task's best offer that is not its teammate's to do
+    private readonly List<AiAssignment.Way> myWays = new List<AiAssignment.Way>(), theirWays = new List<AiAssignment.Way>();
+    private static readonly List<RobotAlliance> AtIt = new List<RobotAlliance>();
+
+    // Whether a goal, piece, Toggle, loader or opponent is another robot's of its alliance just now: its teammate's
+    // job, the one kept for it, or a goal the player is at. The tasks ask before they settle on one.
+    public bool Taken(object thing)
+    {
+        if (thing == null || State == Phase.Off) return false;
+        AiChooser mate = Teammate;
+        if (mate != null && (mate.Job.Uses(thing) || (Time.time - keptAt <= KeptFor && kept.Uses(thing)))) return true;
+        return thing is GoalStack goal && PlayerAt(goal);
+    }
+
+    // A robot of its alliance that no AI drives, with any part at the goal. Looked at every PlayerLook seconds.
+    private const float PlayerLook = 0.25f;
+    private readonly HashSet<GoalStack> playersGoals = new HashSet<GoalStack>();
+    private float playerLookedAt = float.NegativeInfinity;
+    private bool PlayerAt(GoalStack goal)
+    {
+        if (Time.time - playerLookedAt >= PlayerLook)
+        {
+            playerLookedAt = Time.time;
+            playersGoals.Clear();
+            foreach (FieldLayout.Quadrant q in layout.Quadrants) foreach (GoalStack g in q.Goals) LookAt(g);
+            LookAt(layout.MidfieldGoal);
+        }
+        return playersGoals.Contains(goal);
+    }
+
+    private void LookAt(GoalStack goal)
+    {
+        if (goal == null) return;
+        RobotAlliance.InBox(FieldLayout.PositionOf(goal), new Vector3(AtGoal, AiLoadZones.Height, AtGoal), Quaternion.identity, AtIt);
+        foreach (RobotAlliance r in AtIt)
+            if (r != self && r.Alliance == us && r.GetComponentInChildren<AiRobot>(true) == null) playersGoals.Add(goal);
+    }
+
+    // Its side of the pair: its ways into `into`. One no longer choosing (parking, waiting by the Midfield) has only
+    // the job it is still finishing.
+    private AiAssignment.Side SideOf(List<AiAssignment.Way> into)
+    {
+        AiAssignment.Job job = Job;
+        bool stays = Doing >= 0 ? !tasks[Doing].MayStop : job.Any;
+        if (State != Phase.Choosing || Readying || Doing < 0 && job.Any)
+        {
+            into.Clear();
+            if (job.Any) into.Add(new AiAssignment.Way { Job = job, Task = Doing, CarryOn = true });
+        }
+        else
+        {
+            for (int t = 0; t < tasks.Length; t++) listed[t] = offers[t].Any ? tasks[t]?.Ways : null;
+            AiAssignment.List(listed, offers, Doing, job, stays, keepBonus, into);
+        }
+        return new AiAssignment.Side { Ways = into, Holding = Holding, Fixed = stays };
+    }
+    private readonly IReadOnlyList<Offer>[] listed = new IReadOnlyList<Offer>[4];
+
+    private bool Holding
+    {
+        get
+        {
+            if (intakes == null) intakes = GetComponentsInChildren<IntakePull>(true);
+            foreach (IntakePull i in intakes) if (i != null && i.HeldCount > 0) return true;
+            return false;
+        }
+    }
+    private IntakePull[] intakes;
+
+    // The best pair of jobs for the two of them, and into `open` what this one may choose from: each task's best offer
+    // beside its teammate's half of the pair, and not at a goal the player is at. Returns that half, and its task.
+    private AiAssignment.Job Pair(AiChooser mate, out int mateTask)
+    {
+        AiAssignment.Job theirs = default;
+        mateTask = -1;
+        if (mate != null)
+        {
+            AiAssignment.BestPair(SideOf(myWays), mate.SideOf(theirWays), out _, out int their);
+            if (their >= 0) { theirs = theirWays[their].Job; mateTask = theirWays[their].Task; }
+        }
+        kept = theirs;
+        keptAt = Time.time;
+        for (int t = 0; t < open.Length; t++)
+        {
+            open[t] = offers[t];
+            if (!offers[t].Any || Free(offers[t].Job, theirs)) continue;
+            open[t] = Offer.Nothing($"{offers[t].What}: another robot of ours has that");
+            foreach (Offer o in tasks[t].Ways)
+                if (o.Any && (!open[t].Any || o.Rate > open[t].Rate) && Free(o.Job, theirs)) open[t] = o;
+        }
+        return theirs;
+    }
+
+    private bool Free(AiAssignment.Job job, AiAssignment.Job theirs) => !job.Clashes(theirs) && !(job.Goal is GoalStack goal && PlayerAt(goal));
+
+    // Its teammate is to have `job`, which it is on or was about to take: it moves to `task`, its own half of the pair.
+    private void GiveWay(AiAssignment.Job job, int task)
+    {
+        kept = job;
+        keptAt = Time.time;
+        Say($"{(Doing >= 0 ? TaskNames[Doing] : "nothing")} -> {(task >= 0 ? TaskNames[task] : "nothing")}: its job is better done by its teammate");
+        if (task == Doing) StartAgain(); else SwitchTo(task);
+    }
+
+    // The same task, choosing again: what it was on is another robot's now.
+    private void StartAgain()
+    {
+        tasks[Doing].Stop();
+        if (!tasks[Doing].Begin(false)) Doing = -1;
+    }
+
     // --- What a caller does ---------------------------------------------------------------------
 
     // Start playing the match. False if this robot cannot: no driver, no task, no alliance, or no field.
@@ -221,6 +364,9 @@ public class AiChooser : MonoBehaviour
         wasIdle = true;
         Readying = false;
         State = Phase.Choosing;
+        kept = default;
+        playerLookedAt = float.NegativeInfinity;
+        if (!playing.Contains(this)) playing.Add(this);
         Say($"playing the match for {us}");
         return true;
     }
@@ -233,6 +379,7 @@ public class AiChooser : MonoBehaviour
         Readying = false;
         Doing = -1;
         State = Phase.Off;
+        playing.Remove(this);
     }
 
     // --- Pure arithmetic (AiChooserValidation checks these) -------------------------------------------
@@ -389,11 +536,13 @@ public class AiChooser : MonoBehaviour
 
     private void Decide()
     {
-        int best = Choose(offers, Doing, keepBonus);
+        AiChooser mate = Teammate;
+        AiAssignment.Job theirs = Pair(mate, out int mateTask);
+        int best = Choose(open, Doing, keepBonus);
         bool ending = EndOfMatch(out float remaining, out float parkSeconds, out int parkPoints);
-        if (ending && ShouldPark(remaining, parkSeconds, parkPoints, best >= 0 ? offers[best] : default, parkMargin, arriveWith))
+        if (ending && ShouldPark(remaining, parkSeconds, parkPoints, best >= 0 ? open[best] : default, parkMargin, arriveWith))
         {
-            string next = best >= 0 ? $"the next trip ({offers[best]}) " + (offers[best].Seconds + parkMargin <= remaining ? "is worth less" : "does not fit")
+            string next = best >= 0 ? $"the next trip ({open[best]}) " + (open[best].Seconds + parkMargin <= remaining ? "is worth less" : "does not fit")
                                     : "nothing else is worth doing";
             Say($"{remaining:F1} s left: parking in the Midfield, worth {parkPoints}, {parkSeconds:F1} s away; {next}");
             SwitchTo(-1);
@@ -406,7 +555,7 @@ public class AiChooser : MonoBehaviour
         // Before it sets off: only a trip that is over by then, or blocking, which it can stop at any time. At the
         // time to set off (a trip worth more than the park, that fits before the buzzer, kept it from parking),
         // the best one.
-        bool filtered = ending && KeepFitting(offers, fitting, remaining, parkSeconds, parkMargin, arriveWith);
+        bool filtered = ending && KeepFitting(open, fitting, remaining, parkSeconds, parkMargin, arriveWith);
         if (filtered) best = Choose(fitting, Doing, keepBonus);
 
         // Near the end with nothing to do (or nothing that would be over in time): wait by the Midfield.
@@ -419,12 +568,22 @@ public class AiChooser : MonoBehaviour
             Ready();
             return;
         }
-        if (best == Doing) return;
+        // The best of what is open is this one's to do. Its teammate, on it, moves over first; and if what this one is
+        // on is not its own any more, it starts again.
+        bool lost = best >= 0 && best == Doing && !Free(Job, theirs);
+        if (best == Doing && !lost) return;
+        if (mate != null && best >= 0 && mate.Doing >= 0 && open[best].Job.Clashes(mate.Job)) mate.GiveWay(open[best].Job, mateTask);
+        if (lost)
+        {
+            Say($"{TaskNames[Doing]}: choosing again, another robot of ours has what it was on");
+            StartAgain();
+            return;
+        }
         string from = Doing >= 0 ? TaskNames[Doing] : Readying ? "waiting by the Midfield" : "nothing";
         string to = best >= 0 ? TaskNames[best] : "nothing";
         if (best >= 0) Readying = false;
         var all = new System.Text.StringBuilder();
-        IReadOnlyList<Offer> shown = filtered ? (IReadOnlyList<Offer>)fitting : offers;
+        IReadOnlyList<Offer> shown = filtered ? (IReadOnlyList<Offer>)fitting : open;
         for (int i = 0; i < shown.Count; i++) all.Append(i == 0 ? "" : "; ").Append(TaskNames[i]).Append(": ").Append(shown[i]);
         Say($"{from} -> {to}. Offers: {all}");
         SwitchTo(best);

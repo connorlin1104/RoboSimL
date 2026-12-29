@@ -45,8 +45,10 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - To see why it does what it does: keep its spawner selected while playing.
   - A field with a test spawner gets no line-up from the game: only the robots the menu added. Skills switches any AI robot off.
   - Never save a field scene with one in it: a saved spawner ships in the game.
-- **Sharing out the jobs (slice 5) is started: 5a is in.** Each AI robot still chooses only for itself (`AiChooser`) until 5b.
-  - So in the 2v2 the three AI robots crowd the same Toggles, and nothing shares out the work.
+- **Two AI robots of one alliance share out the jobs (slice 5, 5a and 5b, 12-29).**
+  - The two never do the same job. The best pair of jobs wins, and one moves over if its job is better done by the other.
+  - Your red teammate keeps off a goal you are standing at.
+  - Still to come: prices that allow for opponents (5c), and the Communication setting (5d).
 - **The phone has never run more than one robot.** Slice 1f was never measured.
   - The lite field is out of the game, so every phone run is now on the full field.
 - **Known AI problems, parked** (Connor 12-26: "i think later on in the plan it will get fixed"). Each with where it gets fixed:
@@ -54,11 +56,11 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Maybe a second case: in a 2v2 run (12-27) Blue 2 sat at about (-5, -2) from 42 s to 90 s with no robot holding it. What held it was not looked at.
     - ✅ Fixed in slice 4e (12-28). It was mostly shaking, not pins.
   - **Nothing shares out the work.** In 90 s of the 2v2, the three AI robots strike a Toggle about once between them.
-    - → Slice 5.
+    - ✅ Blue's two share since 5b (12-29).
   - **A task's price ignores other robots:** an opponent nearer the piece, or a teammate already going for it.
-    - → Slice 5.
+    - ✅ The teammate: 5b (12-29). The opponent: → 5c.
   - **Blue 2 loses its preload** (`AiTwoVsTwoSession`, red since 12-24). Its pin misses into an empty pocket while Blue 1 scores on the same goal.
-    - → Likely slice 5: one robot at a goal at a time. Not proven.
+    - 5b (12-29) sends each to its own goal: blue's two both scored theirs in 4 of 5 matches. In the first, Blue 1 lost its own, cause not logged.
   - **A blocker drops its block** (`AiBlockTaskSession`, red since 12-13). An attacker driving round it reads as heading for its own alliance goal.
     - → Connor's call: fix the heading guess while blocking, go back to the start against the wall, or leave it.
   - **Two floor-pickup trials fail** (`AiGoalTaskSession`, red since 12-24):
@@ -1708,7 +1710,18 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - Before (the 2v2, 3 runs; 1 and 3 came out the same): blue's two on the same job 52.6, 22.6 and 52.6 s of 90. First both at `GoalBlueEast` with their preloads. Blue 2 loses its preload every time.
         - Score, red to blue: 68-10, 48-43, 68-0.
         - Blue 1 leaned 35 degrees in runs 1 and 3 (limit 30). It had not done that in the slice 4 suite.
-   2. 5b: teamwork on.
+   2. ✅ 5b: teamwork on (12-29).
+      - All in `AiChooser`: it finds the best pair, then chooses from what is left. A teammate on a better-placed job moves over first (`GiveWay`).
+      - Each task asks `Taken` before it settles on anything, so choosing again by itself never doubles up.
+      - Holding a pin worth something only on a taken goal: it keeps hold and waits.
+      - The player is "at" a goal with any part of the robot within 3.5 units of it, each way.
+      - After (5 matches): blue's two on the same job 0 s in all five. Blue's preloads: both scored in 4 of 5.
+        - Score, red to blue: 28-51, 8-96, 18-76, 8-116, 10-66.
+        - The 35 degree lean did not come back.
+      - Why Blue 2 lost its pin before: both went to one goal, Blue 1 scored, and the second pin was then worth nothing.
+      - Thinking time: the longest step 50 to 64 ms, against 60.7 with sharing switched off, both in Low Power Mode. So sharing adds nothing seen.
+      - Checks: `AiTwoVsTwoSession` (24 claims) and its new `RunBatchAtGoal` (6). All 6 broken versions caught.
+        - Not broken on purpose: the Toggle, load and block tasks' own `Taken` lines.
    3. 5c: prices allow for opponents.
    4. 5d: the Communication setting.
    5. 5e: the full suite.

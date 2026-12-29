@@ -183,6 +183,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
     private const float HandedPause = 0.2f;     // seconds it waits after the hand-over before it reads what it holds
 
     private AiDriver driver;
+    private AiChooser chooser;
     private AiPickup picker;
     private AiScore scorer;
     private IntakePull floorIntake, scoringIntake;
@@ -324,6 +325,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
         if (driver == null) driver = GetComponent<AiDriver>();
         if (picker == null) picker = GetComponent<AiPickup>();
         if (scorer == null) scorer = GetComponent<AiScore>();
+        if (chooser == null) chooser = GetComponent<AiChooser>();
         if (floorIntake == null) floorIntake = AiPickup.FloorIntake(gameObject);
         if (scoringIntake == null) scoringIntake = AiScore.ScoringIntake(gameObject);
         us = RobotAlliance.Of(this);
@@ -407,6 +409,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
         }
     }
 
+    private bool Taken(object thing) => chooser != null && chooser.Taken(thing);
     private int Holding => floorIntake.HeldCount + scoringIntake.HeldCount;
 
     private void Decide()
@@ -429,6 +432,8 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
         }
 
         string why = ReadField();
+        for (int i = 0; i < options.Count; i++)     // not from a loader, nor for a goal, another robot of ours has
+            if (Taken(choices[i].loader) || Taken(goals[choices[i].goal])) { Option o2 = options[i]; o2.LeftAlone = true; options[i] = o2; }
         int best = Choose(options);
         if (best < 0) { Wait(why ?? "no load is worth a trip"); return; }
         var c = choices[best];
@@ -609,15 +614,19 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
         int best = -1;
         float bestRate = 0f;
         int bestNet = 0;
+        bool taken = false;
         for (int j = 0; j < goals.Count; j++)
         {
             if (!allowed[j] || IsLeftAlone(goals[j]) || !Goes(heldLands, stacks[j])) continue;
             int net = AiGoalValue.OfAdding(stacks[j], heldLands, owners[j], us).Net;
+            if (Taken(goals[j])) { taken |= net > 0; continue; }
             float seconds = Cost(fromRobot, Flat(FieldLayout.PositionOf(goals[j]))) / Mathf.Max(routeSpeed, 0.1f) + scoreSeconds;
             float rate = net * (1f - MissesOf(heldLands, stacks[j])) / Mathf.Max(seconds, 0.1f);
             if (goals[j] == Goal && net > 0) { best = j; bestNet = net; break; }
             if (best < 0 || rate > bestRate) { best = j; bestRate = rate; bestNet = net; }
         }
+        // Worth something only on a goal another robot of ours is on: it keeps hold of it, and the chooser asks the goal task.
+        if (taken && bestNet <= 0) { Wait("another robot of ours is on the goal for what it holds"); return; }
         if (best < 0) { Wait($"nowhere to put what it holds ({landing})"); return; }
         if (goals[best] != Goal) Say($"holds {landing}: scoring it on {goals[best].name} instead{(Goal != null ? $" of {Goal.name}" : "")}");
         Goal = goals[best];
