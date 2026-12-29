@@ -45,7 +45,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - To see why it does what it does: keep its spawner selected while playing.
   - A field with a test spawner gets no line-up from the game: only the robots the menu added. Skills switches any AI robot off.
   - Never save a field scene with one in it: a saved spawner ships in the game.
-- **Two AI robots of one alliance share out the jobs (slice 5, 5a to 5d, 12-29).**
+- **Two AI robots of one alliance share out the jobs (slice 5, done 12-29).**
   - The two never do the same job. The best pair of jobs wins, and one moves over if its job is better done by the other.
   - Your red teammate keeps off a goal you are standing at.
   - A piece an opponent is about to take, or a Toggle one is at, counts half (5c).
@@ -64,6 +64,12 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - 5b (12-29) sends each to its own goal: blue's two both scored theirs in 4 of 5 matches. In the first, Blue 1 lost its own, cause not logged.
   - **A blocker drops its block** (`AiBlockTaskSession`, red since 12-13). An attacker driving round it reads as heading for its own alliance goal.
     - → Connor's call: fix the heading guess while blocking, go back to the start against the wall, or leave it.
+  - **An AI robot gives up when a blocker stays in its way** (`AiChooserSession`, first red 12-29).
+    - The test's red robot carries a cup to its Load Zone. Blue guards 4 to 5 units off, not touching it.
+    - Red stops short of blue each time, backs off 3 times, then stops for good (`Stuck`) after 17 s. It never reaches the zone, so the claim (blue lets go there, SG13) is not tried.
+    - It turns on the start. The suite's start gave it 7 times out of 7. Red setting off 0.1, 0.3 or 0.6 s later: passed, 3 of 3.
+    - Slice 5 did not change the driver or how a robot blocks. Slice 4's code was not run from this same start, so "older than slice 5" is likely, not proven.
+    - → Connor's call: make the driver go wider round a robot that keeps holding it, or leave it for slice 6.
   - **Two floor-pickup trials fail** (`AiGoalTaskSession`, red since 12-24):
     - a cup pushed 1.01 before the intake had it (limit 1.00);
     - no room to back off.
@@ -85,7 +91,13 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Next: slice 5** (see Build order). Slice 4 is done (12-28), all but its phone run.
+- **Next: slice 6** (the AI ally working around you; see Build order). Slice 5 is done (12-29).
+  - Slice 5's full suite (5e, 12-29, on `33cc13f`): 82 of 93 pass, 11 red.
+    - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` and `AiGoalTaskSession`, 1 claim each.
+    - `AiTwoVsTwoSession` passed. It can still go red by chance, on a lost preload.
+    - 1 new: `AiChooserSession`, 1 of 23. See "An AI robot gives up" above.
+    - It ran in two parts: the Mac ran low on memory after 45 checks.
+- Slice 4 is done (12-28), all but its phone run.
   - Slice 4's full suite (4g, 12-28, on `8440e93`): 78 of 89 pass. The 11 reds are all known, none new:
     - 8 edit-mode: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
     - 3 Play sessions, 1 claim each: `AiBlockTaskSession` (varies run to run), `AiGoalTaskSession` (pushed 1.01), `AiTwoVsTwoSession` (Blue 2's preload).
@@ -94,11 +106,12 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
-  - Everything: `Tools/validate-all.sh`, 89 entries, a few hours.
+  - Everything: `Tools/validate-all.sh`, 93 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
-  - Expected reds (12-27): 12.
+  - Expected reds (12-29): 11.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
-    - 4 AI sessions, listed above: AiBlockTask, AiGoalTask (the floor pair), AiTwoVsTwo, AiFollow.
+    - 3 AI sessions, listed above: AiBlockTask, AiGoalTask, AiChooser (turns on the start).
+    - AiTwoVsTwo now passes, but can go red by chance.
   - One check alone:
     - edit mode: `-executeMethod X.RunBatchValidate`, with `-quit`;
     - a Play session: `-executeMethod X.RunBatch`, WITHOUT `-quit`;
@@ -1702,7 +1715,7 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
    7. ✅ The full suite (4g, 12-28): 78 of 89, no new red.
    - The phone run (Perf Gates 1 and 2) is skipped for now. Connor 12-27: "my mac doesn't even get warm now. ill don't want to get it on phone. just move onto 4d."
      - So how four robots run on the iPhone 13 is still not known.
-5. **Slice 5 — assignment (Hungarian) with the Communication knob** (Layer 1). Started 12-28.
+5. **Slice 5 — assignment (Hungarian) with the Communication knob** (Layer 1). Done 12-29.
    - Connor's choices (12-28): blue plays with full teamwork by default; Medium = the partner's real job, told late and sometimes missed; the red teammate keeps off a goal you are at.
    1. ✅ 5a: every task lists its ways, and the maths that picks the best pair (12-28). Nothing plays differently yet.
       - `AiAssignment`: jobs, clashes, the best pair. It tries every pair, which for two robots is what Hungarian gives.
@@ -1751,7 +1764,8 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - Checks: 32 new edit checks, and the new session `AiTwoVsTwoSession.RunBatchTalk` (10 claims, made-up tasks).
         - Broken versions: 18 of 19 of the arithmetic caught, and all 6 of the live code. The one left only matters if the setting is raised during a match.
         - `RunBatch -aiTalk 0.5` plays the 2v2 at a lower setting. The same job for both is then noted, not claimed.
-   5. 5e: the full suite.
+   5. ✅ 5e: the full suite (12-29): 82 of 93. 1 new red, `AiChooserSession`: an AI robot gives up when a blocker stays in its way (Known AI problems).
+      - The 2v2 in it: 8-101 red to blue, blue's two on the same job 0 s, all preloads scored.
    - Replaces each robot's own pick (`AiChooser`). Slots: each trip, Toggle, loader and opponent; one robot at a goal at a time.
    - Prices allow for the other robots (an opponent nearer, a teammate already going).
    - Could go before slice 4: the Editor's 2v2 already has four robots to build it on.
