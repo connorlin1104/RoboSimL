@@ -45,10 +45,11 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - To see why it does what it does: keep its spawner selected while playing.
   - A field with a test spawner gets no line-up from the game: only the robots the menu added. Skills switches any AI robot off.
   - Never save a field scene with one in it: a saved spawner ships in the game.
-- **Two AI robots of one alliance share out the jobs (slice 5, 5a and 5b, 12-29).**
+- **Two AI robots of one alliance share out the jobs (slice 5, 5a to 5c, 12-29).**
   - The two never do the same job. The best pair of jobs wins, and one moves over if its job is better done by the other.
   - Your red teammate keeps off a goal you are standing at.
-  - Still to come: prices that allow for opponents (5c), and the Communication setting (5d).
+  - A piece an opponent is about to take, or a Toggle one is at, counts half (5c).
+  - Still to come: the Communication setting (5d).
 - **The phone has never run more than one robot.** Slice 1f was never measured.
   - The lite field is out of the game, so every phone run is now on the full field.
 - **Known AI problems, parked** (Connor 12-26: "i think later on in the plan it will get fixed"). Each with where it gets fixed:
@@ -58,7 +59,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - **Nothing shares out the work.** In 90 s of the 2v2, the three AI robots strike a Toggle about once between them.
     - ✅ Blue's two share since 5b (12-29).
   - **A task's price ignores other robots:** an opponent nearer the piece, or a teammate already going for it.
-    - ✅ The teammate: 5b (12-29). The opponent: → 5c.
+    - ✅ The teammate: 5b (12-29). The opponent: 5c (12-29).
   - **Blue 2 loses its preload** (`AiTwoVsTwoSession`, red since 12-24). Its pin misses into an empty pocket while Blue 1 scores on the same goal.
     - 5b (12-29) sends each to its own goal: blue's two both scored theirs in 4 of 5 matches. In the first, Blue 1 lost its own, cause not logged.
   - **A blocker drops its block** (`AiBlockTaskSession`, red since 12-13). An attacker driving round it reads as heading for its own alliance goal.
@@ -1722,7 +1723,18 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - Thinking time: the longest step 50 to 64 ms, against 60.7 with sharing switched off, both in Low Power Mode. So sharing adds nothing seen.
       - Checks: `AiTwoVsTwoSession` (24 claims) and its new `RunBatchAtGoal` (6). All 6 broken versions caught.
         - Not broken on purpose: the Toggle, load and block tasks' own `Taken` lines.
-   3. 5c: prices allow for opponents.
+   3. ✅ 5c: prices allow for opponents (12-29).
+      - `AiRivals` watches the opponents. The player's robot and an AI's are read alike.
+      - A piece counts half when an opponent has room for it (under 2 held), is nearer, and is driving on a line over it.
+      - A Toggle counts half when an opponent is within 7 units of it, nearer, and has moved in the last 3 s.
+      - Never ruled out: 0.9 off at the most, whatever the setting. A parked robot takes nothing off.
+      - The settings are on `AiChooser`: `lessForPiece` and `lessForToggle`, both 0.5. A guess, not tuned.
+      - It guesses from where a robot is going now, in a straight line. One about to turn towards a piece is missed.
+      - Checks: 30 new edit checks, and the new session `AiTwoVsTwoSession.RunBatchRivals` (8 claims).
+        - Every broken version caught: 20 of the arithmetic, 4 of the live code.
+      - 4 matches, red to blue: 63-36, 30-66, 18-86, 28-60. Blue's two on the same job 0 s in all four.
+        - The best piece or Toggle was discounted at only some looks, mostly Toggles. No change in play is proven from this.
+        - In match 1 Blue 2 lost its preload: worth 10 when it set off, nothing on any goal when it got there, so it put it down. Why the goal changed was not looked at.
    4. 5d: the Communication setting.
    5. 5e: the full suite.
    - Replaces each robot's own pick (`AiChooser`). Slots: each trip, Toggle, loader and opponent; one robot at a goal at a time.

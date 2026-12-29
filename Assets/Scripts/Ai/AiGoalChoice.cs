@@ -35,6 +35,7 @@ public static class AiGoalChoice
         public StackPiece Then;
         public float SecondsAlong;      // to get to it and come in along Axis (lying), or any way (standing). +inf: it cannot
         public float SecondsAgainst;    // lying only: to come in against Axis. +inf: it cannot
+        public float Less;              // the part of its points taken off: an opponent may well have it first (AiRivals). 0: none
     }
 
     public struct Goal
@@ -64,7 +65,8 @@ public static class AiGoalChoice
         public StackPiece FollowLandsAs;
         public int FollowPoints;
         public float FollowSeconds;
-        public float Rate;              // points per second: the pair's, when the pair counted
+        public float Rate;              // points per second: the pair's, when the pair counted; what an opponent may take is off it
+        public float Expected;          // the points Rate is of: the pair's, less what is taken off
     }
 
     private struct Follow
@@ -73,6 +75,7 @@ public static class AiGoalChoice
         public bool Against;
         public StackPiece LandsAs;
         public int Points;
+        public float Expected;
         public float Seconds;
     }
 
@@ -167,14 +170,15 @@ public static class AiGoalChoice
         int points = AiGoalValue.OfAdding(goal.Stack, lands, goal.YellowOwner, us).Net;
         if (p.HasThen) points += OfThen(goal, lands, p.Then, us);
         float seconds = to + (p.Held ? 0f : costs.Pickup) + drive + costs.Score;
-        float rate = points / seconds;
+        float expected = Allowing(points, p.Less);
+        float rate = expected / seconds;
 
         Follow follow = default;
         bool paired = false;
         if (!lands.IsPin && !p.HasThen && FollowFor(pieces, goals, toGoal, costs, us, j, lands, out follow))
         {
-            float pairRate = (points + follow.Points) / (seconds + follow.Seconds);
-            if (pairRate > rate) { rate = pairRate; paired = true; }
+            float both = Allowing(points + follow.Expected, p.Less), pairRate = both / (seconds + follow.Seconds);
+            if (pairRate > rate) { rate = pairRate; expected = both; paired = true; }
         }
 
         c = new Choice
@@ -183,10 +187,13 @@ public static class AiGoalChoice
             FollowPin = paired ? follow.Pin : -1, FollowAgainst = paired && follow.Against,
             FollowLandsAs = paired ? follow.LandsAs : default,
             FollowPoints = paired ? follow.Points : 0, FollowSeconds = paired ? follow.Seconds : 0f,
-            Rate = rate,
+            Rate = rate, Expected = expected,
         };
         return rate > 0f ? 2 : takeZero && points >= 0 ? 1 : 0;
     }
+
+    // `points` with the part `less` taken off.
+    private static float Allowing(float points, float less) => points * (1f - less);
 
     // How many ways up a piece can be brought: a lying one either way, by which end the robot comes
     // in from; a standing one only turned over; a held one only as it is.
@@ -244,10 +251,10 @@ public static class AiGoalChoice
                 Landing(pin, way, out StackPiece lands, out float to, out bool against);
                 if (float.IsInfinity(to)) continue;
                 int points = AiGoalValue.OfAdding(withCup, lands, goal.YellowOwner, us).Net;
-                float rate = points / seconds;
+                float expected = Allowing(points, pin.Less), rate = expected / seconds;
                 if (points <= 0 || rate <= bestRate) continue;
                 bestRate = rate;
-                follow = new Follow { Pin = q, Against = against, LandsAs = lands, Points = points, Seconds = seconds };
+                follow = new Follow { Pin = q, Against = against, LandsAs = lands, Points = points, Expected = expected, Seconds = seconds };
             }
         }
         follows[slot] = follow;

@@ -141,6 +141,13 @@ public static class AiToggleTaskValidation
         Pick(checks, table, "nor one with no way there, when it is the only one", -1,
             new Option { Net = 40, Strikes = 1, Seconds = float.PositiveInfinity });
         Pick(checks, table, "nothing at all", -1);
+        // An opponent at it (5c): half off, not left out.
+        Pick(checks, table, "one an opponent is at counts half", 1,
+            new Option { Net = 10, Strikes = 1, Seconds = 10f, Less = 0.5f }, new Option { Net = 10, Strikes = 1, Seconds = 15f });
+        Pick(checks, table, "but it is still a trip when it is the only one", 0, new Option { Net = 10, Strikes = 1, Seconds = 10f, Less = 0.5f });
+        var half = new Option { Net = 10, Strikes = 1, Seconds = 10f, Less = 0.5f };
+        checks.That(Mathf.Approximately(half.Expected, 5f) && Mathf.Approximately(half.Rate, 0.5f),
+            $"choice: 10 points in 10 s with half off should be offered as 5, 0.5 a second; it is {half.Expected}, {half.Rate}");
     }
 
     private static void Pick(ValidationUtil.Checks checks, StringBuilder table, string what, int expected, params Option[] options)

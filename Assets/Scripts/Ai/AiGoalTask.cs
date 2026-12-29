@@ -284,7 +284,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         if (pieceData[choice.Piece].Held)
             return new AiChooser.Offer
             {
-                Rate = choice.Rate, Points = choice.Points, Seconds = choice.Seconds,
+                Rate = choice.Rate, Points = choice.Expected, Seconds = choice.Seconds,
                 What = $"score the {held[0].name} it holds on {goal.name}",
                 Job = new AiAssignment.Job { Goal = goal, Piece = held[0], Also = held.Count > 1 ? held[1] : null },
             };
@@ -295,10 +295,11 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         return new AiChooser.Offer
         {
             Rate = choice.Rate,
-            Points = choice.Points + (pair ? choice.FollowPoints : 0),
+            Points = choice.Expected,
             Seconds = choice.Seconds + (pair ? choice.FollowSeconds : 0f),
             What = $"{piece.name}{(top != null ? $" with {top.name} in it" : "")} onto {goal.name}" +
-                   (pair ? $", then {candidates[choice.FollowPin].name} on it" : ""),
+                   (pair ? $", then {candidates[choice.FollowPin].name} on it" : "") +
+                   (pieceData[choice.Piece].Less > 0f ? $" (an opponent is nearer: {pieceData[choice.Piece].Less * 100f:F0}% off)" : ""),
             Job = new AiAssignment.Job { Goal = goal, Piece = piece, Also = top },
         };
     }
@@ -968,6 +969,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
                     }
             }
             if (float.IsInfinity(data.SecondsAlong) && float.IsInfinity(data.SecondsAgainst)) continue;
+            if (chooser != null) data.Less = chooser.LessForPiece(flat);
             candidates.Add(p);
             candidateAlong.Add(axis);
             candidateOn.Add(on >= 0 ? bodies[on] : null);

@@ -192,6 +192,16 @@ public static class AiGoalTaskValidation
         float[,] tie = { { 21f, 2f }, { Never, 2f } };
         Expect(checks, table, "a tie goes to the quicker trip", pieces, goals, tie, Blue, -1, false, 1, 1, Pin(Y, B), false, 5, 19f, 5f / 19f);
 
+        // AN OPPONENT GETS THERE FIRST (5c): half off piece 0's 10 on A is 5 in 27 s, 0.185, under piece 1's 5 in 19 s.
+        // What it lands as and scores is unchanged; only what it is ranked by.
+        Piece Half(Piece p) { p.Less = 0.5f; return p; }
+        var rival = new List<Piece> { Half(pieces[0]), pieces[1] };
+        Expect(checks, table, "a piece an opponent is nearer counts half", rival, goals, near, Blue, -1, false, 1, 1, Pin(Y, B), false, 5, 19f, 5f / 19f);
+        // ...a discount, not a ban: with nothing else, it still goes, for 10 ranked as 5.
+        Choice still = Expect(checks, table, "but it is still worth going for alone", new List<Piece> { Half(pieces[0]) }, goals, near, Blue, -1, false,
+            0, 0, Pin(B, Y), false, 10, 27f, 5f / 27f);
+        checks.That(Mathf.Abs(still.Expected - 5f) < Within, $"what it is ranked by should be 5 points; it is {still.Expected:F2}");
+
         // THE WAY UP. An empty goal, nobody's yellow: only a pin's upper half shows.
         var empty = new List<Goal> { G(Nobody, true) };
         float[,] one = { { 2f } };
@@ -223,6 +233,15 @@ public static class AiGoalTaskValidation
                     Same(pair.FollowLandsAs, Pin(Y, B)),
             $"the cup should be ranked with pin 1, coming in against it, landing blue up, 5 points in 20 s; it was ranked with pin {pair.FollowPin}" +
             $" ({(pair.FollowAgainst ? "against" : "along")}, {AiGoalTask.Describe(pair.FollowLandsAs)}, {pair.FollowPoints} in {pair.FollowSeconds:F1} s)");
+        // An opponent nearer the pin takes half off its 5; nearer the cup, half off the pair; both, a quarter is left.
+        for (int which = 1; which <= 3; which++)
+        {
+            var some = new List<Piece> { (which & 1) != 0 ? Half(cupAndPin[0]) : cupAndPin[0], (which & 2) != 0 ? Half(cupAndPin[1]) : cupAndPin[1] };
+            float left = which == 3 ? 1.25f : 2.5f;
+            Choice c = Expect(checks, table, $"the pair, an opponent nearer the {(which == 1 ? "cup" : which == 2 ? "pin" : "cup and the pin")}", some, withPin, cupTrips, Blue, -1, false,
+                0, 0, OpaqueUp, false, 0, 23f, left / 43f);
+            checks.That(Mathf.Abs(c.Expected - left) < Within && c.FollowPoints == 5, $"that pair should be ranked by {left} points, the pin still worth 5; {c.Expected:F2} and {c.FollowPoints}");
+        }
         // A pin cannot go straight on that goal (a pin on a pin), and a cup alone is worth nothing.
         Nothing(checks, table, "the cup alone, with no pin to follow", new List<Piece> { Standing(OpaqueDown, 5f) }, withPin, new float[,] { { 6f } }, Blue, -1, false);
         Nothing(checks, table, "the pin alone, on a pin", new List<Piece> { Lying(Pin(Y, B), 4f, 4f) }, withPin, new float[,] { { 4f } }, Blue, -1, false);

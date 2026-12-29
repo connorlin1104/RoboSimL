@@ -46,8 +46,9 @@ using static MatchRules;
 // It moves the robot only through AiDriver, like everything else here. Every AI robot has one
 // (AiRobot.MakeAi adds it). Off until Begin.
 //
-// NOT YET: other robots near the Toggle;
-// a spot in front of the Toggle that a goal or a piece is standing on (the route ends at the nearest
+// A Toggle an opponent is at counts for less (AiRivals, slice 5c).
+//
+// NOT YET: a spot in front of the Toggle that a goal or a piece is standing on (the route ends at the nearest
 // open floor, and it strikes from there).
 [DefaultExecutionOrder(-30)]
 [DisallowMultipleComponent]
@@ -140,7 +141,9 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
         public int Strikes;         // strikes to ours: 0 when it already shows ours
         public float Seconds;       // to get there and strike it that many times
         public bool LeftAlone;
-        public float Rate => Seconds > 0f ? Net / Seconds : 0f;
+        public float Less;          // the part of its points taken off: an opponent is at it (AiRivals). 0: none
+        public float Expected => Net * (1f - Less);
+        public float Rate => Seconds > 0f ? Expected / Seconds : 0f;
     }
 
     private const int LogLength = 200;
@@ -229,8 +232,8 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
                                                                       : $" (counted at {share * 100f:F0}% with {remaining:F0} s left)";
         AiChooser.Offer OfferOf(int i) => new AiChooser.Offer
         {
-            Rate = options[i].Rate * share, Points = options[i].Net * share, Seconds = options[i].Seconds,
-            What = $"the {quadrants[i].Name} Toggle{when}", Job = new AiAssignment.Job { Toggle = quadrants[i].Toggle },
+            Rate = options[i].Rate * share, Points = options[i].Expected * share, Seconds = options[i].Seconds,
+            What = $"the {quadrants[i].Name} Toggle{when}{(options[i].Less > 0f ? $" (an opponent is at it: {options[i].Less * 100f:F0}% off)" : "")}", Job = new AiAssignment.Job { Toggle = quadrants[i].Toggle },
         };
         for (int i = 0; i < options.Count; i++) if (Worthwhile(options[i])) ways.Add(OfferOf(i));
         return OfferOf(best);
@@ -512,6 +515,7 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
                 Strikes = strikes,
                 Seconds = units / Mathf.Max(routeSpeed, 0.1f) + lineUpSeconds + strikes * strikeSeconds,
                 LeftAlone = IsLeftAlone(q.Toggle),
+                Less = chooser != null ? chooser.LessForToggle(middle) : 0f,
             });
             quadrants.Add(q);
         }

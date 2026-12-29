@@ -49,7 +49,8 @@ using static MatchRules;
 //     task asks Taken before it settles on anything, and the two are never on the same job.
 // With you as its teammate there is nothing to share: it keeps off a goal you are at.
 //
-// NOT YET: a task's price allowing for the opponents (one nearer the piece).
+// THE OPPONENTS (AiRivals): a piece one of them is about to take, or a Toggle one of them is at, counts for less. The
+// goal and Toggle tasks ask how much (LessForPiece, LessForToggle) as they read the field.
 [DefaultExecutionOrder(-40)]
 [DisallowMultipleComponent]
 public class AiChooser : MonoBehaviour
@@ -104,6 +105,13 @@ public class AiChooser : MonoBehaviour
     [Tooltip("The task it is doing counts as worth this much more than its offer: 0.3 = 30% more. Stops two tasks worth " +
              "about the same taking turns.")]
     public float keepBonus = 0.3f;
+
+    [Header("The opponents")]
+    [Tooltip("The part taken off a piece's points when an opponent with room for it is nearer and on its way there: 0.5 = " +
+             "it counts half. Never all of it (0.9 at the most).")]
+    [Range(0f, AiRivals.MostLess)] public float lessForPiece = 0.5f;
+    [Tooltip("The part taken off a Toggle's points when an opponent is at it, and nearer than this robot.")]
+    [Range(0f, AiRivals.MostLess)] public float lessForToggle = 0.5f;
 
     [Header("The end of the match")]
     [Tooltip("The robot's average speed along a route, in units/s: the drive to the Midfield over this is its seconds.")]
@@ -235,6 +243,12 @@ public class AiChooser : MonoBehaviour
         return thing is GoalStack goal && PlayerAt(goal);
     }
 
+    // The part of a piece's (or a Toggle's) points to take off, lying at `at` on the floor: 0 when no opponent will be
+    // there first, and whenever nobody is playing the match.
+    public float LessForPiece(Vector2 at) => State == Phase.Off ? 0f : AiRivals.Less(rivals.AfterPiece(at, driver.Position), lessForPiece);
+    public float LessForToggle(Vector2 at) => State == Phase.Off ? 0f : AiRivals.Less(rivals.OnToggle(at, driver.Position), lessForToggle);
+    private readonly AiRivals rivals = new AiRivals();
+
     // A robot of its alliance that no AI drives, with any part at the goal. Looked at every PlayerLook seconds.
     private const float PlayerLook = 0.25f;
     private readonly HashSet<GoalStack> playersGoals = new HashSet<GoalStack>();
@@ -365,6 +379,7 @@ public class AiChooser : MonoBehaviour
         Readying = false;
         State = Phase.Choosing;
         kept = default;
+        rivals.Begin(us);
         playerLookedAt = float.NegativeInfinity;
         if (!playing.Contains(this)) playing.Add(this);
         Say($"playing the match for {us}");
@@ -476,6 +491,7 @@ public class AiChooser : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (State == Phase.Choosing) rivals.Look();
         switch (State)
         {
             case Phase.Choosing: Choosing(); break;

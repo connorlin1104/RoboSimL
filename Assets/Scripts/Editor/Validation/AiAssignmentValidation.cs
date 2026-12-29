@@ -18,6 +18,8 @@ using Way = AiAssignment.Way;
 //     the task AiChooser.Choose picks.
 //   - The goal task's list (AiGoalChoice.List) is enough: whichever goal and piece a teammate takes, the best way
 //     left is on it.
+//   - An opponent is after a piece only with room for it, moving, on a line over it, and nearer; at a Toggle only near
+//     it, nearer than us, and not parked there. What that takes off is never everything (AiRivals, 5c).
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiAssignmentValidation.RunBatchValidate -quit
 public static class AiAssignmentValidation
@@ -39,6 +41,7 @@ public static class AiAssignmentValidation
         Rules(checks);
         Listing(checks, table);
         GoalList(checks, table);
+        Rivals(checks, table);
         return checks.Report(Title, table.ToString());
     }
 
@@ -184,6 +187,48 @@ public static class AiAssignmentValidation
         table.Append($"\nWays: {Trials} random robots, the same task as the chooser alone");
     }
 
+    // The opponents, by hand. One at the origin, the piece 10 along x, this robot 12 from the piece.
+    private static void Rivals(ValidationUtil.Checks checks, StringBuilder table)
+    {
+        var piece = new Vector2(10f, 0f);
+        Vector2 far = new Vector2(10f, 12f), near = new Vector2(10f, 8f);
+        AiRivals.Rival Going(float x, float z, bool room = true) => new AiRivals.Rival { Velocity = new Vector2(x, z), Room = room };
+        void After(string what, bool expected, AiRivals.Rival r, Vector2 me)
+        {
+            bool got = AiRivals.Closing(r, piece, me);
+            checks.That(got == expected, $"opponents: {what}: expected {(expected ? "after the piece" : "not after it")}");
+            table.Append($"\n  {what}: {(got ? "after it" : "no")}");
+        }
+        table.Append("\nOpponents and a piece:");
+        After("straight at it, nearer than us", true, Going(6f, 0f), far);
+        After("straight at it, but we are nearer", false, Going(6f, 0f), near);
+        After("as far away as we are", false, Going(6f, 0f), new Vector2(10f, 10f));
+        After("holding all it can", false, Going(6f, 0f, false), far);
+        After("parked", false, Going(0f, 0f), far);
+        After("nudged, not driving", false, Going(0.9f, 0f), far);
+        After("slow, taking it", true, Going(1.1f, 0f), far);
+        After("driving away from it", false, Going(-6f, 0f), far);
+        After("across it", false, Going(0f, 6f), far);
+        // 10 along: a line 13 degrees off passes 2.25 to the side, one 16 degrees off 2.76.
+        After("a little to one side", true, Going(6f * Mathf.Cos(13f * Mathf.Deg2Rad), 6f * Mathf.Sin(13f * Mathf.Deg2Rad)), far);
+        After("wide of it", false, Going(6f * Mathf.Cos(16f * Mathf.Deg2Rad), 6f * Mathf.Sin(16f * Mathf.Deg2Rad)), far);
+
+        void At(string what, bool expected, float away, float still, float ours)
+        {
+            var r = new AiRivals.Rival { At = new Vector2(away, 0f), StillFor = still };
+            bool got = AiRivals.AtToggle(r, Vector2.zero, new Vector2(0f, ours));
+            checks.That(got == expected, $"opponents: a Toggle, {what}: expected {(expected ? "at it" : "not at it")}");
+            table.Append($"\n  a Toggle, {what}: {(got ? "at it" : "no")}");
+        }
+        At("striking it", true, 3f, 0f, 20f);
+        At("backed off, waiting for it to settle", true, 5.5f, 2f, 20f);
+        At("parked by it", false, 5.5f, 3.5f, 20f);
+        At("driving past, well off", false, 8f, 0f, 20f);
+        At("we are nearer", false, 5.5f, 0f, 5f);
+        checks.That(AiRivals.Less(true, 0.5f) == 0.5f && AiRivals.Less(false, 0.5f) == 0f, "opponents: half off when one is, nothing when none is");
+        checks.That(AiRivals.Less(true, 1f) == AiRivals.MostLess && AiRivals.MostLess < 1f, "opponents: never everything off, whatever the setting");
+    }
+
     // On random floors: for every goal and piece a teammate could take, the best way left on the list is the best of
     // every (piece, goal), each asked for alone.
     private static void GoalList(ValidationUtil.Checks checks, StringBuilder table)
@@ -203,6 +248,7 @@ public static class AiAssignmentValidation
                 {
                     Read = rng.Next(4) == 0 ? StackPiece.Cup(rng.Next(2) == 0) : StackPiece.Pin(colours[rng.Next(3)], colours[rng.Next(3)]),
                     Lying = rng.Next(2) == 0, SecondsAlong = 1f + 9f * (float)rng.NextDouble(), SecondsAgainst = 1f + 9f * (float)rng.NextDouble(),
+                    Less = rng.Next(3) == 0 ? 0.5f : 0f,
                 });
             var goals = new List<AiGoalChoice.Goal>();
             for (int j = 0; j < goalCount; j++)

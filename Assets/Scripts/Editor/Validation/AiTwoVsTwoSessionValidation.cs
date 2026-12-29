@@ -47,7 +47,8 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiTwoVsTwoSessionValidation.RunBatchValidate -quit
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiTwoVsTwoSessionValidation.RunBatch [-aiPlayOut <file>]
-//         (or .RunBatchAtGoal: the player at a red goal, which its teammate keeps off)
+//         (or .RunBatchAtGoal: the player at a red goal, which its teammate keeps off;
+//          .RunBatchRivals: an opponent driving at a piece, and one at a Toggle, make them count for less)
 //
 // Exit code 0 only if every claim held. The Play half has no menu item, on purpose (it exits the editor). Scenes are
 // opened and never saved.
@@ -326,6 +327,7 @@ public static class AiTwoVsTwoSessionValidation
     {
         Register(Name, Session, () => RestoreSelectedModel(Name), 2700);
         Register(AtGoalName, AtGoalSession, () => RestoreSelectedModel(AtGoalName), 2700);
+        Register(RivalsName, RivalsSession, () => RestoreSelectedModel(RivalsName), 2700);
     }
 
     public static void RunBatch()
@@ -395,6 +397,152 @@ public static class AiTwoVsTwoSessionValidation
             float from = Time.time;
             while ((Time.time - from < 0.3f || !quadrant.Toggle.Seated) && Time.time - from < 3f) yield return null;
         }
+    }
+
+    // A THIRD SESSION: what a blue robot's prices make of an opponent (AiRivals, slice 5c), the red teammate driven by the
+    // test: at a piece with room for it, parked, at it again holding all it can, and at a Toggle and then parked there.
+    private const string RivalsName = "AiRivalsSessionValidation";
+    public static void RunBatchRivals()
+    {
+        RequireBatchMode(RivalsName);
+        Scene scene = EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
+        AddTestAiRobot.AddTwoVsTwo(scene, out List<string> problems);
+        if (problems.Count > 0) throw new InvalidOperationException("No clear spot: " + string.Join("; ", problems));
+        GiveThePlayer(RivalsName, AddTestAiRobot.AiPrefabPath);
+        Begin(RivalsName, preload: true);
+    }
+
+    private static T Field<T>(object of, string name) => (T)of.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(of);
+
+    private static IEnumerator RivalsSession()
+    {
+        KeepTheGameRunning();
+        Doing = "settling";
+        foreach (object _ in Hold(Rest)) yield return null;
+        AiChooser rival = AllChoosers().FirstOrDefault(c => RobotAlliance.Of(c) == Alliance.Red);
+        AiChooser us = AllChoosers().Where(c => RobotAlliance.Of(c) == Alliance.Blue).OrderBy(c => c.name).FirstOrDefault();
+        Claim(rival != null && us != null, "a red AI robot and a blue one");
+        if (rival == null || us == null) yield break;
+        foreach (AiChooser c in AllChoosers()) c.Stop();
+        AiDriver theirs = rival.GetComponent<AiDriver>(), ours = us.GetComponent<AiDriver>();
+        AiGoalTask goalTask = us.GetComponent<AiGoalTask>();
+        AiToggleTask toggleTask = us.GetComponent<AiToggleTask>();
+
+        // Ours puts its pin down, so its goal task prices the floor.
+        Doing = "putting its pin down";
+        Quiet(us);
+        goalTask.Price();
+        Private(typeof(AiGoalTask), "StartEmptying").Invoke(goalTask, new object[] { "for the test" });
+        float from = Time.time;
+        while (us.GetComponentsInChildren<IntakePull>(true).Any(i => i.HeldCount > 0) && Time.time - from < 3f) yield return null;
+        Private(typeof(AiGoalTask), "RunIntakes").Invoke(goalTask, new object[] { 0f });
+        goalTask.Stop();
+        foreach (object _ in Hold(4f)) yield return null;
+
+        // The part taken off a piece where it is priced: the goal task's own reading. NaN: it did not price that piece.
+        float PricedLess(Rigidbody piece)
+        {
+            goalTask.Price();
+            int i = Field<List<Rigidbody>>(goalTask, "candidates").IndexOf(piece);
+            return i >= 0 ? Field<List<AiGoalChoice.Piece>>(goalTask, "pieceData")[i].Less : float.NaN;
+        }
+        goalTask.Price();
+        List<Rigidbody> floor = Field<List<Rigidbody>>(goalTask, "candidates").Where(c => c != null).ToList();
+        int off = Field<List<AiGoalChoice.Piece>>(goalTask, "pieceData").Count(p => p.Less > 0f);
+        Claim(floor.Count > 5 && off == 0, $"every robot standing still, none of the {floor.Count} pieces priced counts for less ({off} do)");
+
+        // The piece: the furthest from us of those priced. The rival starts RunAt from it, toward the middle of the field.
+        const float RunAt = 12f;
+        Rigidbody first = floor.OrderByDescending(p => (Flat(AiPickup.Where(p)) - ours.Position).magnitude).First();
+        Vector2 firstAt = Flat(AiPickup.Where(first));
+        Vector2 home = firstAt + (Flat(PlayRobot.FieldCentre()) - firstAt).normalized * RunAt;
+        IEnumerable GoHome()
+        {
+            theirs.DriveTo(new Vector3(home.x, 0f, home.y));
+            float began = Time.time;
+            while (theirs.State == AiDriver.DriveState.Driving && Time.time - began < 12f) yield return null;
+            theirs.Stop();
+            foreach (object _ in Hold(0.5f)) yield return null;
+        }
+        Doing = "an opponent driving at a piece";
+        foreach (object _ in GoHome()) yield return null;
+        float ourWay = (firstAt - ours.Position).magnitude, theirWay = (firstAt - theirs.Position).magnitude;
+        Claim(theirWay > 6f && theirWay < ourWay - 2f, $"{first.name} lies {ourWay:F1} from us and {theirWay:F1} from the red robot");
+
+        // Drives the rival at a piece, looking every step until it is there; then how it is priced with the rival stood still.
+        float most = 0f, priced = float.NaN;
+        string words = "";
+        IEnumerable DriveAt(Rigidbody target)
+        {
+            most = 0f; priced = float.NaN; words = "";
+            Vector2 to = Flat(AiPickup.Where(target));
+            theirs.DriveTo(new Vector3(to.x, 0f, to.y));
+            EachStep(() =>
+            {
+                float less = us.LessForPiece(to);
+                most = Mathf.Max(most, less);
+                if (!float.IsNaN(priced) || less <= 0f) return;
+                priced = PricedLess(target);
+                words = goalTask.Ways.Select(w => w.What).FirstOrDefault(w => w.Contains("an opponent is nearer")) ?? "";
+            });
+            float began = Time.time;
+            while (theirs.State == AiDriver.DriveState.Driving && Time.time - began < 12f) yield return null;
+            StopEachStep();
+            theirs.Stop();
+        }
+
+        foreach (object _ in DriveAt(first)) yield return null;
+        Claim(Mathf.Approximately(most, us.lessForPiece) && Mathf.Approximately(priced, us.lessForPiece),
+            $"an opponent driving at {first.name}, nearer than us: it counts {us.lessForPiece * 100f:F0}% less, and is priced so ({most:F2} off, priced with {priced:F2} off; \"{words}\")");
+        foreach (object _ in Hold(1.5f)) yield return null;
+        off = 0;
+        goalTask.Price();
+        off = Field<List<AiGoalChoice.Piece>>(goalTask, "pieceData").Count(p => p.Less > 0f);
+        Claim(off == 0 && us.LessForPiece(firstAt) == 0f, $"parked {(theirs.Position - firstAt).magnitude:F1} from it, it takes nothing off any piece ({off} count for less)");
+
+        // Back where it began, and the same drive again holding a second piece.
+        Doing = "an opponent with its hands full";
+        foreach (object _ in GoHome()) yield return null;
+        IntakePull[] hands = rival.GetComponentsInChildren<IntakePull>(true);
+        Rigidbody extra = floor.First(p => p != first && IntakePull.CarrierOf(p) == null);
+        hands.First(i => i.HeldCount > 0).TryCapture(extra);
+        yield return null;
+        int holds = hands.Sum(i => i.HeldCount);
+        Vector2 set = theirs.Position;
+        foreach (object _ in DriveAt(first)) yield return null;
+        float drove = (theirs.Position - set).magnitude;
+        Claim(holds == 2 && drove > 6f && most == 0f, $"the same drive ({drove:F1} units) holding {holds} pieces, all it can: nothing off ({most:F2})");
+
+        Doing = "an opponent at a Toggle";
+        FieldLayout.TryBuild(out FieldLayout layout);
+        // The Toggle nearest it, and the next if something keeps it from getting to that one.
+        FieldLayout.Quadrant quadrant = null;
+        int slot = -1;
+        float before = 0f, away = float.PositiveInfinity;
+        float ToggleLess() { toggleTask.Price(); return Field<List<AiToggleTask.Option>>(toggleTask, "options")[slot].Less; }
+        foreach (FieldLayout.Quadrant q in layout.Quadrants.Where(q => q.Toggle != null)
+                     .OrderBy(q => (Flat(FieldLayout.AxleOf(q.Toggle)) - theirs.Position).magnitude - (Flat(FieldLayout.AxleOf(q.Toggle)) - ours.Position).magnitude).ToArray())
+        {
+            quadrant = q;
+            toggleTask.Price();
+            slot = Field<List<FieldLayout.Quadrant>>(toggleTask, "quadrants").FindIndex(o => o.Toggle == q.Toggle);
+            before = ToggleLess();
+            Vector2 middle = (Vector2)Private(typeof(AiToggleTask), "MiddleOf").Invoke(toggleTask, new object[] { q.Toggle });
+            Vector2 spot = middle - q.Direction * 5.5f;
+            theirs.DriveTo(new Vector3(spot.x, 0f, spot.y));
+            from = Time.time;
+            while (theirs.State == AiDriver.DriveState.Driving && Time.time - from < 15f) yield return null;
+            theirs.Stop();
+            away = (MiddleOf(rival.gameObject) - middle).magnitude;
+            if (away <= AiRivals.ToggleWithin - 0.5f) break;
+        }
+        foreach (object _ in Hold(1f)) yield return null;
+        float at = ToggleLess();
+        foreach (object _ in Hold(AiRivals.MovedWithin + 0.5f)) yield return null;
+        float parked = ToggleLess();
+        Claim(before == 0f && Mathf.Approximately(at, us.lessForToggle),
+            $"an opponent at the {quadrant.Name} Toggle, {away:F1} from it: it counts {us.lessForToggle * 100f:F0}% less ({before:F2} off before, {at:F2} then)");
+        Claim(parked == 0f, $"stood there {AiRivals.MovedWithin + 1.5f:F1} s, it is parked, and takes nothing off ({parked:F2})");
     }
 
     private static IEnumerator AtGoalSession()
@@ -775,6 +923,8 @@ public static class AiTwoVsTwoSessionValidation
         var spat = ais.ToDictionary(a => a, _ => 0);
         var wasEmptying = new HashSet<Ai>();
         var pricesRead = new Dictionary<Ai, int>();
+        var lessPieces = ais.ToDictionary(a => a, _ => 0);
+        var lessToggles = ais.ToDictionary(a => a, _ => 0);
         FieldLayout.TryBuild(out FieldLayout worthLayout);
         // Where what the robot holds would score as it lies in the scoring intake, by the scoreboard's sums, whoever is on
         // that goal: "" for nowhere. Never the task's own Price: asking it changes what its chooser reads.
@@ -839,6 +989,8 @@ public static class AiTwoVsTwoSessionValidation
                 pricesRead.TryGetValue(a, out int had);
                 if (a.Chooser.Prices == had) continue;
                 pricesRead[a] = a.Chooser.Prices;
+                if (a.Chooser.Offers[0].What?.Contains("an opponent is nearer") == true) lessPieces[a]++;
+                if (a.Chooser.Offers[1].What?.Contains("an opponent is at it") == true) lessToggles[a]++;
                 for (int t = 0; t < a.Tasks.Length; t++)
                 {
                     AiChooser.Offer o = a.Chooser.Offers[t];
@@ -965,6 +1117,8 @@ public static class AiTwoVsTwoSessionValidation
              $"the player's goal {atPlayersGoalSteps * Time.fixedDeltaTime:F1} s ({atPlayersGoal}); longest idle with something on offer " +
              string.Join(", ", ais.Select(a => $"{a.Name} {longestIdle[a]:F1} s")) + "; put down what it held " +
              string.Join(", ", ais.Select(a => $"{a.Name} {spat[a]}")));
+        Note("MEASURED opponents: looks at which the best piece, and the best Toggle, counted for less: " +
+             string.Join(", ", ais.Select(a => $"{a.Name} {lessPieces[a]} and {lessToggles[a]} of {a.Chooser.Prices}")));
         Claim(ownBlocked == "", $"no AI robot blocked a robot of its own alliance ({(ownBlocked == "" ? "none did" : ownBlocked)})");
         // Scoring the preload is a choice, not a must: v3 lands it yellow end up with its alliance half hidden in the goal
         // (SC3), and a yellow half is worth 10 only to the alliance whose colour that quadrant's Toggle shows (SC5), so at
@@ -1015,7 +1169,7 @@ public static class AiTwoVsTwoSessionValidation
         foreach (Ai a in ais)
         {
             IReadOnlyList<AiChooser.Switch> switches = a.Chooser.Switches;
-            Note($"{a.Name}: {a.Goal?.Scores ?? 0} scored by the goal task, {a.Toggle?.Strikes ?? 0} Toggle strikes; tasks: " +
+            Note($"{a.Name}: {a.Goal?.Scores ?? 0} scored by the goal task, {a.Toggle?.Sets.Count ?? 0} Toggles set; tasks: " +
                  string.Join(", ", switches.Select(s => $"{s.Time - started:F0} s {(s.To >= 0 ? AiChooser.TaskNames[s.To] : "none")}")) +
                  $"; asking {a.Chooser.Prices} prices, {a.Chooser.TotalPriceMs / Mathf.Max(a.Chooser.Prices, 1):F1} ms on average, " +
                  $"the longest step {a.Chooser.LongestStepMs:F1} ms");
