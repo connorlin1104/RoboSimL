@@ -244,6 +244,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
     // (AiChooser). The same reading of the field as Decide; nothing it has decided is touched.
     public AiChooser.Offer Price()
     {
+        ways.Clear();
         if (!Ready()) return AiChooser.Offer.Nothing("this robot cannot score");
         if (scorer.Busy && State != TaskState.Scoring) return AiChooser.Offer.Nothing("the last score is still finishing");
 
@@ -255,26 +256,63 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
         if (held.Count > 0)
         {
             if (!ChooseForHeld(out choice)) return AiChooser.Offer.Nothing("what it holds is worth nothing on any goal it may use");
-            return new AiChooser.Offer
-            {
-                Rate = choice.Rate, Points = choice.Points, Seconds = choice.Seconds,
-                What = $"score the {held[0].name} it holds on {goals[choice.Goal].name}",
-            };
+            ListWays(0);
+            return OfferOf(choice);
         }
         ReadField(-1);
         if (!AiGoalChoice.Choose(pieceData, goalData, toGoal, Costs, us, -1, false, out choice))
             return AiChooser.Offer.Nothing("nothing on the floor is worth a trip");
+        ListWays(-1);
+        return OfferOf(choice);
+    }
+
+    public IReadOnlyList<AiChooser.Offer> Ways => ways;
+    private readonly List<AiChooser.Offer> ways = new List<AiChooser.Offer>();
+    private readonly List<AiGoalChoice.Choice> choices = new List<AiGoalChoice.Choice>();
+
+    // The field as just read, listed for the teammate's sake. `only`: AiGoalChoice's, 0 for what it holds.
+    private void ListWays(int only)
+    {
+        AiGoalChoice.List(pieceData, goalData, toGoal, Costs, us, only, choices);
+        foreach (AiGoalChoice.Choice c in choices) ways.Add(OfferOf(c));
+    }
+
+    // A choice off the field as just read, as an offer.
+    private AiChooser.Offer OfferOf(AiGoalChoice.Choice choice)
+    {
+        GoalStack goal = goals[choice.Goal];
+        if (pieceData[choice.Piece].Held)
+            return new AiChooser.Offer
+            {
+                Rate = choice.Rate, Points = choice.Points, Seconds = choice.Seconds,
+                What = $"score the {held[0].name} it holds on {goal.name}",
+                Job = new AiAssignment.Job { Goal = goal, Piece = held[0], Also = held.Count > 1 ? held[1] : null },
+            };
         // A cup ranked with the pin that follows it is worth nothing alone (SC3): the offer is the pair's, both
         // trips, as its rate is (the session caught a cup's 0 points throwing the offer away).
         bool pair = choice.FollowPin >= 0;
+        Rigidbody piece = candidates[choice.Piece], top = candidateOn[choice.Piece];
         return new AiChooser.Offer
         {
             Rate = choice.Rate,
             Points = choice.Points + (pair ? choice.FollowPoints : 0),
             Seconds = choice.Seconds + (pair ? choice.FollowSeconds : 0f),
-            What = $"{candidates[choice.Piece].name}{(candidateOn[choice.Piece] != null ? $" with {candidateOn[choice.Piece].name} in it" : "")} onto {goals[choice.Goal].name}" +
+            What = $"{piece.name}{(top != null ? $" with {top.name} in it" : "")} onto {goal.name}" +
                    (pair ? $", then {candidates[choice.FollowPin].name} on it" : ""),
+            Job = new AiAssignment.Job { Goal = goal, Piece = piece, Also = top },
         };
+    }
+
+    // From choosing a piece until the goal has it and the robot is clear of the goal (AiScore finishes leaving
+    // even when this has been stopped).
+    public AiAssignment.Job Job
+    {
+        get
+        {
+            if (State == TaskState.BackingOff || State == TaskState.Fetching || State == TaskState.Scoring)
+                return new AiAssignment.Job { Goal = Goal, Piece = Piece, Also = chosen != Piece ? chosen : null };
+            return scorer != null && scorer.Busy ? new AiAssignment.Job { Goal = scorer.Goal } : default;
+        }
     }
 
     public bool Idle => State == TaskState.Off || State == TaskState.Waiting;

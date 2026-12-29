@@ -378,6 +378,7 @@ public static class AiTwoVsTwoSessionValidation
         public AiToggleTask Toggle;
         public AiLoadTask Load;
         public AiPickup Picker;
+        public AiChooser.ITask[] Tasks;     // in TaskNames' order
         public float Travelled;
         public Vector2 Was;
         public bool Chose;
@@ -535,6 +536,7 @@ public static class AiTwoVsTwoSessionValidation
                 Block = r.GetComponent<AiBlockTask>(), Goal = r.GetComponent<AiGoalTask>(), Toggle = r.GetComponent<AiToggleTask>(),
                 Load = r.GetComponent<AiLoadTask>(), Picker = r.GetComponent<AiPickup>(),
                 Was = Flat(r.transform.position),
+                Tasks = new AiChooser.ITask[] { r.GetComponent<AiGoalTask>(), r.GetComponent<AiToggleTask>(), r.GetComponent<AiLoadTask>(), r.GetComponent<AiBlockTask>() },
             });
         }
         RobotAlliance[] robots = Object.FindObjectsByType<RobotAlliance>(FindObjectsSortMode.None);
@@ -597,9 +599,68 @@ public static class AiTwoVsTwoSessionValidation
         var goalAreas = goals.Where(g => AiGoalValue.AllianceGoalOf(g.name) != Alliance.None)
                              .Select(g => (alliance: AiGoalValue.AllianceGoalOf(g.name), at: Flat(FieldLayout.PositionOf(g)), name: g.name)).ToList();
         var inZone = zones.Select(_ => new List<RobotAlliance>()).ToList();
+        Ai[] blues = ais.Where(a => a.Alliance == Alliance.Blue).ToArray();
+        Ai mate = ais.First(a => a.Alliance == Alliance.Red);
+        int clashSteps = 0, atPlayersGoalSteps = 0;
+        string firstClash = "", listWrong = "", atPlayersGoal = "";
+        bool clashing = false;
+        int clashes = 0;
+        var idleSince = new Dictionary<Ai, float>();
+        var longestIdle = ais.ToDictionary(a => a, _ => 0f);
+        var spat = ais.ToDictionary(a => a, _ => 0);
+        var wasEmptying = new HashSet<Ai>();
+        var pricesRead = new Dictionary<Ai, int>();
+        AiAssignment.Job JobOf(Ai a) => a.Chooser.Doing >= 0 ? a.Tasks[a.Chooser.Doing].Job : default;
+        string Named(AiAssignment.Job j) => string.Join(", ", new[] { j.Goal, j.Piece, j.Also, j.Toggle, j.Loader, j.Opponent }
+            .OfType<Object>().Where(o => o != null).Select(o => o.name));
+        void SeeJobs()
+        {
+            // Two robots of one alliance on the same job.
+            AiAssignment.Job one = JobOf(blues[0]), two = JobOf(blues[1]);
+            bool clash = one.Clashes(two);
+            if (clash)
+            {
+                clashSteps++;
+                if (!clashing) clashes++;
+                if (firstClash == "") firstClash = $"{Time.time - startedAt:F1} s: {blues[0].Name} [{Named(one)}], {blues[1].Name} [{Named(two)}]";
+            }
+            clashing = clash;
+            // The teammate going to the goal the player stands at.
+            if (JobOf(mate).Goal is GoalStack g && g != null && (Flat(FieldLayout.PositionOf(g)) - MiddleOf(player)).magnitude < 6.5f)
+            {
+                atPlayersGoalSteps++;
+                if (atPlayersGoal == "") atPlayersGoal = $"{Time.time - startedAt:F1} s: {g.name}";
+            }
+            foreach (Ai a in ais)
+            {
+                // Standing with nothing on while some task offers something.
+                bool idle = a.Chooser.State == AiChooser.Phase.Choosing && !a.Chooser.Readying && !JobOf(a).Any && a.Chooser.Offers.Any(o => o.Any);
+                if (!idle) idleSince.Remove(a);
+                else
+                {
+                    if (!idleSince.ContainsKey(a)) idleSince[a] = Time.time;
+                    longestIdle[a] = Mathf.Max(longestIdle[a], Time.time - idleSince[a]);
+                }
+                bool emptying = a.Goal.State == AiGoalTask.TaskState.Emptying;
+                if (emptying && wasEmptying.Add(a)) spat[a]++;
+                if (!emptying) wasEmptying.Remove(a);
+                // What a task offers is the best of the ways it lists, each with a job.
+                pricesRead.TryGetValue(a, out int had);
+                if (a.Chooser.Prices == had) continue;
+                pricesRead[a] = a.Chooser.Prices;
+                for (int t = 0; t < a.Tasks.Length; t++)
+                {
+                    AiChooser.Offer o = a.Chooser.Offers[t];
+                    float top = a.Tasks[t].Ways.Select(w => w.Rate).DefaultIfEmpty(0f).Max();
+                    if (listWrong == "" && (Mathf.Abs(top - (o.Any ? o.Rate : 0f)) > 1e-5f || a.Tasks[t].Ways.Any(w => !w.Any || !w.Job.Any)))
+                        listWrong = $"{Time.time - startedAt:F1} s: {a.Name}, {AiChooser.TaskNames[t]} offers {o}, the best of its {a.Tasks[t].Ways.Count} ways {top:F3}";
+                }
+            }
+        }
         EachStep(() =>
         {
             CountPrices();
+            SeeJobs();
             for (int z = 0; z < zones.Count; z++) AiLoadZones.RobotsIn(zones[z], inZone[z]);
             foreach (Ai a in ais)
             {
@@ -701,6 +762,12 @@ public static class AiTwoVsTwoSessionValidation
         AiNavGrid[] grids = ais.Select(a => a.Robot.GetComponent<AiDriver>().PricedGrid()).ToArray();
         Claim(grids.All(g => g != null && g.SharesFieldWith(grids[0])) && grids.Distinct().Count() == 3 && AiNavGrid.FieldsBuilt == 1,
             $"the three plan on grids of their own that share one set of fixed obstacles, found once (found {AiNavGrid.FieldsBuilt} times)");
+        // --- Sharing the jobs out (slice 5) ---
+        Claim(listWrong == "", $"what each task offers is the best of the ways it lists, each with its job ({(listWrong == "" ? "always" : listWrong)})");
+        Note($"MEASURED jobs: blue's two on the same job {clashes} times, {clashSteps * Time.fixedDeltaTime:F1} s in all (first {firstClash}); the teammate bound for " +
+             $"the player's goal {atPlayersGoalSteps * Time.fixedDeltaTime:F1} s ({atPlayersGoal}); longest idle with something on offer " +
+             string.Join(", ", ais.Select(a => $"{a.Name} {longestIdle[a]:F1} s")) + "; put down what it held " +
+             string.Join(", ", ais.Select(a => $"{a.Name} {spat[a]}")));
         Claim(ownBlocked == "", $"no AI robot blocked a robot of its own alliance ({(ownBlocked == "" ? "none did" : ownBlocked)})");
         // Scoring the preload is a choice, not a must: v3 lands it yellow end up with its alliance half hidden in the goal
         // (SC3), and a yellow half is worth 10 only to the alliance whose colour that quadrant's Toggle shows (SC5), so at

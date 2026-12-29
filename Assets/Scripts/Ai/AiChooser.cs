@@ -54,6 +54,7 @@ public class AiChooser : MonoBehaviour
         public float Points;    // the next trip's points, as the task expects them (after misses and odds)
         public float Seconds;   // the next trip's seconds
         public string What;     // in words; when it offers nothing, why
+        public AiAssignment.Job Job;    // the goal, pieces, Toggle, loader or opponent it uses up
 
         public bool Any => Rate > 0f && Points > 0f && Seconds > 0f && !float.IsInfinity(Seconds) && !float.IsNaN(Seconds) &&
                            !float.IsInfinity(Rate) && !float.IsNaN(Rate);
@@ -69,6 +70,10 @@ public class AiChooser : MonoBehaviour
         bool Begin(bool forget);
         void Stop();
         Offer Price();
+        // Every way it could go at the last Price, for when a teammate has the best one. Not sorted; the best is among them.
+        IReadOnlyList<Offer> Ways { get; }
+        // What it is doing now uses up: empty when it is not doing anything.
+        AiAssignment.Job Job { get; }
         bool Idle { get; }      // not running, or running with nothing worth doing (Waiting)
         bool MayStop { get; }   // stopping it now leaves nothing half done
     }

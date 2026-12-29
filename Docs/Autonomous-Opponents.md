@@ -45,7 +45,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - To see why it does what it does: keep its spawner selected while playing.
   - A field with a test spawner gets no line-up from the game: only the robots the menu added. Skills switches any AI robot off.
   - Never save a field scene with one in it: a saved spawner ships in the game.
-- **Hungarian (slice 5) is not started.** Each AI robot chooses only for itself (`AiChooser`).
+- **Sharing out the jobs (slice 5) is started: 5a is in.** Each AI robot still chooses only for itself (`AiChooser`) until 5b.
   - So in the 2v2 the three AI robots crowd the same Toggles, and nothing shares out the work.
 - **The phone has never run more than one robot.** Slice 1f was never measured.
   - The lite field is out of the game, so every phone run is now on the full field.
@@ -1699,7 +1699,19 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
    7. ✅ The full suite (4g, 12-28): 78 of 89, no new red.
    - The phone run (Perf Gates 1 and 2) is skipped for now. Connor 12-27: "my mac doesn't even get warm now. ill don't want to get it on phone. just move onto 4d."
      - So how four robots run on the iPhone 13 is still not known.
-5. **Slice 5 — assignment (Hungarian) with the Communication knob** (Layer 1).
+5. **Slice 5 — assignment (Hungarian) with the Communication knob** (Layer 1). Started 12-28.
+   - Connor's choices (12-28): blue plays with full teamwork by default; Medium = the partner's real job, told late and sometimes missed; the red teammate keeps off a goal you are at.
+   1. ✅ 5a: every task lists its ways, and the maths that picks the best pair (12-28). Nothing plays differently yet.
+      - `AiAssignment`: jobs, clashes, the best pair. It tries every pair, which for two robots is what Hungarian gives.
+      - `ITask.Ways` and `ITask.Job`: each way a task could go, and what it is on now. `AiGoalChoice.List`: the best two pieces for each goal.
+      - Checks: `AiAssignmentValidation` (52). Mutants: 17 of 17 caught.
+      - Before (the 2v2, 3 runs; 1 and 3 came out the same): blue's two on the same job 52.6, 22.6 and 52.6 s of 90. First both at `GoalBlueEast` with their preloads. Blue 2 loses its preload every time.
+        - Score, red to blue: 68-10, 48-43, 68-0.
+        - Blue 1 leaned 35 degrees in runs 1 and 3 (limit 30). It had not done that in the slice 4 suite.
+   2. 5b: teamwork on.
+   3. 5c: prices allow for opponents.
+   4. 5d: the Communication setting.
+   5. 5e: the full suite.
    - Replaces each robot's own pick (`AiChooser`). Slots: each trip, Toggle, loader and opponent; one robot at a goal at a time.
    - Prices allow for the other robots (an opponent nearer, a teammate already going).
    - Could go before slice 4: the Editor's 2v2 already has four robots to build it on.

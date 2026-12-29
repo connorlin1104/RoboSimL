@@ -264,20 +264,50 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
     // would do is score that, and that is the goal task's to offer.
     public AiChooser.Offer Price()
     {
+        ways.Clear();
         if (!Ready()) return AiChooser.Offer.Nothing("this robot cannot take match loads");
         if (Holding > 0 && State != TaskState.Scoring && State != TaskState.HandingOver)
             return AiChooser.Offer.Nothing("it is holding something: scoring that is the goal task's");
         string why = ReadField();
         int best = Choose(options);
         if (best < 0) return AiChooser.Offer.Nothing(why ?? "no load is worth a trip");
-        Option o = options[best];
-        var c = choices[best];
+        ListWays();
+        return OfferOf(best);
+    }
+
+    public IReadOnlyList<AiChooser.Offer> Ways => ways;
+    private readonly List<AiChooser.Offer> ways = new List<AiChooser.Offer>();
+
+    // The best load for each loader and goal (ReadField lists the loads of one loader and goal together).
+    private void ListWays()
+    {
+        int best = -1;
+        for (int i = 0; i < options.Count; i++)
+        {
+            bool same = best >= 0 && choices[i].loader == choices[best].loader && choices[i].goal == choices[best].goal;
+            if (!same && best >= 0) { ways.Add(OfferOf(best)); best = -1; }
+            if (Worthwhile(options[i]) && (best < 0 || options[i].Rate > options[best].Rate)) best = i;
+        }
+        if (best >= 0) ways.Add(OfferOf(best));
+    }
+
+    private AiChooser.Offer OfferOf(int i)
+    {
+        Option o = options[i];
+        var c = choices[i];
         return new AiChooser.Offer
         {
             Rate = o.Rate, Points = o.Net * (1f - o.Misses), Seconds = o.Seconds,
             What = $"'{Candidates[c.kind]}' from {c.loader.name} for {goals[c.goal].name}",
+            Job = new AiAssignment.Job { Loader = c.loader, Goal = goals[c.goal] },
         };
     }
+
+    // The goal from choosing the load until the robot is clear of it; the loader until it has backed off it.
+    public AiAssignment.Job Job => Idle ? default : new AiAssignment.Job
+    {
+        Goal = Goal, Loader = State == TaskState.HandingOver || State == TaskState.Scoring ? null : Loader,
+    };
 
     public bool Idle => State == TaskState.Off || State == TaskState.Waiting;
 
@@ -352,11 +382,13 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
         for (int i = 0; i < options.Count; i++)
         {
             Option o = options[i];
-            if (o.Net <= 0 || o.LeftAlone || float.IsInfinity(o.Seconds) || float.IsNaN(o.Seconds)) continue;
+            if (!Worthwhile(o)) continue;
             if (best < 0 || o.Rate > options[best].Rate) best = i;
         }
         return best;
     }
+
+    private static bool Worthwhile(Option o) => o.Net > 0 && !o.LeftAlone && !float.IsInfinity(o.Seconds) && !float.IsNaN(o.Seconds);
 
     // --- The loop -------------------------------------------------------------------------------
 

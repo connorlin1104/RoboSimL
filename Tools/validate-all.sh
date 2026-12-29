@@ -17,7 +17,7 @@ L=Logs/validate; mkdir -p $L
 
 # Edit-mode checks. PhysicsEngine goes first: if physics is off, nothing after it means anything.
 EDIT="PhysicsEngineValidation.RunBatchValidate AiGoalValueValidation.RunBatchValidate AiGoalTaskValidation.RunBatchValidate AiToggleTaskValidation.RunBatchValidate AiLoadTaskValidation.RunBatchValidate
-AiBlockTaskValidation.RunBatchValidate AiChooserValidation.RunBatchValidate AiTwoVsTwoSessionValidation.RunBatchValidate
+AiBlockTaskValidation.RunBatchValidate AiChooserValidation.RunBatchValidate AiAssignmentValidation.RunBatchValidate AiTwoVsTwoSessionValidation.RunBatchValidate
 CameraViewSessionValidation.RunBatchValidate
 AiInputIsolationValidation.RunBatchValidate AiRobotBodyValidation.RunBatchValidate
 AiNavigationValidation.RunBatchValidate CascadeBuilderValidation.RunBatchValidate

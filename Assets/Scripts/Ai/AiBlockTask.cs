@@ -555,30 +555,33 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     // (AiChooser). The same reading of the opponents as Decide.
     public AiChooser.Offer Price()
     {
+        ways.Clear();
         if (!Ready()) return AiChooser.Offer.Nothing("this robot cannot block");
         ReadGoals();
         FloodFromRobot();
-        Seen best = null;
-        Option bestOption = default;
-        int bestGoal = -1;
+        int best = -1;
         foreach (RobotAlliance robot in FindObjectsByType<RobotAlliance>(FindObjectsSortMode.None))
         {
             if (robot == null || robot.Alliance != them) continue;
             Seen o = See(robot);
             if (o == null) continue;
             int goal = Assess(o, out Option option, out _);
-            if (goal < 0 || (best != null && option.Rate <= bestOption.Rate)) continue;
-            best = o;
-            bestOption = option;
-            bestGoal = goal;
+            if (goal < 0) continue;
+            ways.Add(new AiChooser.Offer
+            {
+                Rate = option.Rate, Points = option.Worth * option.Odds, Seconds = option.Seconds,
+                What = $"{o.Robot.name} on its way to {goals[goal].name}",
+                Job = new AiAssignment.Job { Opponent = o.Robot },
+            });
+            if (best < 0 || option.Rate > ways[best].Rate) best = ways.Count - 1;
         }
-        if (best == null) return AiChooser.Offer.Nothing($"no {them} robot is worth blocking");
-        return new AiChooser.Offer
-        {
-            Rate = bestOption.Rate, Points = bestOption.Worth * bestOption.Odds, Seconds = bestOption.Seconds,
-            What = $"{best.Robot.name} on its way to {goals[bestGoal].name}",
-        };
+        return best >= 0 ? ways[best] : AiChooser.Offer.Nothing($"no {them} robot is worth blocking");
     }
+
+    public IReadOnlyList<AiChooser.Offer> Ways => ways;
+    private readonly List<AiChooser.Offer> ways = new List<AiChooser.Offer>();
+
+    public AiAssignment.Job Job => Idle || seen == null ? default : new AiAssignment.Job { Opponent = seen.Robot };
 
     public bool Idle => State == TaskState.Off || State == TaskState.Waiting;
 

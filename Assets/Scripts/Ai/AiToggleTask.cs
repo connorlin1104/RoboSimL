@@ -218,19 +218,27 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
     // (AiChooser). The same reading of the Toggles as Decide.
     public AiChooser.Offer Price()
     {
+        ways.Clear();
         if (!Ready()) return AiChooser.Offer.Nothing("this robot cannot set Toggles");
         ReadToggles();
         int best = Choose(options);
         if (best < 0) return AiChooser.Offer.Nothing("no Toggle is worth a trip");
-        Option o = options[best];
         float share = ShareNow(out float remaining);
         string when = share >= 1f ? "" : float.IsInfinity(remaining) ? $" (counted at {share * 100f:F0}%: no match clock)"
                                                                       : $" (counted at {share * 100f:F0}% with {remaining:F0} s left)";
-        return new AiChooser.Offer
+        AiChooser.Offer OfferOf(int i) => new AiChooser.Offer
         {
-            Rate = o.Rate * share, Points = o.Net * share, Seconds = o.Seconds, What = $"the {quadrants[best].Name} Toggle{when}",
+            Rate = options[i].Rate * share, Points = options[i].Net * share, Seconds = options[i].Seconds,
+            What = $"the {quadrants[i].Name} Toggle{when}", Job = new AiAssignment.Job { Toggle = quadrants[i].Toggle },
         };
+        for (int i = 0; i < options.Count; i++) if (Worthwhile(options[i])) ways.Add(OfferOf(i));
+        return OfferOf(best);
     }
+
+    public IReadOnlyList<AiChooser.Offer> Ways => ways;
+    private readonly List<AiChooser.Offer> ways = new List<AiChooser.Offer>();
+
+    public AiAssignment.Job Job => Idle ? default : new AiAssignment.Job { Toggle = Toggle };
 
     // The share of a Toggle's points it counts for now, and the match seconds left (infinity: no match clock running).
     public float ShareNow(out float remaining)
@@ -297,11 +305,14 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
         for (int i = 0; i < options.Count; i++)
         {
             Option o = options[i];
-            if (o.Net <= 0 || o.Strikes <= 0 || o.LeftAlone || float.IsInfinity(o.Seconds) || float.IsNaN(o.Seconds)) continue;
+            if (!Worthwhile(o)) continue;
             if (best < 0 || o.Rate > options[best].Rate) best = i;
         }
         return best;
     }
+
+    private static bool Worthwhile(Option o)
+        => o.Net > 0 && o.Strikes > 0 && !o.LeftAlone && !float.IsInfinity(o.Seconds) && !float.IsNaN(o.Seconds);
 
     public static FieldColour ColourOf(Alliance alliance)
         => alliance == Alliance.Red ? FieldColour.Red : alliance == Alliance.Blue ? FieldColour.Blue : FieldColour.Yellow;

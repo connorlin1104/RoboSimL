@@ -92,9 +92,7 @@ public static class AiGoalChoice
     {
         best = new Choice { Piece = -1, Goal = -1, FollowPin = -1 };
         int bestTier = -1;
-        int pairs = goals.Count * 2;
-        if (follows.Length < pairs) { follows = new Follow[pairs]; followKnown = new bool[pairs]; }
-        System.Array.Clear(followKnown, 0, pairs);
+        ForgetFollows(goals.Count);
 
         for (int j = 0; j < goals.Count; j++)
         {
@@ -106,43 +104,88 @@ public static class AiGoalChoice
                 if (only >= 0 ? i != only : p.Held) continue;
                 for (int way = 0; way < Ways(p); way++)
                 {
-                    Landing(p, way, out StackPiece lands, out float to, out bool against);
-                    float drive = toGoal[i, j];
-                    if (float.IsInfinity(to) || float.IsInfinity(drive) || !Fits(lands, goal.Stack)) continue;
-
-                    int points = AiGoalValue.OfAdding(goal.Stack, lands, goal.YellowOwner, us).Net;
-                    if (p.HasThen) points += OfThen(goal, lands, p.Then, us);
-                    float seconds = to + (p.Held ? 0f : costs.Pickup) + drive + costs.Score;
-                    float rate = points / seconds;
-
-                    Follow follow = default;
-                    bool paired = false;
-                    if (!lands.IsPin && !p.HasThen && FollowFor(pieces, goals, toGoal, costs, us, j, lands, out follow))
-                    {
-                        float pairRate = (points + follow.Points) / (seconds + follow.Seconds);
-                        if (pairRate > rate) { rate = pairRate; paired = true; }
-                    }
-
-                    int tier = rate > 0f ? 2 : takeZero && points >= 0 ? 1 : 0;
+                    int tier = Look(pieces, goals, toGoal, costs, us, i, j, way, takeZero, out Choice c);
                     if (tier == 0) continue;
                     bool better = tier > bestTier
-                        || (tier == bestTier && tier == 2 && (rate > best.Rate || (rate == best.Rate && seconds < best.Seconds)))
-                        || (tier == bestTier && tier == 1 && seconds < best.Seconds);
+                        || (tier == bestTier && tier == 2 && (c.Rate > best.Rate || (c.Rate == best.Rate && c.Seconds < best.Seconds)))
+                        || (tier == bestTier && tier == 1 && c.Seconds < best.Seconds);
                     if (!better) continue;
-
                     bestTier = tier;
-                    best = new Choice
-                    {
-                        Piece = i, Goal = j, LandsAs = lands, Against = against, Points = points, Seconds = seconds,
-                        FollowPin = paired ? follow.Pin : -1, FollowAgainst = paired && follow.Against,
-                        FollowLandsAs = paired ? follow.LandsAs : default,
-                        FollowPoints = paired ? follow.Points : 0, FollowSeconds = paired ? follow.Seconds : 0f,
-                        Rate = rate,
-                    };
+                    best = c;
                 }
             }
         }
         return bestTier > 0;
+    }
+
+    // For each goal, the best way worth more than 0 and the best with a different piece, into `into`. With one
+    // teammate, that is all a robot can need: the teammate's trip uses up one goal and one piece.
+    public static void List(IReadOnlyList<Piece> pieces, IReadOnlyList<Goal> goals, float[,] toGoal,
+        Overheads costs, Alliance us, int only, List<Choice> into)
+    {
+        into.Clear();
+        ForgetFollows(goals.Count);
+        for (int j = 0; j < goals.Count; j++)
+        {
+            if (!goals[j].Allowed || goals[j].Stack == null) continue;
+            Choice first = new Choice { Piece = -1 }, second = first;
+            for (int i = 0; i < pieces.Count; i++)
+            {
+                if (only >= 0 ? i != only : pieces[i].Held) continue;
+                Choice mine = new Choice { Piece = -1 };
+                for (int way = 0; way < Ways(pieces[i]); way++)
+                    if (Look(pieces, goals, toGoal, costs, us, i, j, way, false, out Choice c) == 2 && Beats(c, mine)) mine = c;
+                if (mine.Piece < 0) continue;
+                if (Beats(mine, first)) { second = first; first = mine; }
+                else if (Beats(mine, second)) second = mine;
+            }
+            if (first.Piece >= 0) into.Add(first);
+            if (second.Piece >= 0) into.Add(second);
+        }
+    }
+
+    private static bool Beats(Choice a, Choice b) => b.Piece < 0 || a.Rate > b.Rate || (a.Rate == b.Rate && a.Seconds < b.Seconds);
+
+    private static void ForgetFollows(int goals)
+    {
+        int pairs = goals * 2;
+        if (follows.Length < pairs) { follows = new Follow[pairs]; followKnown = new bool[pairs]; }
+        System.Array.Clear(followKnown, 0, pairs);
+    }
+
+    // Piece i on goal j, brought way `way`. 2: worth more than 0 points. 1: worth exactly 0, and `takeZero`. 0: no.
+    private static int Look(IReadOnlyList<Piece> pieces, IReadOnlyList<Goal> goals, float[,] toGoal, Overheads costs, Alliance us,
+        int i, int j, int way, bool takeZero, out Choice c)
+    {
+        c = default;
+        Piece p = pieces[i];
+        Goal goal = goals[j];
+        Landing(p, way, out StackPiece lands, out float to, out bool against);
+        float drive = toGoal[i, j];
+        if (float.IsInfinity(to) || float.IsInfinity(drive) || !Fits(lands, goal.Stack)) return 0;
+
+        int points = AiGoalValue.OfAdding(goal.Stack, lands, goal.YellowOwner, us).Net;
+        if (p.HasThen) points += OfThen(goal, lands, p.Then, us);
+        float seconds = to + (p.Held ? 0f : costs.Pickup) + drive + costs.Score;
+        float rate = points / seconds;
+
+        Follow follow = default;
+        bool paired = false;
+        if (!lands.IsPin && !p.HasThen && FollowFor(pieces, goals, toGoal, costs, us, j, lands, out follow))
+        {
+            float pairRate = (points + follow.Points) / (seconds + follow.Seconds);
+            if (pairRate > rate) { rate = pairRate; paired = true; }
+        }
+
+        c = new Choice
+        {
+            Piece = i, Goal = j, LandsAs = lands, Against = against, Points = points, Seconds = seconds,
+            FollowPin = paired ? follow.Pin : -1, FollowAgainst = paired && follow.Against,
+            FollowLandsAs = paired ? follow.LandsAs : default,
+            FollowPoints = paired ? follow.Points : 0, FollowSeconds = paired ? follow.Seconds : 0f,
+            Rate = rate,
+        };
+        return rate > 0f ? 2 : takeZero && points >= 0 ? 1 : 0;
     }
 
     // How many ways up a piece can be brought: a lying one either way, by which end the robot comes
