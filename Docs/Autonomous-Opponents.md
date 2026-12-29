@@ -82,12 +82,16 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Next: the rest of slice 4** (see Build order): the full suite (4g). Then slice 5.
+- **Next: slice 5** (see Build order). Slice 4 is done (12-28), all but its phone run.
+  - Slice 4's full suite (4g, 12-28, on `8440e93`): 78 of 89 pass. The 11 reds are all known, none new:
+    - 8 edit-mode: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
+    - 3 Play sessions, 1 claim each: `AiBlockTaskSession` (varies run to run), `AiGoalTaskSession` (pushed 1.01), `AiTwoVsTwoSession` (Blue 2's preload).
+    - `AiFollowSession` is green again since 4e.
   - Connor chose slice 4 first (12-27), and answered its two questions:
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
-  - Everything: `Tools/validate-all.sh`, 87 entries, a few hours.
+  - Everything: `Tools/validate-all.sh`, 89 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
   - Expected reds (12-27): 12.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
@@ -1685,14 +1689,14 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
 2. ✅ Score counter + match clock + alliances (slice 2, 2a to 2g).
 3. ✅ The task controllers and a chooser for one robot (slice 3, 3a to 3g, 12-09 to 12-12).
    - Since: the 2v2 test match, preloads, field stacks, late Toggles (12-13); Connor's match notes (12-24).
-4. **Slice 4 — four robots in a real match:**
+4. ✅ **Slice 4 — four robots in a real match** (12-27 to 12-28; the phone run is skipped for now):
    1. ✅ AI robots in the game (4a, 12-27): Match Robots, Alone / 1v1 / 2v2. Skills stays one robot.
    2. ✅ Three AI robots thinking at once (4c, 12-27): one price a drawn frame, one shared set of fixed obstacles.
    3. ✅ A light body for the AI robots (12-27): about 70% off what they cost to draw.
    4. ✅ AI robots keep clear of other robots (4d, 12-27).
    5. ✅ Nothing holds a blocker for good (4e, 12-28): the shaking, and the wedge on loose pins.
    6. ✅ The robot that comes apart after a few minutes (4f, 12-28; Connor 12-27, seen on v2).
-   7. The full suite (4g).
+   7. ✅ The full suite (4g, 12-28): 78 of 89, no new red.
    - The phone run (Perf Gates 1 and 2) is skipped for now. Connor 12-27: "my mac doesn't even get warm now. ill don't want to get it on phone. just move onto 4d."
      - So how four robots run on the iPhone 13 is still not known.
 5. **Slice 5 — assignment (Hungarian) with the Communication knob** (Layer 1).
