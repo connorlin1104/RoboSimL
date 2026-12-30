@@ -91,7 +91,15 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Now: slice 6** (the AI ally working around you; see Build order). 6a to 6d are built, next 6e (the full suite). Connor has not driven 6b, 6c or 6d yet. Slice 5 is done (12-29).
+- **Slice 6 is built and through its full suite** (12-30; the AI ally working around you, see Build order). Next: Connor drives it, then slice 7.
+  - Connor has not driven 6b, 6c or 6d yet. The drive is logged in `Logs/AiPlayerGuess.txt`; the guess may need tuning after it.
+  - Slice 6's full suite (6e, 12-30, on `93e7a04`): 90 of 101 pass, 11 red, in one run.
+    - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` (turned 113 degrees) and `AiGoalTaskSession` (pushed 1.01), 1 claim each, same numbers as in slice 5.
+    - `AiTwoVsTwoSession`, 1 of 24: Blue 1 and the red ally lost their preloads. Run again 3 times: passed, 3 of 3.
+      - Two lost in one match also happened before slice 6 (12-27).
+      - Blue 1 missed the goal. Red put its pin down as worth nothing on any goal; why is not logged. It was not leaving a goal to the player.
+    - `AiChooserSession` passed this time. It turns on the start.
+- Slice 5 is done (12-29).
   - Slice 5's full suite (5e, 12-29, on `33cc13f`): 82 of 93 pass, 11 red.
     - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` and `AiGoalTaskSession`, 1 claim each.
     - `AiTwoVsTwoSession` passed. It can still go red by chance, on a lost preload.
@@ -108,10 +116,10 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
   - Everything: `Tools/validate-all.sh`, 101 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
-  - Expected reds (12-29): 11.
+  - Expected reds (12-30): 10, and 2 that come and go.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
-    - 3 AI sessions, listed above: AiBlockTask, AiGoalTask, AiChooser (turns on the start).
-    - AiTwoVsTwo now passes, but can go red by chance.
+    - 2 AI sessions, listed above: AiBlockTask, AiGoalTask.
+    - Come and go: AiChooser (turns on the start), AiTwoVsTwo (a lost preload, by chance; run it again).
   - One check alone:
     - edit mode: `-executeMethod X.RunBatchValidate`, with `-quit`;
     - a Play session: `-executeMethod X.RunBatch`, WITHOUT `-quit`;
@@ -1835,6 +1843,7 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - `AiChooser.WordFor` picks the word, `RobotNamePlate.Say` shows it.
       - Checks: 12 new edit checks (`AiChooserValidation`), the new session `AiAllySession.RunBatchWord` (9 claims), and the plate held against its real job at every step of `RunBatchMatch`.
         - Broken on purpose: 11 ways, all caught.
+   5. ✅ 6e: the full suite (12-30), 90 of 101, nothing new red. See "Where we are".
 7. Other knobs + presets + settings UI.
 8. 🔨 Headless self-play runner → SPSA tuning.
 9. Autonomous (the 15 s period is built, 12-26, as driver control):
