@@ -379,17 +379,17 @@ public static class AiTwoVsTwoSessionValidation
     }
 
     // A chooser that counts as playing, so its tasks may ask it what is taken, and never asks or switches them itself.
-    private static void Quiet(AiChooser chooser)
+    internal static void Quiet(AiChooser chooser)
     {
         chooser.Begin();
         var pricedAt = (float[])typeof(AiChooser).GetField("pricedAt", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(chooser);
         for (int i = 0; i < pricedAt.Length; i++) pricedAt[i] = float.PositiveInfinity;
     }
 
-    private static MethodInfo Private(Type type, string method) => type.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic);
+    internal static MethodInfo Private(Type type, string method) => type.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic);
 
     // Turns a quadrant's Toggle on, a face at a time as a strike does, until it is set to `colour`.
-    private static IEnumerable Turn(FieldLayout.Quadrant quadrant, FieldColour colour)
+    internal static IEnumerable Turn(FieldLayout.Quadrant quadrant, FieldColour colour)
     {
         Rigidbody body = quadrant.Toggle.GetComponent<Rigidbody>();
         Vector3 axis = (quadrant.Toggle.transform.rotation * quadrant.Toggle.GetComponent<HingeJoint>().axis).normalized;
@@ -415,7 +415,7 @@ public static class AiTwoVsTwoSessionValidation
         Begin(RivalsName, preload: true);
     }
 
-    private static T Field<T>(object of, string name) => (T)of.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(of);
+    internal static T Field<T>(object of, string name) => (T)of.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(of);
 
     private static IEnumerator RivalsSession()
     {
@@ -486,7 +486,7 @@ public static class AiTwoVsTwoSessionValidation
                 most = Mathf.Max(most, less);
                 if (!float.IsNaN(priced) || less <= 0f) return;
                 priced = PricedLess(target);
-                words = goalTask.Ways.Select(w => w.What).FirstOrDefault(w => w.Contains("an opponent is nearer")) ?? "";
+                words = goalTask.Ways.Select(w => w.What).FirstOrDefault(w => w.Contains("may be there first")) ?? "";
             });
             float began = Time.time;
             while (theirs.State == AiDriver.DriveState.Driving && Time.time - began < 12f) yield return null;
@@ -852,7 +852,7 @@ public static class AiTwoVsTwoSessionValidation
     }
 
     // The middle of a robot seen from above: its solid colliders' world box.
-    private static Vector2 MiddleOf(GameObject robot)
+    internal static Vector2 MiddleOf(GameObject robot)
     {
         Bounds all = default;
         bool any = false;
@@ -1142,8 +1142,8 @@ public static class AiTwoVsTwoSessionValidation
                 pricesRead.TryGetValue(a, out int had);
                 if (a.Chooser.Prices == had) continue;
                 pricesRead[a] = a.Chooser.Prices;
-                if (a.Chooser.Offers[0].What?.Contains("an opponent is nearer") == true) lessPieces[a]++;
-                if (a.Chooser.Offers[1].What?.Contains("an opponent is at it") == true) lessToggles[a]++;
+                if (a.Chooser.Offers[0].What?.Contains("may be there first") == true) lessPieces[a]++;
+                if (a.Chooser.Offers[1].What?.Contains("may be there first") == true) lessToggles[a]++;
                 for (int t = 0; t < a.Tasks.Length; t++)
                 {
                     AiChooser.Offer o = a.Chooser.Offers[t];

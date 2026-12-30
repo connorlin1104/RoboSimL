@@ -119,6 +119,15 @@ public static class AiPlayerGuessValidation
         c = Chances(open, still, 1, Stood(Kind.Goal, V(-5f, 0f), 1f), Stood(Kind.Toggle, V(0f, 5f), 0f));
         checks.That(c[0] > 0.8f, $"stood with its tail to a goal and its side to a Toggle, it is at the goal ({Say(c)})");
 
+        checks.That(AiPlayerGuess.Leads(0.5f, 0.45f) && AiPlayerGuess.Leads(0.35f, 0.15f) && !AiPlayerGuess.Leads(0.35f, 0.2f) && !AiPlayerGuess.Leads(0.25f, 0.05f),
+            "one thing leads at half, or from 0.3 with twice the next; not at 0.25 whatever the next has");
+
+        // Working a Toggle: near it, its front or back to it.
+        Seen By(Kind k, float away, float facing) => new Seen { Kind = k, Away = away, Facing = facing };
+        checks.That(AiPlayerGuess.WorksAt(By(Kind.Toggle, 6f, 0.95f)) && !AiPlayerGuess.WorksAt(By(Kind.Toggle, 6f, 0.7f)) &&
+                    !AiPlayerGuess.WorksAt(By(Kind.Toggle, 8f, 1f)) && !AiPlayerGuess.WorksAt(By(Kind.Goal, 5f, 1f)),
+            "at a Toggle and square to it, it is working it; not side on, not 8 units off, and not at a goal");
+
         // What it cannot be after.
         Seen shut = A(Kind.Goal, east, 12f, 0f);
         shut.Now = float.PositiveInfinity;

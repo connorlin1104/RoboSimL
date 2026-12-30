@@ -14,6 +14,10 @@ using Job = AiAssignment.Job;
 //   - What it is moving toward, what is near, and what it stands at with its front or back to it.
 //   - Each KIND of thing counts alike: 60 loose pieces do not outvote 4 Toggles. What it holds rules kinds out.
 // Seldom is one thing sure early on. So there are two answers: ChanceOf each thing, and Job, the one that is Sure.
+// Being Sure often comes late. So there is a third answer, Likely: the likeliest thing, when it Leads the next one clearly.
+// Over the same recordings: said at 24% of looks and right 86% of the time with robots playing, 35% and 43% on random trips.
+// At a Toggle with its front or back to it (WorksAt), it is working it, whatever the chances say (Toggle): striking one, it
+// goes to and fro, and stands between strikes. Right 88% of the time over three runs of the AI robots playing (12-29).
 // Standing still for ParkedAfter seconds, or before it has moved at all, it is after nothing.
 //
 // The weights: fitted 12-29 on 9 runs of robots driven on known trips (AiPlayerGuessValidation.RunBatchTrips), then
@@ -55,6 +59,15 @@ public sealed class AiPlayerGuess
     // Units from its middle within which a robot is at a thing.
     public static float AtWithin(Kind kind) => kind switch { Kind.Goal => 6.5f, Kind.Toggle => 7f, Kind.Loader => 5f, _ => 4f };
 
+    // Whether the likeliest thing, with chance `first`, stands out from the next, with `second`.
+    public static bool Leads(float first, float second) => first >= Sure || (first >= LeadsFrom && first >= second * LeadsBy);
+    public const float LeadsFrom = 0.3f, LeadsBy = 2f;
+
+    // Whether a robot is working a Toggle: `s`, one it is this near and this square to.
+    public static bool WorksAt(Seen s) => s.Kind == Kind.Toggle && s.Away <= WorksWithin && s.Facing >= Square;
+    public const float WorksWithin = 6.5f;      // units from its middle: v3 strikes from 5.5 out
+    public const float Square = 0.9f;           // 26 degrees off
+
     // How far out of its way to a thing a drive of `driven` units was, as a share of the drive: 0 straight there by the
     // shortest route, 2 straight away from it.
     public static float Detour(float driven, float then, float now) => Mathf.Max(driven + now - then, 0f) / (driven + 1f);
@@ -91,11 +104,16 @@ public sealed class AiPlayerGuess
 
     // What it is going for, when one thing is Sure. None: nobody can tell, or it is parked.
     public Job Job { get; private set; }
+    // ...or when one Leads the rest.
+    public Job Likely { get; private set; }
+    // The Toggle it is at, working it: none when it is parked.
+    public Job Toggle { get; private set; }
     public string What { get; private set; } = "";      // the likeliest thing's name, sure or not
     public float Chance { get; private set; }           // ...and its chance
     public int Held { get; private set; }
     public int Looks { get; private set; }
     public float LongestLookMs { get; private set; }
+    public float TotalLookMs { get; private set; }
 
     // The chance it is after a goal, piece, Toggle or loader, 0 to 1.
     public float ChanceOf(object thing)
@@ -141,11 +159,17 @@ public sealed class AiPlayerGuess
     }
 
     public bool Watching => body != null && body.There && grid != null && layout != null;
+    public RobotAlliance Robot => body?.Robot;
+    public Vector2 At => body.Middle;
+    public IReadOnlyList<Rigidbody> Holds => held;
 
-    // Every physics step.
+    // Time to look again.
+    public bool Due(float now) => now - lookedAt >= LookEvery && Watching;
+
+    // Every physics step, or when Due.
     public void Look(float now)
     {
-        if (now - lookedAt < LookEvery || !Watching) return;
+        if (!Due(now)) return;
         lookedAt = now;
         watch.Restart();
         int before = Held;
@@ -178,15 +202,26 @@ public sealed class AiPlayerGuess
             s.ThenLong = grid.CostTo(longAgo.Flood, s.At);
             things[i] = s;
         }
-        if (now - movedAt > ParkedAfter) { chances.Clear(); foreach (Seen _ in things) chances.Add(0f); }
+        bool parked = now - movedAt > ParkedAfter;
+        Toggle = default;
+        foreach (Seen s in things) if (!parked && WorksAt(s)) Toggle = s.Job;
+        if (parked) { chances.Clear(); foreach (Seen _ in things) chances.Add(0f); }
         else Weigh(things, grid.CostTo(shortAgo.Flood, look.At), grid.CostTo(longAgo.Flood, look.At), Held, chances);
         int best = -1;
-        for (int i = 0; i < chances.Count; i++) if (chances[i] > (best >= 0 ? chances[best] : 0f)) best = i;
+        float next = 0f;
+        for (int i = 0; i < chances.Count; i++)
+        {
+            if (chances[i] > (best >= 0 ? chances[best] : 0f)) { next = best >= 0 ? chances[best] : 0f; best = i; }
+            else next = Mathf.Max(next, chances[i]);
+        }
         Chance = best >= 0 ? chances[best] : 0f;
         What = best >= 0 ? NameOf(things[best]) : "";
         Job = Chance >= Sure ? things[best].Job : default;
+        Likely = Leads(Chance, next) ? things[best].Job : default;
         Looks++;
-        LongestLookMs = Mathf.Max(LongestLookMs, (float)watch.Elapsed.TotalMilliseconds);
+        float took = (float)watch.Elapsed.TotalMilliseconds;
+        TotalLookMs += took;
+        LongestLookMs = Mathf.Max(LongestLookMs, took);
     }
 
     // The look `seconds` ago, or the first of this trip.
@@ -253,7 +288,7 @@ public sealed class AiPlayerGuess
 
     private static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
 
-    private static string NameOf(Seen s)
+    public static string NameOf(Seen s)
     {
         var thing = (s.Job.Goal ?? s.Job.Piece ?? s.Job.Toggle ?? s.Job.Loader) as Object;
         return thing != null ? thing.name : "";

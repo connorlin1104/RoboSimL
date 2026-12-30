@@ -91,7 +91,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Now: slice 6** (the AI ally working around you; see Build order). 6a is built, next 6b. Slice 5 is done (12-29).
+- **Now: slice 6** (the AI ally working around you; see Build order). 6a and 6b are built, next 6c (after Connor has driven 6b). Slice 5 is done (12-29).
   - Slice 5's full suite (5e, 12-29, on `33cc13f`): 82 of 93 pass, 11 red.
     - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` and `AiGoalTaskSession`, 1 claim each.
     - `AiTwoVsTwoSession` passed. It can still go red by chance, on a lost preload.
@@ -106,7 +106,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
-  - Everything: `Tools/validate-all.sh`, 96 entries, a few hours.
+  - Everything: `Tools/validate-all.sh`, 98 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
   - Expected reds (12-29): 11.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
@@ -1789,6 +1789,25 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - One look takes up to 10 to 15 ms (one of 51 ms seen). To bring down, or take turns, in 6b.
       - Checks: `AiPlayerGuessValidation`: 14 edit checks, and the sessions `RunBatch` (4 claims, real AI play) and `RunBatchTrips` (7 claims, known trips).
         - Broken on purpose: 15 of the arithmetic and the parked rule, all caught.
+   2. ✅ 6b: the ally leaves your target to you (12-29). Connor has not driven it yet.
+      - Yours is: what you are clearly likeliest after, a goal you are at, a Toggle you are working.
+        - Clearly likeliest: a chance of 0.5, or of 0.3 with twice the next one's (`AiPlayerGuess.Likely`).
+        - Working a Toggle: within 6.5 units, front or back to it, not parked. Right 88% of the time with robots playing.
+      - It leaves that even when already on its way. It keeps the piece, and picks another goal or waits.
+        - A score or a load is called off only while still driving to the goal. At the goal, it finishes.
+      - Anything else you may be after counts for less, by its chance.
+      - `leaveToPlayer` on `AiChooser` turns it all off, but for a goal you are at.
+      - Six 60 s matches each way, with a stand-in for the player (a robot doing goals and Toggles that pays the ally no heed):
+        - Seconds both on one target: 9.6 on average with it (1.0 to 17.8), 15.2 without (4.8 to 28.6). It varies too much to be sure.
+        - Trips given up: 1.5 a match. Red's score: 40 with, 38 without. No real difference.
+        - Leaving things only at a chance of 0.5 was tried first: 13.2 s, about the same as without.
+        - What is left is mostly both starting for the same far Toggle, before the guess can tell.
+      - Why not leave at a lower chance: on trips to random things, 0.3 with twice the next is already right only 43% of the time (86% with robots playing).
+      - One look: 2.6 ms on average, 13.5 ms at the most. It takes turns with the askings.
+      - In the editor each Play writes the guesses to `Logs/AiPlayerGuess.txt`: twice a second, with the pieces on goals and the Toggle colours, to hold a real drive against.
+      - Checks: the new session `AiAllySessionValidation`: `RunBatch` (12 claims, the guess set by the test) and `RunBatchMatch` (the stand-in; `-aiAllyOff`, `-aiNudge`).
+        - Broken on purpose: 12 ways, all caught. One got past at first (a score called off at the goal); its claim now checks which goal.
+        - The four 2v2 sessions, `AiChooserSession` and the AI edit checks pass. `AiChooserSession` turns on the start, so it may go red again.
 7. Other knobs + presets + settings UI.
 8. 🔨 Headless self-play runner → SPSA tuning.
 9. Autonomous (the 15 s period is built, 12-26, as driver control):

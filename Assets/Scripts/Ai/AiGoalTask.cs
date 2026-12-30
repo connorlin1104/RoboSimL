@@ -299,7 +299,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
             Seconds = choice.Seconds + (pair ? choice.FollowSeconds : 0f),
             What = $"{piece.name}{(top != null ? $" with {top.name} in it" : "")} onto {goal.name}" +
                    (pair ? $", then {candidates[choice.FollowPin].name} on it" : "") +
-                   (pieceData[choice.Piece].Less > 0f ? $" (an opponent is nearer: {pieceData[choice.Piece].Less * 100f:F0}% off)" : ""),
+                   (pieceData[choice.Piece].Less > 0f ? $" ({pieceData[choice.Piece].Less * 100f:F0}% off: another robot may be there first)" : ""),
             Job = new AiAssignment.Job { Goal = goal, Piece = piece, Also = top },
         };
     }
@@ -573,6 +573,14 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
                 return;
             }
         }
+        // The player's goal now: it keeps the piece and takes it to another, or waits. Past Approaching it finishes.
+        if (scorer.State == AiScore.ScoreState.Approaching && chooser != null && chooser.PlayerHas(Goal))
+        {
+            Say($"on the way there, {Goal.name} is the player's: leaving it");
+            scorer.Cancel();
+            ScoreHeld();
+            return;
+        }
         if (scorer.Busy) return;
 
         if (scorer.State == AiScore.ScoreState.Scored)
@@ -838,6 +846,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
                 Stack = stacks[j],
                 YellowOwner = layout.YellowOwner(g),
                 Allowed = AiGoalValue.MayScoreOn(g.name, us) && !IsLeftAlone(g, FieldLayout.PositionOf(g)),
+                Less = chooser != null ? chooser.PlayersChance(g) : 0f,
             });
         }
     }
@@ -969,7 +978,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
                     }
             }
             if (float.IsInfinity(data.SecondsAlong) && float.IsInfinity(data.SecondsAgainst)) continue;
-            if (chooser != null) data.Less = chooser.LessForPiece(flat);
+            if (chooser != null) data.Less = AiChooser.Both(chooser.LessForPiece(flat), chooser.PlayersChance(p));
             candidates.Add(p);
             candidateAlong.Add(axis);
             candidateOn.Add(on >= 0 ? bodies[on] : null);

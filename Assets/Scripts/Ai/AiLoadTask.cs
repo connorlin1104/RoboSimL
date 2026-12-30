@@ -143,7 +143,9 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
         public float Seconds;       // to fetch it and score it
         public bool LeftAlone;      // the loader or the goal failed it lately
         public float Misses;        // how often it falls off rather than staying there, 0 to 1 (MissesOf)
-        public float Rate => Seconds > 0f ? Net * (1f - Misses) / Seconds : 0f;
+        public float Less;          // the part of its points taken off: the player may be after the loader or the goal. 0: none
+        public float Expected => Net * (1f - Misses) * (1f - Less);
+        public float Rate => Seconds > 0f ? Expected / Seconds : 0f;
     }
 
     // The loads it may choose (see the header): a pin alone either way up, a cup alone either way up,
@@ -298,7 +300,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
         var c = choices[i];
         return new AiChooser.Offer
         {
-            Rate = o.Rate, Points = o.Net * (1f - o.Misses), Seconds = o.Seconds,
+            Rate = o.Rate, Points = o.Expected, Seconds = o.Seconds,
             What = $"'{Candidates[c.kind]}' from {c.loader.name} for {goals[c.goal].name}",
             Job = new AiAssignment.Job { Loader = c.loader, Goal = goals[c.goal] },
         };
@@ -410,6 +412,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
     }
 
     private bool Taken(object thing) => chooser != null && chooser.Taken(thing);
+    private float PlayersChance(object thing) => chooser != null ? chooser.PlayersChance(thing) : 0f;
     private int Holding => floorIntake.HeldCount + scoringIntake.HeldCount;
 
     private void Decide()
@@ -621,7 +624,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
             int net = AiGoalValue.OfAdding(stacks[j], heldLands, owners[j], us).Net;
             if (Taken(goals[j])) { taken |= net > 0; continue; }
             float seconds = Cost(fromRobot, Flat(FieldLayout.PositionOf(goals[j]))) / Mathf.Max(routeSpeed, 0.1f) + scoreSeconds;
-            float rate = net * (1f - MissesOf(heldLands, stacks[j])) / Mathf.Max(seconds, 0.1f);
+            float rate = net * (1f - MissesOf(heldLands, stacks[j])) * (1f - PlayersChance(goals[j])) / Mathf.Max(seconds, 0.1f);
             if (goals[j] == Goal && net > 0) { best = j; bestNet = net; break; }
             if (best < 0 || rate > bestRate) { best = j; bestRate = rate; bestNet = net; }
         }
@@ -643,6 +646,14 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
 
     private void Scoring()
     {
+        // The player's goal now: it keeps what it holds and takes it to another, or waits. Past Approaching it finishes.
+        if (scorer.State == AiScore.ScoreState.Approaching && chooser != null && chooser.PlayerHas(Goal))
+        {
+            Say($"on the way there, {Goal.name} is the player's: leaving it");
+            scorer.Cancel();
+            Decide();
+            return;
+        }
         if (scorer.Busy) return;
         bool scored = scorer.State == AiScore.ScoreState.Scored;
         loads.Add(new Record { Kind = Kind, Goal = Goal, Planned = Worth, Landing = landing, Leftover = leftover, Scored = scored, Time = Time.time });
@@ -713,6 +724,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
                         Seconds = seconds,
                         LeftAlone = loaderAlone || IsLeftAlone(goals[j]),
                         Misses = MissesOf(lands, stacks[j]),
+                        Less = AiChooser.Both(PlayersChance(loader), PlayersChance(goals[j])),
                     });
                     choices.Add((loader, k, j));
                 }

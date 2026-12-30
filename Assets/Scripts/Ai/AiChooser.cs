@@ -47,7 +47,11 @@ using static MatchRules;
 //   - Its own job is now its teammate's: it starts again on another.
 //   - A task also chooses for itself, between askings (after a score, or seeing how a piece will land). So every
 //     task asks Taken before it settles on anything, and the two are never on the same job.
-// With you as its teammate there is nothing to share: it keeps off a goal you are at.
+//
+// YOU AS ITS TEAMMATE (slice 6b): it cannot read your job, so it guesses it from how you drive (AiPlayerGuess).
+//   - What you are clearly likeliest after, a goal you are at, or a Toggle you are working, is yours (PlayerHas): it leaves that, even on its way there.
+//   - A score or a load is called off for you only while it is still driving to the goal (the tasks ask PlayerHas).
+//   - What you may be after counts for less, by that chance (PlayersChance).
 //
 // HOW WELL THE TWO TALK (`communication`, AiTeamTalk, slice 5d). 1: all of the above, on its teammate's real job. Lower:
 // it hears of that job late, and of some never.
@@ -119,6 +123,10 @@ public class AiChooser : MonoBehaviour
     [Range(0f, 1f)] public float communication = 1f;
     [Tooltip("Which of its teammate's jobs it misses: the same number, the same ones. 0: different every match.")]
     public int talkSeed;
+
+    [Tooltip("It guesses what the player on its side is going for, and leaves that to them. Off: it only keeps off a goal " +
+             "they are at.")]
+    public bool leaveToPlayer = true;
 
     [Header("The opponents")]
     [Tooltip("The part taken off a piece's points when an opponent with room for it is nearer and on its way there: 0.5 = " +
@@ -277,8 +285,50 @@ public class AiChooser : MonoBehaviour
         if (thing == null || State == Phase.Off) return false;
         AiChooser mate = Partner;
         if (mate != null && (TeammateHas(mate, thing) || (Time.time - keptAt <= KeptFor && kept.Uses(thing)))) return true;
-        return thing is GoalStack goal && PlayerAt(goal);
+        return PlayerHas(thing);
     }
+
+    // Whether a thing is the player's on its side: what they are clearly likeliest after, a goal they are at,
+    // or a Toggle they are working.
+    public bool PlayerHas(object thing) =>
+        thing != null && State != Phase.Off && (PlayersJob.Uses(thing) || PlayersToggle.Uses(thing) || thing is GoalStack goal && PlayerAt(goal));
+
+    // The chance that player is after a thing, as the part of its points to take off: 0 with no player to work round.
+    public float PlayersChance(object thing) =>
+        leaveToPlayer && guess != null && State != Phase.Off ? Mathf.Min(guess.ChanceOf(thing), AiRivals.MostLess) : 0f;
+
+    // Two parts taken off, one after the other.
+    public static float Both(float less, float andLess) => 1f - (1f - less) * (1f - andLess);
+
+    // What it makes of the player on its side: null with none.
+    public AiPlayerGuess Guess => guess;
+    private AiPlayerGuess guess;
+    private AiAssignment.Job PlayersJob => leaveToPlayer && guess != null ? guess.Likely : default;
+    private AiAssignment.Job PlayersToggle => leaveToPlayer && guess != null ? guess.Toggle : default;
+    private const float FindPlayerEvery = 1f;
+    private float soughtPlayerAt = float.NegativeInfinity;
+
+    // Every physics step. A look waits its turn with the askings (AiPriceTurn), so the two are never in one frame.
+    private void WatchPlayer()
+    {
+        if (guess != null && !guess.Watching) guess = null;     // gone: a reset, or another model picked
+        if (guess == null)
+        {
+            if (Time.time - soughtPlayerAt < FindPlayerEvery) return;
+            soughtPlayerAt = Time.time;
+            foreach (RobotAlliance r in FindObjectsByType<RobotAlliance>(FindObjectsSortMode.None))
+                if (IsPlayer(r)) guess = new AiPlayerGuess(r, driver.FieldGrid(), layout);
+            return;
+        }
+        if (!guess.Due(Time.time) || !AiPriceTurn.Shared.Take(guess, Time.frameCount, Time.time, Time.fixedDeltaTime)) return;
+        guess.Look(Time.time);
+#if UNITY_EDITOR
+        AiGuessLog.Write(guess, layout, this);
+#endif
+    }
+
+    // A robot of its alliance that no AI drives.
+    private bool IsPlayer(RobotAlliance r) => r != self && r.Alliance == us && r.GetComponentInChildren<AiRobot>(true) == null;
 
     // The part of a piece's (or a Toggle's) points to take off, lying at `at` on the floor: 0 when no opponent will be
     // there first, and whenever nobody is playing the match.
@@ -286,7 +336,7 @@ public class AiChooser : MonoBehaviour
     public float LessForToggle(Vector2 at) => State == Phase.Off ? 0f : AiRivals.Less(rivals.OnToggle(at, driver.Position), lessForToggle);
     private readonly AiRivals rivals = new AiRivals();
 
-    // A robot of its alliance that no AI drives, with any part at the goal. Looked at every PlayerLook seconds.
+    // The player on its side with any part at the goal. Looked at every PlayerLook seconds.
     private const float PlayerLook = 0.25f;
     private readonly HashSet<GoalStack> playersGoals = new HashSet<GoalStack>();
     private float playerLookedAt = float.NegativeInfinity;
@@ -307,7 +357,7 @@ public class AiChooser : MonoBehaviour
         if (goal == null) return;
         RobotAlliance.InBox(FieldLayout.PositionOf(goal), new Vector3(AtGoal, AiLoadZones.Height, AtGoal), Quaternion.identity, AtIt);
         foreach (RobotAlliance r in AtIt)
-            if (r != self && r.Alliance == us && r.GetComponentInChildren<AiRobot>(true) == null) playersGoals.Add(goal);
+            if (IsPlayer(r)) playersGoals.Add(goal);
     }
 
     // Its side of the pair: its ways into `into`. One no longer choosing (parking, waiting by the Midfield) has only
@@ -342,7 +392,7 @@ public class AiChooser : MonoBehaviour
     private IntakePull[] intakes;
 
     // The best pair of jobs for the two of them, and into `open` what this one may choose from: each task's best offer
-    // beside its teammate's half of the pair, and not at a goal the player is at. Returns that half, and its task.
+    // beside its teammate's half of the pair, and nothing the player has. Returns that half, and its task.
     // Not knowing its teammate's job (`knows`), that half is the last job it heard of. Never one that clashes with what
     // it is on: that may be old news, its teammate gone already, and both would leave the job and take the same next one.
     private AiAssignment.Job Pair(AiChooser mate, bool knows, out int mateTask)
@@ -368,7 +418,7 @@ public class AiChooser : MonoBehaviour
         return theirs;
     }
 
-    private bool Free(AiAssignment.Job job, AiAssignment.Job theirs) => !job.Clashes(theirs) && !(job.Goal is GoalStack goal && PlayerAt(goal));
+    private bool Free(AiAssignment.Job job, AiAssignment.Job theirs) => !job.Clashes(theirs) && !job.Clashes(PlayersJob) && !PlayerHas(job.Toggle) && !PlayerHas(job.Goal);
 
     // Its teammate is to have `job`, which it is on or was about to take: it moves to `task`, its own half of the pair.
     private void GiveWay(AiAssignment.Job job, int task)
@@ -421,7 +471,8 @@ public class AiChooser : MonoBehaviour
         kept = default;
         rivals.Begin(us);
         talk.Begin(talkSeed != 0 ? talkSeed : System.Guid.NewGuid().GetHashCode());
-        playerLookedAt = float.NegativeInfinity;
+        playerLookedAt = soughtPlayerAt = float.NegativeInfinity;
+        guess = null;
         if (!playing.Contains(this)) playing.Add(this);
         Say($"playing the match for {us}");
         return true;
@@ -532,7 +583,7 @@ public class AiChooser : MonoBehaviour
 
     void FixedUpdate()
     {
-        if (State == Phase.Choosing) rivals.Look();
+        if (State == Phase.Choosing) { rivals.Look(); if (leaveToPlayer) WatchPlayer(); }
         if (State != Phase.Off && Teammate is AiChooser mate) talk.Listen(mate.Job, Time.time, Between(mate));
         switch (State)
         {

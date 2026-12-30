@@ -141,7 +141,7 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
         public int Strikes;         // strikes to ours: 0 when it already shows ours
         public float Seconds;       // to get there and strike it that many times
         public bool LeftAlone;
-        public float Less;          // the part of its points taken off: an opponent is at it (AiRivals). 0: none
+        public float Less;          // the part of its points taken off: an opponent is at it (AiRivals), or the player may be after it. 0: none
         public float Expected => Net * (1f - Less);
         public float Rate => Seconds > 0f ? Expected / Seconds : 0f;
     }
@@ -233,7 +233,7 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
         AiChooser.Offer OfferOf(int i) => new AiChooser.Offer
         {
             Rate = options[i].Rate * share, Points = options[i].Expected * share, Seconds = options[i].Seconds,
-            What = $"the {quadrants[i].Name} Toggle{when}{(options[i].Less > 0f ? $" (an opponent is at it: {options[i].Less * 100f:F0}% off)" : "")}", Job = new AiAssignment.Job { Toggle = quadrants[i].Toggle },
+            What = $"the {quadrants[i].Name} Toggle{when}{(options[i].Less > 0f ? $" ({options[i].Less * 100f:F0}% off: another robot may be there first)" : "")}", Job = new AiAssignment.Job { Toggle = quadrants[i].Toggle },
         };
         for (int i = 0; i < options.Count; i++) if (Worthwhile(options[i])) ways.Add(OfferOf(i));
         return OfferOf(best);
@@ -515,7 +515,7 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
                 Strikes = strikes,
                 Seconds = units / Mathf.Max(routeSpeed, 0.1f) + lineUpSeconds + strikes * strikeSeconds,
                 LeftAlone = IsLeftAlone(q.Toggle),
-                Less = chooser != null ? chooser.LessForToggle(middle) : 0f,
+                Less = chooser != null ? AiChooser.Both(chooser.LessForToggle(middle), chooser.PlayersChance(q.Toggle)) : 0f,
             });
             quadrants.Add(q);
         }

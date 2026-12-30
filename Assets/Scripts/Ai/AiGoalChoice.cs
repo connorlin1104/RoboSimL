@@ -35,7 +35,7 @@ public static class AiGoalChoice
         public StackPiece Then;
         public float SecondsAlong;      // to get to it and come in along Axis (lying), or any way (standing). +inf: it cannot
         public float SecondsAgainst;    // lying only: to come in against Axis. +inf: it cannot
-        public float Less;              // the part of its points taken off: an opponent may well have it first (AiRivals). 0: none
+        public float Less;              // the part of its points taken off: another robot may well have it first (AiRivals, AiPlayerGuess). 0: none
     }
 
     public struct Goal
@@ -43,6 +43,7 @@ public static class AiGoalChoice
         public IReadOnlyList<StackPiece> Stack;     // bottom first, as PieceHalves.ReadGoal reads it
         public Alliance YellowOwner;
         public bool Allowed;
+        public float Less;              // the part of its points taken off: the player may well be after it. 0: none
     }
 
     // Seconds a trip takes beyond the driving: lining up on the piece and taking it, and everything a
@@ -170,14 +171,14 @@ public static class AiGoalChoice
         int points = AiGoalValue.OfAdding(goal.Stack, lands, goal.YellowOwner, us).Net;
         if (p.HasThen) points += OfThen(goal, lands, p.Then, us);
         float seconds = to + (p.Held ? 0f : costs.Pickup) + drive + costs.Score;
-        float expected = Allowing(points, p.Less);
+        float less = AiChooser.Both(p.Less, goal.Less), expected = Allowing(points, less);
         float rate = expected / seconds;
 
         Follow follow = default;
         bool paired = false;
         if (!lands.IsPin && !p.HasThen && FollowFor(pieces, goals, toGoal, costs, us, j, lands, out follow))
         {
-            float both = Allowing(points + follow.Expected, p.Less), pairRate = both / (seconds + follow.Seconds);
+            float both = Allowing(points + follow.Expected, less), pairRate = both / (seconds + follow.Seconds);
             if (pairRate > rate) { rate = pairRate; expected = both; paired = true; }
         }
 

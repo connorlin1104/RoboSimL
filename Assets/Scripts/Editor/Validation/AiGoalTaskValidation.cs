@@ -202,6 +202,15 @@ public static class AiGoalTaskValidation
             0, 0, Pin(B, Y), false, 10, 27f, 5f / 27f);
         checks.That(Mathf.Abs(still.Expected - 5f) < Within, $"what it is ranked by should be 5 points; it is {still.Expected:F2}");
 
+        // THE PLAYER MAY BE AFTER THE GOAL (6b): half off goal A brings piece 0 there under piece 1 on B, the same way; and
+        // half off both the piece and the goal is a quarter left.
+        Goal maybe = goals[0];
+        maybe.Less = 0.5f;
+        Expect(checks, table, "a goal the player may be after counts half", pieces, new List<Goal> { maybe, goals[1] }, near, Blue, -1, false, 1, 1, Pin(Y, B), false, 5, 19f, 5f / 19f);
+        still = Expect(checks, table, "both the piece and the goal", new List<Piece> { Half(pieces[0]) }, new List<Goal> { maybe, goals[1] }, near, Blue, -1, false,
+            0, 0, Pin(B, Y), false, 10, 27f, 2.5f / 27f);
+        checks.That(Mathf.Abs(still.Expected - 2.5f) < Within, $"half off twice should leave 2.5 of 10 points; it leaves {still.Expected:F2}");
+
         // THE WAY UP. An empty goal, nobody's yellow: only a pin's upper half shows.
         var empty = new List<Goal> { G(Nobody, true) };
         float[,] one = { { 2f } };
