@@ -63,6 +63,7 @@ public static class AiChooserValidation
         Parking(checks, table);
         Stopping(checks, table);
         Turns(checks, table);
+        Words(checks);
         Wiring(checks, table);
         return checks.Report(Title, table.ToString());
     }
@@ -302,6 +303,28 @@ public static class AiChooserValidation
                     if ((quiet == null || !quiet(i, step)) && turn.Take(who[i], f, step * 0.01f, 0.01f)) got[f].Add(i);
         }
         return got;
+    }
+
+    // Its job in a word, for its name plate: what it is doing, not which task runs.
+    private static void Words(ValidationUtil.Checks checks)
+    {
+        object goal = new object(), loader = new object();
+        var none = default(AiAssignment.Job);
+        var toGoal = new AiAssignment.Job { Goal = goal };
+        void Says(string what, string got, string expected) => checks.That(got == expected, $"word: {what}: '{expected}' (got '{got}')");
+        const AiChooser.Phase On = AiChooser.Phase.Choosing;
+        Says("not playing, a job left over", AiChooser.WordFor(AiChooser.Phase.Off, 0, false, toGoal), "");
+        Says("the goal task", AiChooser.WordFor(On, 0, false, toGoal), "Goal");
+        Says("the goal task with no goal picked", AiChooser.WordFor(On, 0, false, none), "Goal");
+        Says("the Toggle task", AiChooser.WordFor(On, 1, false, new AiAssignment.Job { Toggle = new object() }), "Toggle");
+        Says("at the loader, its goal picked already", AiChooser.WordFor(On, 2, false, new AiAssignment.Job { Goal = goal, Loader = loader }), "Loading");
+        Says("the load on its way to the goal", AiChooser.WordFor(On, 2, false, toGoal), "Goal");
+        Says("the block task", AiChooser.WordFor(On, 3, false, new AiAssignment.Job { Opponent = new object() }), "Blocking");
+        Says("a task with nothing on", AiChooser.WordFor(On, 1, true, none), "Waiting");
+        Says("no task", AiChooser.WordFor(On, -1, true, none), "Waiting");
+        Says("no task, a score still finishing", AiChooser.WordFor(On, -1, true, toGoal), "Goal");
+        Says("parking", AiChooser.WordFor(AiChooser.Phase.Parking, -1, true, none), "Parking");
+        Says("parked", AiChooser.WordFor(AiChooser.Phase.Parked, -1, true, none), "Parking");
     }
 
     private static void Turns(ValidationUtil.Checks checks, StringBuilder table)

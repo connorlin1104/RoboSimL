@@ -16,15 +16,20 @@ using UnityEngine.UI;
 // The number is made up for now (RandomTeam: 1 to 5 digits and a letter, the way 654V is), a different one
 // for each robot on the field.
 //
+// The player's AI teammate also has its job in a word under the number (Say): AiChooser keeps it up to date. Its
+// plate is taller by that line. No other robot's says anything.
+//
 // It stays the same size on screen however far away the camera is, once past FullSizeWithin. It is hidden
 // on the robot the follow camera is following: there it would sit in the middle of the view.
 public class RobotNamePlate : MonoBehaviour
 {
     public const float Width = 3f;              // units: about two thirds of a v3 across
     public const float Height = 1.1f;
+    public const float WordHeight = 0.6f;       // units: the line under the number, on a plate that says something
     public const float Above = 1.2f;            // units between the robot's highest point and the plate's bottom
     public const float FullSizeWithin = 30f;    // units from the camera: farther, it grows to stay as big on screen
     private const float PixelsPerUnit = 100f;
+    private const float NumberWidth = 0.94f;    // of the plate's width, the most a number takes
     private const float TopEvery = 0.25f;       // seconds between readings of the robot's highest point
     private const float RiseTime = 0.15f;       // seconds for the plate to follow the top up or down
 
@@ -34,12 +39,13 @@ public class RobotNamePlate : MonoBehaviour
     public GameObject Robot { get; private set; }
     public Alliance Alliance { get; private set; }
     public string Team { get; private set; }
+    public string Word { get; private set; } = "";
     public bool Shown => canvas != null && canvas.enabled;
     public static IReadOnlyList<RobotNamePlate> Live => live;
 
     private Canvas canvas;
     private Image plate;
-    private TextMeshProUGUI number;
+    private TextMeshProUGUI number, wordText;
     private Collider[] solid;
     private Transform anchor;       // the robot's articulation root: what the physics moves
     private Vector3 middle;         // the robot's middle seen from above, in the anchor's frame
@@ -117,27 +123,56 @@ public class RobotNamePlate : MonoBehaviour
 
         canvas = gameObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.WorldSpace;
-        var rect = (RectTransform)transform;
-        rect.sizeDelta = new Vector2(Width, Height) * PixelsPerUnit;
-
         var back = new GameObject("Plate", typeof(RectTransform));
         back.transform.SetParent(transform, false);
         Stretch((RectTransform)back.transform);
         plate = back.AddComponent<Image>();
         plate.raycastTarget = false;
 
-        var text = new GameObject("Number", typeof(RectTransform));
-        text.transform.SetParent(back.transform, false);
-        Stretch((RectTransform)text.transform);
-        number = text.AddComponent<TextMeshProUGUI>();
-        number.font = TMP_Settings.defaultFontAsset;
+        number = Line("Number", Height * 0.7f);
         number.text = team;
-        number.fontSize = Height * PixelsPerUnit * 0.7f;
-        number.fontStyle = FontStyles.Bold;
-        number.alignment = TextAlignmentOptions.Center;
-        number.color = Color.white;
-        number.raycastTarget = false;
-        number.textWrappingMode = TextWrappingModes.NoWrap;
+        // Five wide digits and a W would stick out of the plate: smaller, just enough to fit.
+        float wide = number.GetPreferredValues(team).x, room = Width * PixelsPerUnit * NumberWidth;
+        if (wide > room) number.fontSize *= room / wide;
+        wordText = Line("Job", WordHeight * 0.8f);
+        Lay();
+    }
+
+    private TextMeshProUGUI Line(string name, float size)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(plate.transform, false);
+        Stretch((RectTransform)go.transform);
+        TextMeshProUGUI line = go.AddComponent<TextMeshProUGUI>();
+        line.font = TMP_Settings.defaultFontAsset;
+        line.fontSize = size * PixelsPerUnit;
+        line.fontStyle = FontStyles.Bold;
+        line.alignment = TextAlignmentOptions.Center;
+        line.color = Color.white;
+        line.raycastTarget = false;
+        line.textWrappingMode = TextWrappingModes.NoWrap;
+        return line;
+    }
+
+    // A word under the number; "" for none, and the plate is the number's own size again.
+    public void Say(string word)
+    {
+        word ??= "";
+        if (word == Word) return;
+        Word = word;
+        Lay();
+    }
+
+    private float Tall => Height + (Word == "" ? 0f : WordHeight);
+
+    // The number fills the plate, or all of it above the word's line.
+    private void Lay()
+    {
+        ((RectTransform)transform).sizeDelta = new Vector2(Width, Tall) * PixelsPerUnit;
+        float line = Word == "" ? 0f : WordHeight / Tall;
+        ((RectTransform)number.transform).anchorMin = new Vector2(0f, line);
+        ((RectTransform)wordText.transform).anchorMax = new Vector2(1f, line);
+        wordText.text = Word;
     }
 
     private void Paint(Alliance alliance)
@@ -172,7 +207,7 @@ public class RobotNamePlate : MonoBehaviour
         bool show = cam != null && !Following(cam);
         if (canvas.enabled != show) canvas.enabled = show;
         float grow = Grow(cam, over);
-        transform.position = new Vector3(over.x, top + Above + Height * 0.5f * grow, over.z);
+        transform.position = new Vector3(over.x, top + Above + Tall * 0.5f * grow, over.z);
         if (!show) return;
         transform.rotation = cam.transform.rotation;
         transform.localScale = Vector3.one * (grow / PixelsPerUnit);

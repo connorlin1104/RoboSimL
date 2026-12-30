@@ -30,6 +30,9 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //   - From the side, slowly and flat out, waiting about and on a route: not touched, and the player gets through. CONTROL: moveAside off.
 //   - Nose to nose, and held against it: it gives way. On a route it still gets there.
 //   - Not for a parked player or one driving past, and not in the middle of a score, a pickup or a Toggle strike.
+// RunBatchWord: its job in a word on its name plate (slice 6d), with made-up tasks: each word, only on the teammate's plate,
+//   "Waiting" only once it lasts, the words fitting the plate. RunBatchMatch reads the plate against the real job at every step.
+//   [-aiPlateShot <file>]    RunBatchWord, without -nographics: a picture of the plates
 //   [-aiStay]                moveAside off, in RunBatchMatch
 //   [-aiAllyOff]             leaveToPlayer off: the teammate as it was before
 //   [-aiNudge <seconds>]     blue starts playing this much later: another match
@@ -38,7 +41,7 @@ using Scene = UnityEngine.SceneManagement.Scene;
 [InitializeOnLoad]
 public static class AiAllySessionValidation
 {
-    private const string Name = "AiAllySessionValidation", MatchName = "AiAllyMatchValidation", AsideName = "AiAllyAsideValidation";
+    private const string Name = "AiAllySessionValidation", MatchName = "AiAllyMatchValidation", AsideName = "AiAllyAsideValidation", WordName = "AiAllyWordValidation";
     private const float PlaySeconds = 60f;
     private const float LeavesWithin = 2.5f;    // seconds: two looks of the block task, and the turns to ask
     private const float StaysOff = 4f;          // seconds it is watched for going back
@@ -48,12 +51,14 @@ public static class AiAllySessionValidation
     {
         Register(Name, Session, () => RestoreSelectedModel(Name), 2700);
         Register(AsideName, AsideSession, () => RestoreSelectedModel(AsideName), 1200);
+        Register(WordName, WordSession, () => RestoreSelectedModel(WordName), 600);
         Register(MatchName, MatchSession, () => RestoreSelectedModel(MatchName), 2700);
     }
 
     public static void RunBatch() => Start(Name);
     public static void RunBatchMatch() => Start(MatchName);
     public static void RunBatchAside() => Start(AsideName);
+    public static void RunBatchWord() => Start(WordName);
 
     private static void Start(string name)
     {
@@ -528,13 +533,161 @@ public static class AiAllySessionValidation
     private sealed class Made : AiChooser.ITask
     {
         public bool Busy, MayStop = true;
+        public Job Has;
         bool AiChooser.ITask.MayStop => MayStop;
         public bool Idle => !Busy;
         public bool Begin(bool forget) => true;
         public void Stop() { }
         public AiChooser.Offer Price() => AiChooser.Offer.Nothing("made up");
         public IReadOnlyList<AiChooser.Offer> Ways => Array.Empty<AiChooser.Offer>();
-        public Job Job => default;
+        public Job Job => Has;
+    }
+
+    // ---- The word on its plate -------------------------------------------------------------------
+
+    private static string OtherWords(RobotNamePlate its) =>
+        string.Join(", ", RobotNamePlate.Live.Where(p => p != its && (p.Word != "" || Texts(p) != p.Team)).Select(p => $"{p.Robot.name} says '{Texts(p)}'"));
+
+    // Everything written on a plate, top line first.
+    private static string Texts(RobotNamePlate p) => string.Join(" ", p.GetComponentsInChildren<TMPro.TextMeshProUGUI>().Where(t => t.text != "")
+        .OrderByDescending(t => t.rectTransform.anchorMax.y).Select(t => t.text));
+
+    private static IEnumerator WordSession()
+    {
+        KeepTheGameRunning();
+        Doing = "settling";
+        foreach (object _ in Hold(Rest)) yield return null;
+        AiChooser[] all = Choosers();
+        AiChooser mate = all.FirstOrDefault(c => RobotAlliance.Of(c) == Alliance.Red);
+        RobotNamePlate plate = mate != null ? RobotNamePlate.Find(mate.GetComponentInParent<RobotAlliance>().gameObject) : null;
+        Claim(all.Length == 3 && plate != null && RobotNamePlate.Live.Count == 4 && FieldLayout.TryBuild(out _), "a red teammate with a name plate, among four");
+        if (plate == null) yield break;
+        FieldLayout.TryBuild(out FieldLayout layout);
+        foreach (AiChooser c in all) c.Stop();
+        yield return null;
+        var rect = (RectTransform)plate.transform;
+        float plain = rect.sizeDelta.y;
+        Claim(plate.Word == "" && Texts(plate) == plate.Team, $"not playing, its plate has only its number ('{Texts(plate)}')");
+
+        // Every robot playing, each with the same made-up tasks.
+        var made = Enumerable.Range(0, 4).Select(_ => new Made()).ToArray();
+        void Quieten(AiChooser c)
+        {
+            Quiet(c);
+            var its = Get<AiChooser.ITask[]>(c, "tasks");
+            for (int t = 0; t < its.Length; t++) its[t] = made[t];
+        }
+        foreach (AiChooser c in all) Quieten(c);
+        GoalStack goal = layout.MidfieldGoal;
+        FieldLayout.Quadrant quadrant = layout.Quadrants.First(q => q.Toggle != null);
+        object loader = Object.FindAnyObjectByType<MatchLoaderController>();
+        string wrong = "", others = "", spill = "";
+        float bottomLeast = float.PositiveInfinity;
+        void Read(string what, string word)
+        {
+            if (plate.Word != word || Texts(plate) != $"{plate.Team} {word}") wrong += $"{what}: '{Texts(plate)}', not {word}; ";
+            others += OtherWords(plate);
+            foreach (TMPro.TextMeshProUGUI t in plate.GetComponentsInChildren<TMPro.TextMeshProUGUI>())
+            {
+                Vector2 needs = t.GetPreferredValues(t.text), has = t.rectTransform.rect.size;
+                if (needs.x > has.x || t.fontSize * 0.75f > has.y) spill += $"'{t.text}' {needs.x:F0} wide in {has.x:F0} by {has.y:F0}; ";
+            }
+        }
+        IEnumerable Show(string what, int doing, bool busy, Job job, string word, float wait = 0.1f)
+        {
+            foreach (Made m in made) { m.Busy = false; m.Has = default; }
+            if (doing >= 0) { made[doing].Busy = busy; made[doing].Has = job; }
+            foreach (AiChooser c in all) Set(c, "<Doing>k__BackingField", doing);
+            foreach (object _ in Hold(wait)) yield return null;
+            Read(what, word);
+        }
+        Doing = "each word";
+        foreach (object _ in Show("a goal trip", 0, true, new Job { Goal = goal }, "Goal")) yield return null;
+        foreach (object _ in Show("a Toggle", 1, true, new Job { Toggle = quadrant.Toggle }, "Toggle")) yield return null;
+        foreach (object _ in Show("at a loader", 2, true, new Job { Goal = goal, Loader = loader }, "Loading")) yield return null;
+        foreach (object _ in Show("taking the load to a goal", 2, true, new Job { Goal = goal }, "Goal")) yield return null;
+        foreach (object _ in Show("blocking", 3, true, new Job { Opponent = all.First(c => c != mate).gameObject }, "Blocking")) yield return null;
+        foreach (object _ in Show("putting down what it holds", 0, true, default, "Goal")) yield return null;
+        float tall = rect.sizeDelta.y;
+        Doing = "between jobs";
+        foreach (object _ in Show("a Toggle again", 1, true, new Job { Toggle = quadrant.Toggle }, "Toggle")) yield return null;
+        foreach (object _ in Show("a moment with none", 1, false, default, "Toggle", AiChooser.WaitsBeforeSaying * 0.5f)) yield return null;
+        foreach (object _ in Show("waiting", 1, false, default, "Waiting", AiChooser.WaitsBeforeSaying * 1.5f)) yield return null;
+        foreach (object _ in Show("a goal trip after", 0, true, new Job { Goal = goal }, "Goal")) yield return null;
+        foreach (object _ in Show("nothing worth doing", -1, false, default, "Waiting", AiChooser.WaitsBeforeSaying * 1.5f)) yield return null;
+        made[0].Has = new Job { Goal = goal };
+        foreach (object _ in Hold(0.1f)) yield return null;
+        Read("a score still finishing", "Goal");
+        Doing = "parking";
+        foreach (Made m in made) m.Has = default;
+        Set(mate, "<Doing>k__BackingField", -1);
+        foreach (AiChooser.Phase phase in new[] { AiChooser.Phase.Parking, AiChooser.Phase.Parked })
+        {
+            Set(mate, "<State>k__BackingField", phase);
+            Set(mate, "since", Time.time);
+            foreach (object _ in Hold(0.1f)) yield return null;
+            Read(phase.ToString(), "Parking");
+        }
+        Claim(wrong == "", $"the plate has the word for its job, under its number, in each of 14 cases ({(wrong == "" ? "so" : wrong)})");
+        Claim(others == "", $"no other plate says anything, the two blue AI robots doing the same ({(others == "" ? "so" : others)})");
+        // Team numbers are drawn at random: the widest there can be, on a plate of its own.
+        const string Widest = "88888W";
+        var spare = new GameObject("Widest plate", typeof(RectTransform)).AddComponent<RobotNamePlate>();
+        Private(typeof(RobotNamePlate), "Build").Invoke(spare, new object[] { mate.gameObject, Widest });
+        TMPro.TextMeshProUGUI number = spare.GetComponentsInChildren<TMPro.TextMeshProUGUI>().First(t => t.text == Widest);
+        float numberNeeds = number.GetPreferredValues(Widest).x, numberHas = number.rectTransform.rect.width;
+        Object.DestroyImmediate(spare.gameObject);
+        Claim(numberNeeds < numberHas, $"the widest team number, {Widest}, fits the plate ({numberNeeds:F0} in {numberHas:F0})");
+        Claim(spill == "", $"each word fits its line ({(spill == "" ? "so" : spill)})");
+        Claim(tall > plain + 1f, $"the plate is taller with a word on it ({tall:F0} against {plain:F0})");
+
+        // Without its two ways of working round the player it still says it.
+        Doing = "its settings off";
+        mate.Stop();
+        mate.leaveToPlayer = mate.moveAside = false;
+        wrong = "";
+        Quieten(mate);
+        foreach (object _ in Show("a goal trip", 0, true, new Job { Goal = goal }, "Goal", 0.2f)) yield return null;
+        Claim(wrong == "", $"leaveToPlayer and moveAside off, it still says it ({plate.Word})");
+
+        string shot = Arg("-aiPlateShot");
+        if (shot != null)
+        {
+            Doing = "a picture";
+            Camera cam = Camera.allCameras.Where(c => c.targetTexture == null).OrderByDescending(c => c.depth).First();
+            foreach (object _ in Show("for the picture", 3, true, default, "Blocking")) yield return null;
+            var into = new RenderTexture(1390, 642, 24);
+            cam.targetTexture = into;
+            cam.Render();
+            cam.targetTexture = null;
+            RenderTexture.active = into;
+            var picture = new Texture2D(into.width, into.height, TextureFormat.RGB24, false);
+            picture.ReadPixels(new Rect(0, 0, into.width, into.height), 0, 0);
+            RenderTexture.active = null;
+            System.IO.File.WriteAllBytes(shot, picture.EncodeToPNG());
+        }
+
+        Doing = "stopped";
+        mate.Stop();
+        yield return null;
+        Claim(plate.Word == "" && Texts(plate) == plate.Team && Mathf.Approximately(rect.sizeDelta.y, plain), $"stopped, it is its number alone again, its own size ('{Texts(plate)}', {rect.sizeDelta.y:F0})");
+    }
+
+    // What the plate should say, read off the tasks' own states.
+    private static string RealWord(AiChooser mate)
+    {
+        if (mate.State == AiChooser.Phase.Off) return "";
+        if (mate.State != AiChooser.Phase.Choosing) return "Parking";
+        var load = mate.GetComponent<AiLoadTask>().State;
+        bool scoring = mate.GetComponent<AiScore>().Busy;
+        switch (mate.Doing)
+        {
+            case 0 when mate.GetComponent<AiGoalTask>().State > AiGoalTask.TaskState.Waiting: return "Goal";
+            case 1 when mate.GetComponent<AiToggleTask>().State > AiToggleTask.TaskState.Waiting: return "Toggle";
+            case 2 when load > AiLoadTask.TaskState.Waiting: return load >= AiLoadTask.TaskState.HandingOver ? "Goal" : "Loading";
+            case 3 when mate.GetComponent<AiBlockTask>().State > AiBlockTask.TaskState.Waiting: return "Blocking";
+            default: return scoring ? "Goal" : "Waiting";
+        }
     }
 
     // ---- A match with a stand-in for the player --------------------------------------------------
@@ -574,6 +727,9 @@ public static class AiAllySessionValidation
         AiRobotBody one = AiRobotBody.Of(player), two = AiRobotBody.Of(mate.GetComponent<RobotAlliance>());
         AiDriver mateDriver = mate.GetComponent<AiDriver>();
         int touching = 0, touches = 0, spoiled = 0;
+        RobotNamePlate plate = RobotNamePlate.Find(mate.GetComponentInParent<RobotAlliance>().gameObject);
+        float wordOff = 0f, saidAt = 0f, briefest = float.PositiveInfinity;
+        string wordWrong = "", othersSay = "", said = "", words = "";
         bool touched = false;
         foreach (AiChooser c in all) if (c == mate) c.Begin();
         float nudge = Arg("-aiNudge") is string n ? float.Parse(n, System.Globalization.CultureInfo.InvariantCulture) : 0f;
@@ -611,6 +767,18 @@ public static class AiAllySessionValidation
                     doing = best;
                     if (best >= 0) { theirs[best].Begin(!begun[best]); begun[best] = true; }
                 }
+            }
+            // The plate against the real job: a step behind at the most, "Waiting" as much later as it holds back.
+            string real = RealWord(mate);
+            wordOff = plate.Word == real ? 0f : wordOff + Time.fixedDeltaTime;
+            if (wordOff > Time.fixedDeltaTime * 2.5f + (real == "Waiting" ? AiChooser.WaitsBeforeSaying : 0f) && wordWrong == "")
+                wordWrong = $"{Time.time - started:F1} s: it says '{plate.Word}', its job is {real} ({mate.DoingName})";
+            if (othersSay == "") othersSay = OtherWords(plate);
+            if (plate.Word != said)
+            {
+                if (said != "") briefest = Mathf.Min(briefest, Time.time - saidAt);
+                said = plate.Word; saidAt = Time.time;
+                words += $" {Time.time - started:F1} {said}";
             }
             bool touch = AiBlockTask.Gap(one.Footprint, two.Footprint) < 0.05f;
             if (touch) { touching++; if (!touched) touches++; }
@@ -657,6 +825,8 @@ public static class AiAllySessionValidation
             Claim(looks >= PlaySeconds, $"it looked at the player {looks} times in {PlaySeconds} s, one thing clearly likeliest at {sureLooks} (at least once a second)");
             Claim(late == "", $"sure of what it was on itself, and free to stop: off it within {LeavesWithin} s ({onIt * Time.fixedDeltaTime:F1} s of it in all, the longest {longest:F1} s; {late})");
         }
+        Claim(wordWrong == "" && words != "", $"its plate had the word for its real job at every step ({(wordWrong == "" ? "so" : wordWrong)}; the briefest word {briefest:F2} s:{words})");
+        Claim(othersSay == "", $"no other plate said anything ({(othersSay == "" ? "so" : othersSay)})");
         Claim(both <= 1, $"never a look and an asking, nor two of either, in one drawn frame (the most was {both})");
         Claim(spoiled <= 2 * Mathf.Max(mateDriver.MadeWay, 1), $"never out of the way while it may not be ({spoiled} steps, moved aside {mateDriver.MadeWay} times)");
         AiGoalTask goals = mate.GetComponent<AiGoalTask>();

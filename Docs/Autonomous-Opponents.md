@@ -91,7 +91,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Now: slice 6** (the AI ally working around you; see Build order). 6a, 6b and 6c are built, next 6d. Connor has not driven 6b or 6c yet. Slice 5 is done (12-29).
+- **Now: slice 6** (the AI ally working around you; see Build order). 6a to 6d are built, next 6e (the full suite). Connor has not driven 6b, 6c or 6d yet. Slice 5 is done (12-29).
   - Slice 5's full suite (5e, 12-29, on `33cc13f`): 82 of 93 pass, 11 red.
     - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` and `AiGoalTaskSession`, 1 claim each.
     - `AiTwoVsTwoSession` passed. It can still go red by chance, on a lost preload.
@@ -106,7 +106,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
-  - Everything: `Tools/validate-all.sh`, 98 entries, a few hours.
+  - Everything: `Tools/validate-all.sh`, 101 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
   - Expected reds (12-29): 11.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
@@ -1825,6 +1825,16 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
         - Weak evidence: the stand-in brakes for robots itself. A person does not.
       - Checks: `AiMakeWayValidation` (26 edit checks) and `AiAllySession.RunBatchAside` (16 claims, the test driving your robot at it).
         - Broken on purpose: 23 ways, all caught.
+   4. ✅ 6d: the ally's job in a word on its name plate (12-29).
+      - Under the team number: Goal, Toggle, Loading, Blocking, Parking or Waiting. Its plate is taller by that line.
+        - Fetching a piece is Goal too, and so is taking a match load to a goal once it has it.
+        - Waiting shows only after 0.5 s: between two jobs it has none for a moment.
+        - Not playing (before the start, the pause after autonomous, after the buzzer): its number alone.
+      - Only a robot with a player on its side. Blue's AI robots and your own plate say nothing.
+      - A team number too wide for its plate (24706G) is now drawn smaller, to fit.
+      - `AiChooser.WordFor` picks the word, `RobotNamePlate.Say` shows it.
+      - Checks: 12 new edit checks (`AiChooserValidation`), the new session `AiAllySession.RunBatchWord` (9 claims), and the plate held against its real job at every step of `RunBatchMatch`.
+        - Broken on purpose: 11 ways, all caught.
 7. Other knobs + presets + settings UI.
 8. 🔨 Headless self-play runner → SPSA tuning.
 9. Autonomous (the 15 s period is built, 12-26, as driver control):

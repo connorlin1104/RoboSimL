@@ -251,6 +251,47 @@ public class AiChooser : MonoBehaviour
     // What it is doing now uses up. A score still finishing after its task was stopped counts: it is at that goal.
     public AiAssignment.Job Job => State == Phase.Off ? default : Doing >= 0 ? tasks[Doing].Job : tasks[0]?.Job ?? default;
 
+    // --- Its job in a word, on its name plate (slice 6d) -------------------------------------------
+
+    public const string GoalWord = "Goal", ToggleWord = "Toggle", LoadingWord = "Loading", BlockingWord = "Blocking",
+                        ParkingWord = "Parking", WaitingWord = "Waiting";
+    private static readonly string[] TaskWords = { GoalWord, ToggleWord, LoadingWord, BlockingWord };   // TaskNames' order
+    public const float WaitsBeforeSaying = 0.5f;    // seconds: between two jobs it has none for a moment, which is not waiting
+
+    // What it is doing, in a word: "" when it is not playing. A load it has taken from the loader is on its way to a goal
+    // like any other piece. `idle`: the task it runs has nothing on.
+    public static string WordFor(Phase phase, int doing, bool idle, AiAssignment.Job job)
+    {
+        if (phase == Phase.Off) return "";
+        if (phase != Phase.Choosing) return ParkingWord;
+        if (job.Loader != null) return LoadingWord;
+        if (job.Goal != null) return GoalWord;
+        return doing < 0 || idle ? WaitingWord : TaskWords[doing];
+    }
+
+    private RobotNamePlate plate;
+    private float waitingSince = -1f;
+
+    // Every physics step. Only a robot with a player on its side says it: `guess` is that player.
+    private void SayJob()
+    {
+        string word = "";
+        if (guess != null && State != Phase.Off)
+        {
+            // A score still finishing after its task was stopped counts.
+            AiAssignment.Job job = Job.Any ? Job : tasks[0]?.Job ?? default;
+            word = WordFor(State, Doing, Doing < 0 || tasks[Doing].Idle, job);
+        }
+        if (word != WaitingWord) waitingSince = -1f;
+        else
+        {
+            if (waitingSince < 0f) waitingSince = Time.time;
+            if (Time.time - waitingSince < WaitsBeforeSaying) return;
+        }
+        if (plate == null) plate = self != null ? RobotNamePlate.Find(self.gameObject) : null;
+        if (plate != null) plate.Say(word);
+    }
+
     private const float KeptFor = 1f;       // seconds what is kept for its teammate stays so: two looks
     private const float AtGoal = 3.5f;      // units from a goal's axis to the sides of the box a robot at it reaches into: v3's tail is 2.5 from it lining up
     private AiAssignment.Job kept;          // the job the last pairing gave its teammate
@@ -507,6 +548,7 @@ public class AiChooser : MonoBehaviour
         State = Phase.Off;
         playing.Remove(this);
         if (driver != null) driver.MakeWayFor = null;
+        SayJob();
     }
 
     // --- Pure arithmetic (AiChooserValidation checks these) -------------------------------------------
@@ -603,7 +645,7 @@ public class AiChooser : MonoBehaviour
 
     void FixedUpdate()
     {
-        if (State == Phase.Choosing) { rivals.Look(); if (leaveToPlayer || moveAside) WatchPlayer(); }
+        if (State == Phase.Choosing) { rivals.Look(); WatchPlayer(); }
         if (driver != null) driver.MakeWayFor = moveAside && guess != null && MayMoveAside ? guess.Robot : null;
         if (State != Phase.Off && Teammate is AiChooser mate) talk.Listen(mate.Job, Time.time, Between(mate));
         switch (State)
@@ -612,6 +654,7 @@ public class AiChooser : MonoBehaviour
             case Phase.Parking: Parking(); break;
             case Phase.Parked: if (Time.time - since >= lookEvery) Parked(); break;
         }
+        SayJob();
     }
 
     private void Choosing()
