@@ -52,6 +52,7 @@ using static MatchRules;
 //   - What you are clearly likeliest after, a goal you are at, or a Toggle you are working, is yours (PlayerHas): it leaves that, even on its way there.
 //   - A score or a load is called off for you only while it is still driving to the goal (the tasks ask PlayerHas).
 //   - What you may be after counts for less, by that chance (PlayersChance).
+//   - Drive at it, and it moves out of your way (MayMoveAside says when; AiMakeWay how), then carries on.
 //
 // HOW WELL THE TWO TALK (`communication`, AiTeamTalk, slice 5d). 1: all of the above, on its teammate's real job. Lower:
 // it hears of that job late, and of some never.
@@ -127,6 +128,9 @@ public class AiChooser : MonoBehaviour
     [Tooltip("It guesses what the player on its side is going for, and leaves that to them. Off: it only keeps off a goal " +
              "they are at.")]
     public bool leaveToPlayer = true;
+    [Tooltip("It moves out of the way when the player on its side drives at it. Not in the middle of scoring, loading or a " +
+             "Toggle, and not once it is parking for the end.")]
+    public bool moveAside = true;
 
     [Header("The opponents")]
     [Tooltip("The part taken off a piece's points when an opponent with room for it is nearer and on its way there: 0.5 = " +
@@ -320,12 +324,27 @@ public class AiChooser : MonoBehaviour
                 if (IsPlayer(r)) guess = new AiPlayerGuess(r, driver.FieldGrid(), layout);
             return;
         }
-        if (!guess.Due(Time.time) || !AiPriceTurn.Shared.Take(guess, Time.frameCount, Time.time, Time.fixedDeltaTime)) return;
+        if (!leaveToPlayer || !guess.Due(Time.time) || !AiPriceTurn.Shared.Take(guess, Time.frameCount, Time.time, Time.fixedDeltaTime)) return;
         guess.Look(Time.time);
 #if UNITY_EDITOR
         AiGuessLog.Write(guess, layout, this);
 #endif
     }
+
+    // Moving aside for the player spoils nothing: it is driving somewhere, waiting, or blocking (holding no one). Not lining up
+    // on, or at, a goal, a piece, a Toggle or a loader, and not parking for the end of the match, 8 points.
+    public bool MayMoveAside
+    {
+        get
+        {
+            if (State != Phase.Choosing) return false;
+            if (scorer == null) scorer = GetComponent<AiScore>();
+            if (scorer != null && scorer.Busy) return scorer.State == AiScore.ScoreState.Approaching;
+            ITask task = Doing >= 0 ? tasks[Doing] : null;
+            return task == null || task.Idle || (Doing == BlockTask ? task.MayStop : driver.Travelling);
+        }
+    }
+    private AiScore scorer;
 
     // A robot of its alliance that no AI drives.
     private bool IsPlayer(RobotAlliance r) => r != self && r.Alliance == us && r.GetComponentInChildren<AiRobot>(true) == null;
@@ -487,6 +506,7 @@ public class AiChooser : MonoBehaviour
         Doing = -1;
         State = Phase.Off;
         playing.Remove(this);
+        if (driver != null) driver.MakeWayFor = null;
     }
 
     // --- Pure arithmetic (AiChooserValidation checks these) -------------------------------------------
@@ -583,7 +603,8 @@ public class AiChooser : MonoBehaviour
 
     void FixedUpdate()
     {
-        if (State == Phase.Choosing) { rivals.Look(); if (leaveToPlayer) WatchPlayer(); }
+        if (State == Phase.Choosing) { rivals.Look(); if (leaveToPlayer || moveAside) WatchPlayer(); }
+        if (driver != null) driver.MakeWayFor = moveAside && guess != null && MayMoveAside ? guess.Robot : null;
         if (State != Phase.Off && Teammate is AiChooser mate) talk.Listen(mate.Job, Time.time, Between(mate));
         switch (State)
         {

@@ -26,6 +26,11 @@ using Scene = UnityEngine.SceneManagement.Scene;
 //   - Whenever the teammate is sure of something, or the player is working a Toggle, and may stop what it is on, it is off that within LeavesWithin seconds.
 //   - Never a look at the player in the same drawn frame as an asking.
 //   - Notes the seconds the two were on the same target, trips given up, the cost of looking, and the score.
+// RunBatchAside: it moves out of the player's way (slice 6c). The test drives the player's robot at it, with the sticks:
+//   - From the side, slowly and flat out, waiting about and on a route: not touched, and the player gets through. CONTROL: moveAside off.
+//   - Nose to nose, and held against it: it gives way. On a route it still gets there.
+//   - Not for a parked player or one driving past, and not in the middle of a score, a pickup or a Toggle strike.
+//   [-aiStay]                moveAside off, in RunBatchMatch
 //   [-aiAllyOff]             leaveToPlayer off: the teammate as it was before
 //   [-aiNudge <seconds>]     blue starts playing this much later: another match
 //
@@ -33,7 +38,7 @@ using Scene = UnityEngine.SceneManagement.Scene;
 [InitializeOnLoad]
 public static class AiAllySessionValidation
 {
-    private const string Name = "AiAllySessionValidation", MatchName = "AiAllyMatchValidation";
+    private const string Name = "AiAllySessionValidation", MatchName = "AiAllyMatchValidation", AsideName = "AiAllyAsideValidation";
     private const float PlaySeconds = 60f;
     private const float LeavesWithin = 2.5f;    // seconds: two looks of the block task, and the turns to ask
     private const float StaysOff = 4f;          // seconds it is watched for going back
@@ -42,11 +47,13 @@ public static class AiAllySessionValidation
     static AiAllySessionValidation()
     {
         Register(Name, Session, () => RestoreSelectedModel(Name), 2700);
+        Register(AsideName, AsideSession, () => RestoreSelectedModel(AsideName), 1200);
         Register(MatchName, MatchSession, () => RestoreSelectedModel(MatchName), 2700);
     }
 
     public static void RunBatch() => Start(Name);
     public static void RunBatchMatch() => Start(MatchName);
+    public static void RunBatchAside() => Start(AsideName);
 
     private static void Start(string name)
     {
@@ -323,6 +330,213 @@ public static class AiAllySessionValidation
         foreach (string line in mate.Log.Concat(goalTask.Log)) Note(line);
     }
 
+    // ---- Moving aside ----------------------------------------------------------------------------
+
+    private static IEnumerator AsideSession()
+    {
+        KeepTheGameRunning();
+        Time.captureDeltaTime = 1f / 30f;
+        Doing = "settling";
+        foreach (object _ in Hold(Rest)) yield return null;
+        AiChooser[] all = Choosers();
+        AiChooser mate = all.FirstOrDefault(c => RobotAlliance.Of(c) == Alliance.Red);
+        RobotAlliance player = Player();
+        Claim(all.Length == 3 && mate != null && player != null && FieldLayout.TryBuild(out _), "a red teammate, the player's robot and two blue ones");
+        if (mate == null || player == null) yield break;
+        FieldLayout.TryBuild(out FieldLayout layout);
+        foreach (AiChooser c in all) c.Stop();
+        AiRobot.MakeAi(player.gameObject);      // for its driver, to put it down and read it by; nothing plays it
+        Object.DestroyImmediate(player.GetComponent<AiChooser>());
+        Object.DestroyImmediate(player.GetComponent<AiRobot>());
+        yield return null;
+        var you = new BlockPlay.Bot("the player", player.gameObject);
+        var it = new BlockPlay.Bot("the teammate", mate.gameObject);
+        var goalTask = mate.GetComponent<AiGoalTask>();
+        mate.leaveToPlayer = false;             // only the moving aside
+
+        // An open lane: the widest there is, looked for on the grid, and the loose pieces in it taken off the field.
+        AiNavGrid grid = it.Driver.FieldGrid();
+        Vector2 spot = Vector2.zero;
+        float room = 0f;
+        for (int z = 0; z < grid.Height; z += 2)
+            for (int x = 0; x < grid.Width; x += 2)
+            {
+                Vector2 c = grid.CellCentre(x, z);
+                float clear = 0f;
+                while (clear < 12f && !grid.IsBlocked(c + Vector2.left * clear) && !grid.IsBlocked(c + Vector2.right * clear)) clear += 0.5f;
+                float up = 0f;
+                while (up < 7f && !grid.IsBlocked(c + Vector2.up * up) && !grid.IsBlocked(c + Vector2.down * up)) up += 0.5f;
+                if (Mathf.Min(clear, up * 1.7f) > room) { room = Mathf.Min(clear, up * 1.7f); spot = c; }
+            }
+        foreach (Rigidbody b in Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None))
+        {
+            if (!GamePiece.IsPiece(b.gameObject) || IntakePull.CarrierOf(b) != null) continue;
+            Vector2 at = PlayRobot.Flat(AiPickup.Where(b)) - spot;
+            if (Mathf.Abs(at.x) > 13f || Mathf.Abs(at.y) > 9f || layout.MidfieldGoal != null && layout.MidfieldGoal.IsSeated(b)) continue;
+            b.isKinematic = true;
+            b.position += Vector3.up * 60f;
+        }
+        Note($"the open lane: middle {spot}, {room:F1} units clear");
+        foreach (AiChooser c in all.Where(c => c != mate)) Object.Destroy(c.gameObject);
+        yield return null;
+
+        Vector2 east = Vector2.right, north = Vector2.up;
+        float least = 0f, went = 0f, movedIt = 0f; int times = 0;
+        // Puts both down, `begins` it, holds the player's stick at `throttle` for `drives` seconds, and watches on `after` more.
+        IEnumerable Drive(string what, Vector2 itAt, Vector2 itFacing, Vector2 youAt, Vector2 youFacing, float throttle, float drives, float after, Action begins, bool aside)
+        {
+            Doing = what;
+            mate.Stop();
+            mate.moveAside = false;
+            it.Motor.SetManualInput(0f, 0f);
+            IEnumerator a = AiFollowSessionValidation.PutDown(it, itAt, itFacing).GetEnumerator(), b = AiFollowSessionValidation.PutDown(you, youAt, youFacing).GetEnumerator();
+            while (a.MoveNext() | b.MoveNext()) yield return null;
+            Quiet(mate);
+            mate.moveAside = aside;
+            foreach (object _ in Hold(0.2f)) yield return null;
+            begins?.Invoke();
+            Vector2 from = you.Position, itFrom = it.Position;
+            int before = it.Driver.MadeWay;
+            least = float.PositiveInfinity;
+            string ways = "";
+            float topYou = 0f;
+            EachStep(() =>
+            {
+                least = Mathf.Min(least, AiBlockTask.Gap(it.Footprint, you.Footprint));
+                topYou = Mathf.Max(topYou, you.Motor.GetComponent<ArticulationBody>().linearVelocity.magnitude);
+                string now = it.Driver.MakingWay ? it.Driver.WayOut.ToString() : "";
+                if (now != "" && !ways.EndsWith(now)) ways += (ways == "" ? "" : " > ") + now;
+            });
+            foreach (object _ in Hold(drives, () => you.Motor.SetManualInput(throttle, 0f))) yield return null;
+            you.Motor.SetManualInput(0f, 0f);
+            float said = 0f;
+            foreach (object _ in Hold(after, () =>
+                     {
+                         if (Time.time - said < 1f || after < 3f) return;
+                         said = Time.time;
+                         Note($"      it {it.Position} yaw {it.Yaw:F0} {it.Driver.State}{(it.Driver.MakingWay ? " ASIDE" : "")}{(it.Driver.HeldBy != null ? " held by " + it.Driver.HeldBy.name : "")}{(it.Driver.BackingOff ? " BACK" : "")}, you {you.Position} yaw {you.Yaw:F0}, {mate.DoingName}");
+                     })) yield return null;
+            StopEachStep();
+            went = Vector2.Dot(you.Position - from, youFacing.normalized) * Mathf.Sign(throttle);
+            movedIt = (it.Position - itFrom).magnitude;
+            times = it.Driver.MadeWay - before;
+            Note($"  {what}: least gap {least:F2}, player went {went:F1} at up to {topYou:F1}, it moved {movedIt:F1}, aside {times} times ({ways}), then {it.Driver.State}");
+        }
+
+        // --- From the side, waiting ---
+        float slowWent;
+        // 12.5 apart: from nearer, no robot is out of the way in time. Driven on for long enough to be right past: let go
+        // alongside, the player's robot swings as it rolls to a stop.
+        spot += east * 3.5f;
+        Vector2 off = east * 12.5f;
+        foreach (object _ in Drive("from the side", spot, north, spot - off, east, 0.45f, 2.3f, 1f, null, true)) yield return null;
+        Claim(least > 0f && times == 1 && went > 11f, $"waiting, driven at from the side: it moves aside once, is not touched, and the player drives through ({least:F2}, {times}, {went:F1})");
+        slowWent = went;
+        foreach (object _ in Drive("CONTROL from the side", spot, north, spot - off, east, 0.45f, 2.3f, 1f, null, false)) yield return null;
+        Claim(least <= 0f && times == 0 && movedIt > 1f && went < slowWent, $"CONTROL: not moving aside, the same drive hits it and shoves it {movedIt:F1} ({least:F2}, the player went {went:F1})");
+        foreach (object _ in Drive("flat out", spot, north, spot - off, east, 1f, 0.8f, 1f, null, true)) yield return null;
+        // 8 units between them at 17 a second is half a second: v3 needs 0.65 to be wholly out of the way.
+        Claim(least > -0.7f && times == 1 && went > 18f, $"flat out: a brush at the most, and the player gets through ({least:F2}, {went:F1})");
+        foreach (object _ in Drive("tail first", spot, north, spot - off, -east, -0.45f, 2.3f, 1f, null, true)) yield return null;
+        Claim(least > 0f && times == 1 && went > 11f, $"the player backing at it: the same ({least:F2})");
+
+        // --- Nose to nose ---
+        foreach (object _ in Drive("nose to nose", spot, -east, spot - off, east, 0.45f, 2.3f, 1f, null, true)) yield return null;
+        Claim(least > 0f && times >= 1, $"driven at nose to nose: it gets clear without being touched ({least:F2})");
+
+        // --- Held against it ---
+        foreach (object _ in Drive("from touching", spot, north, spot - east * (it.Driver.HalfWidth + you.Driver.FrontReach + 0.1f), east, 0.4f, 2f, 0.5f, null, true)) yield return null;
+        float freeWent = went;
+        foreach (object _ in Drive("CONTROL from touching", spot, north, spot - east * (it.Driver.HalfWidth + you.Driver.FrontReach + 0.1f), east, 0.4f, 2f, 0.5f, null, false)) yield return null;
+        Claim(times == 0 && freeWent > went + 2f, $"set against it and pushed: it lets the player by, {freeWent:F1} units on against {went:F1} without");
+
+        // --- On a route ---
+        Vector2 end = spot + north * 6f;
+        void Go() => it.Driver.DriveTo(new Vector3(end.x, 0f, end.y));
+        foreach (object _ in Drive("on a route", spot - north * 6f, north, spot - east * 7f, east, 0.5f, 1.5f, 7f, Go, true)) yield return null;
+        Claim(least > 0f && (it.Position - end).magnitude < 1f, $"on a route across the player's: not touched, and it still gets there ({least:F2}, {(it.Position - end).magnitude:F2} off, aside {times} times)");
+        // The route runs straight at the player's nose, from standing.
+        end = spot - east * 12f;
+        foreach (object _ in Drive("on a route, head on", spot, -east, spot - off, east, 0.25f, 3.2f, 8f, Go, true)) yield return null;
+        Claim(least > 0f && times >= 1 && (it.Position - end).magnitude < 1.5f, $"on a route head on: it moves aside, is not touched, then goes on and gets there ({least:F2}, {times}, {(it.Position - end).magnitude:F2} off)");
+
+        // --- Nothing to move for ---
+        foreach (object _ in Drive("parked", spot, north, spot - east * 4.6f, east, 0f, 2f, 0f, null, true)) yield return null;
+        Claim(times == 0 && movedIt < 0.1f, $"the player parked beside it: it stays ({movedIt:F2})");
+        foreach (object _ in Drive("driving past", spot, north, spot + new Vector2(-9f, it.Driver.FrontReach + you.Driver.HalfWidth + 1f), east, 0.45f, 2f, 0.5f, null, true)) yield return null;
+        Claim(times == 0 && movedIt < 0.1f && went > 11f, $"the player driving past its nose: it stays ({movedIt:F2})");
+
+        // --- In the middle of something ---
+        Doing = "in the middle of a score";
+        mate.Stop();
+        var scorer = mate.GetComponent<AiScore>();
+        GoalStack goal = layout.Quadrants.SelectMany(q => q.Goals).OrderBy(g => (PlayRobot.Flat(FieldLayout.PositionOf(g)) - spot).magnitude).First();
+        Vector2 goalAt = PlayRobot.Flat(FieldLayout.PositionOf(goal)), inward = (layout.Centre - goalAt).normalized;
+        IEnumerator down = AiFollowSessionValidation.PutDown(it, goalAt + inward * 9f, -inward).GetEnumerator(), out_ = AiFollowSessionValidation.PutDown(you, spot - off, east).GetEnumerator();
+        while (down.MoveNext() | out_.MoveNext()) yield return null;
+        Quiet(mate);
+        mate.moveAside = true;
+        bool begun = scorer.ScoreOn(goal);
+        string wrong = "";
+        var seen = new HashSet<AiScore.ScoreState>();
+        int madeWay = it.Driver.MadeWay, coming = 0;
+        EachStep(() =>
+        {
+            if (!scorer.Busy) return;
+            seen.Add(scorer.State);
+            // Whatever the player did, it could not be moved: the driver is told of nobody to make way for.
+            bool may = it.Driver.MakeWayFor != null;
+            if (may && scorer.State != AiScore.ScoreState.Approaching && ++coming > 3) wrong = $"{scorer.State}: it would move aside; ";
+        });
+        float since = Time.time;
+        while (scorer.Busy && Time.time - since < 30f) yield return null;
+        StopEachStep();
+        Claim(begun && seen.Contains(AiScore.ScoreState.Lowering) && seen.Contains(AiScore.ScoreState.LiningUp) && wrong == "",
+            $"scoring, it may be moved aside only on the drive to the goal ({string.Join(", ", seen)}; {scorer.State}; {wrong})");
+        // Each task's own middle: a made-up one says what it is doing.
+        var mine = Get<AiChooser.ITask[]>(mate, "tasks");
+        bool May(int doing) { Set(mate, "<Doing>k__BackingField", doing); return mate.MayMoveAside; }
+        var made = new Made();
+        for (int t = 0; t < mine.Length; t++) mine[t] = made;
+        it.Driver.Stop();
+        bool waiting = May(0), none = May(-1);
+        made.Busy = true;
+        bool standing = May(0), standingToggle = May(1), blocking = May(3);
+        Go();
+        bool driving = May(0), drivingToggle = May(1);
+        it.Driver.Reach(Vector2.up * it.Driver.FrontReach, new Vector3(spot.x, 0f, spot.y), 1f);
+        bool reaching = May(0), striking = May(1), loading = May(2);
+        made.MayStop = false;
+        bool pinning = May(3);
+        it.Driver.Stop();
+        Claim(waiting && none && blocking && driving && drivingToggle && !standing && !standingToggle && !reaching && !striking && !loading && !pinning,
+            "it may when waiting, driving somewhere or blocking; not standing at or closing on a piece, a Toggle or a loader, nor holding an opponent");
+        Set(mate, "<Doing>k__BackingField", -1);
+        Set(mate, "<State>k__BackingField", AiChooser.Phase.Parked);
+        bool parked = mate.MayMoveAside;
+        Set(mate, "<State>k__BackingField", AiChooser.Phase.Parking);
+        Claim(!parked && !mate.MayMoveAside, "nor parking, or parked, in the Midfield");
+        Set(mate, "<State>k__BackingField", AiChooser.Phase.Choosing);
+        for (int t = 0; t < mine.Length; t++) mine[t] = null;
+        yield return null;
+        yield return null;
+        Claim(it.Driver.MakeWayFor == player, "playing, the robot it makes way for is the player's");
+        mate.Stop();
+        Claim(it.Driver.MakeWayFor == null, "stopped, it makes way for nobody");
+    }
+
+    private sealed class Made : AiChooser.ITask
+    {
+        public bool Busy, MayStop = true;
+        bool AiChooser.ITask.MayStop => MayStop;
+        public bool Idle => !Busy;
+        public bool Begin(bool forget) => true;
+        public void Stop() { }
+        public AiChooser.Offer Price() => AiChooser.Offer.Nothing("made up");
+        public IReadOnlyList<AiChooser.Offer> Ways => Array.Empty<AiChooser.Offer>();
+        public Job Job => default;
+    }
+
     // ---- A match with a stand-in for the player --------------------------------------------------
 
     private static string Arg(string name)
@@ -356,6 +570,11 @@ public static class AiAllySessionValidation
         float askedAt = float.NegativeInfinity;
 
         mate.leaveToPlayer = !off;
+        mate.moveAside = Array.IndexOf(Environment.GetCommandLineArgs(), "-aiStay") < 0;
+        AiRobotBody one = AiRobotBody.Of(player), two = AiRobotBody.Of(mate.GetComponent<RobotAlliance>());
+        AiDriver mateDriver = mate.GetComponent<AiDriver>();
+        int touching = 0, touches = 0, spoiled = 0;
+        bool touched = false;
         foreach (AiChooser c in all) if (c == mate) c.Begin();
         float nudge = Arg("-aiNudge") is string n ? float.Parse(n, System.Globalization.CultureInfo.InvariantCulture) : 0f;
         Object.FindAnyObjectByType<MatchClock>()?.StartMatch(PlaySeconds + 5f);
@@ -393,6 +612,10 @@ public static class AiAllySessionValidation
                     if (best >= 0) { theirs[best].Begin(!begun[best]); begun[best] = true; }
                 }
             }
+            bool touch = AiBlockTask.Gap(one.Footprint, two.Footprint) < 0.05f;
+            if (touch) { touching++; if (!touched) touches++; }
+            touched = touch;
+            if (mateDriver.MakingWay && !mate.MayMoveAside) spoiled++;
             Job his = doing >= 0 ? theirs[doing].Job : default, its = mate.Job;
             bool clash = his.Clashes(its);
             if (clash) { same++; if (!wasSame) sameTimes++; }
@@ -435,10 +658,11 @@ public static class AiAllySessionValidation
             Claim(late == "", $"sure of what it was on itself, and free to stop: off it within {LeavesWithin} s ({onIt * Time.fixedDeltaTime:F1} s of it in all, the longest {longest:F1} s; {late})");
         }
         Claim(both <= 1, $"never a look and an asking, nor two of either, in one drawn frame (the most was {both})");
+        Claim(spoiled <= 2 * Mathf.Max(mateDriver.MadeWay, 1), $"never out of the way while it may not be ({spoiled} steps, moved aside {mateDriver.MadeWay} times)");
         AiGoalTask goals = mate.GetComponent<AiGoalTask>();
         string[] gaveUp = goals.Log.Concat(mate.GetComponent<AiLoadTask>().Log).Where(l => l.Contains("is the player's")).Concat(mate.Log.Where(l => l.Contains("choosing again, another robot of ours"))).ToArray();
         MatchScoreboard board = Object.FindAnyObjectByType<MatchScoreboard>();
-        Note($"MEASURED ally {(off ? "OFF" : "ON")}, nudge {nudge}: the same target {same * Time.fixedDeltaTime:F1} s in {sameTimes} goes; {gaveUp.Length} trips given up; " +
+        Note($"MEASURED ally {(off ? "OFF" : "ON")}, nudge {nudge}: the same target {same * Time.fixedDeltaTime:F1} s in {sameTimes} goes; touching {touching * Time.fixedDeltaTime:F1} s in {touches} goes, moved aside {mateDriver.MadeWay} times; {gaveUp.Length} trips given up; " +
              $"scored: stand-in {player.GetComponent<AiGoalTask>().Scores} and {player.GetComponent<AiToggleTask>().Sets.Count} Toggles, teammate {goals.Scores} and {mate.GetComponent<AiToggleTask>().Sets.Count}; " +
              $"red {board?.Red}, blue {board?.Blue}; looks {(looks > 0 ? g.TotalLookMs / looks : 0f):F1} ms on average, the longest {(g?.LongestLookMs ?? 0f):F1}; " +
              $"asking {mate.TotalPriceMs / Mathf.Max(mate.Prices, 1):F1} ms on average, the longest {mate.LongestStepMs:F1}; waited {all.Max(c => c.LongestWait):F2} s for a turn at the most");

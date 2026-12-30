@@ -54,6 +54,9 @@ using Footprint = AiBlockTask.Footprint;
 //     lets the other round it. Both dodging, they mirror each other.
 // All but MeantToTouch: the robot a block is aimed at.
 //
+// MAKING WAY (slice 6c, AiMakeWay): for one robot, MakeWayFor, it moves aside when that one drives at it, on a route or
+// standing about. What it was doing stays as it was, and goes on after: a route is planned again from where that left it.
+//
 // NOT YET (see the doc): the route is not re-planned as pieces get knocked about.
 [DefaultExecutionOrder(-10)]
 [DisallowMultipleComponent]
@@ -153,6 +156,15 @@ public class AiDriver : MonoBehaviour
     // The robot it has stopped short of or is giving way to, this step; null when none is in its way.
     public RobotAlliance HeldBy { get; private set; }
 
+    // The robot it moves aside for when that one drives at it: the player on its side, while its task can spare it
+    // (AiChooser). Null: for none, and moving aside for one already, it stops doing so.
+    public RobotAlliance MakeWayFor { get; set; }
+
+    // True while it is out of its way, or on the way out of it. State and the route are what they were.
+    public bool MakingWay => making.Moving;
+    public AiMakeWay.Way WayOut => making.Going;
+    public int MadeWay => making.Times;
+
     // True while HeldBy is an AI robot it is letting past.
     public bool GivingWay { get; private set; }
 
@@ -212,6 +224,8 @@ public class AiDriver : MonoBehaviour
         public float NoMoreUntil;           // it has given way to it long enough, and goes first until then
     }
     private readonly List<Other> others = new List<Other>();
+    private readonly AiMakeWay making = new AiMakeWay();
+    private readonly Footprint[] rest = new Footprint[8];   // the robots but this one and the one it makes way for
     private float othersAt = float.NegativeInfinity;
     private int order;                      // which came onto the field first: the lower goes first
     private static int made;
@@ -240,8 +254,9 @@ public class AiDriver : MonoBehaviour
     // would carry on at that throttle with nothing steering it.
     void OnDisable()
     {
-        if (State == DriveState.Driving && motor != null) motor.SetManualInput(0f, 0f);
+        if ((State == DriveState.Driving || MakingWay) && motor != null) motor.SetManualInput(0f, 0f);
         if (State == DriveState.Driving) State = DriveState.Idle;
+        making.End(Time.time);
         Reaching = false;
         BackingOff = false;
         route.Clear();
@@ -580,6 +595,7 @@ public class AiDriver : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (MakesWay()) return;
         if (State != DriveState.Driving) return;
 
         Vector2 forward = Forward;
@@ -743,6 +759,60 @@ public class AiDriver : MonoBehaviour
         else if (Mathf.Abs(command.throttle) > most) command.throttle = Mathf.Sign(command.throttle) * most;
     }
 
+    // Out of the way of the robot it makes way for, if that one is coming: true, and this step is spent on that.
+    private bool MakesWay()
+    {
+        if (MakeWayFor == null || motor == null || root == null) return DoneMakingWay();
+        LookForRobots();
+        Other coming = null;
+        int count = 0;
+        foreach (Other o in others)
+        {
+            if (!o.Body.There) continue;
+            if (o.Body.Robot == MakeWayFor) coming = o;
+            else if (count < rest.Length) rest[count++] = o.Body.Footprint;
+        }
+        if (coming == null) return DoneMakingWay();
+        if (!measured || drive.topSpeed <= 0f) { Measure(); ReadDrive(); }
+
+        Vector3 velocity = root.linearVelocity;
+        Vector2 forward = Forward;
+        var me = new AiMakeWay.Me
+        {
+            Body = new Footprint { Middle = Position, Forward = forward, Ahead = FrontReach, Behind = RearReach, Side = HalfWidth },
+            Speed = velocity.x * forward.x + velocity.z * forward.y,
+            YawRate = root.angularVelocity.y,
+            Drive = drive,
+            Grid = TryGetGrid() ? grid : null,
+        };
+        bool was = MakingWay;
+        RobotMotorController theirs = coming.Body.Motor;
+        Vector2 going = AiMakeWay.GoingTo(coming.Body.Velocity, coming.Body.Forward, theirs.LeftCommand, theirs.RightCommand);
+        if (!making.Look(me, coming.Body.Footprint, going, rest, count, Time.time)) return was && Resume();
+        HeldBy = null;
+        GivingWay = false;
+        BackingOff = false;
+        float throttle = making.Throttle * Mathf.Clamp01(AiMakeWay.MostSpeed / Mathf.Max(drive.topSpeed, 1f));
+        LastCommand = new AiPurePursuit.Command { throttle = throttle, turn = making.Turn };
+        motor.SetManualInput(throttle, making.Turn);
+        return true;
+    }
+
+    private bool DoneMakingWay()
+    {
+        if (!MakingWay) return false;
+        making.End(Time.time);
+        return Resume();
+    }
+
+    // Back to what it was doing, from where it is now. True: there is nothing to drive.
+    private bool Resume()
+    {
+        motor.SetManualInput(0f, 0f);
+        GotSomewhere(Position);
+        return State != DriveState.Driving || !Reaching && !Swinging && !Plan();
+    }
+
     // It waits, on a route, for a robot that cannot get out because this one stands behind it: at a Toggle, say, or
     // a loader. Waiting longer frees neither, so it makes room at once.
     private bool BlocksTheWayOut()
@@ -752,7 +822,10 @@ public class AiDriver : MonoBehaviour
         return o != null && o.Driver != null && !o.Driver.OnRoute && o.Driver.HeldBy != null && o.Driver.HeldBy.gameObject == gameObject;
     }
 
-    private bool OnRoute => State == DriveState.Driving && !Reaching && !Swinging && !BackingOff && route.Count > 1;
+    // On a route, and not to be moved off it in the middle of a Reach or a Swing.
+    public bool Travelling => State == DriveState.Driving && !Reaching && !Swinging;
+
+    private bool OnRoute => State == DriveState.Driving && !MakingWay && !Reaching && !Swinging && !BackingOff && route.Count > 1;
 
     // How far it can go, the way it is going (`sign`: forwards or tail first), before it is standOff from another
     // robot: along its route on one, else straight. Looked for as far as it needs to stop in, and no further than

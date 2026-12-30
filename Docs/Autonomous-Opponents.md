@@ -91,7 +91,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Now: slice 6** (the AI ally working around you; see Build order). 6a and 6b are built, next 6c (after Connor has driven 6b). Slice 5 is done (12-29).
+- **Now: slice 6** (the AI ally working around you; see Build order). 6a, 6b and 6c are built, next 6d. Connor has not driven 6b or 6c yet. Slice 5 is done (12-29).
   - Slice 5's full suite (5e, 12-29, on `33cc13f`): 82 of 93 pass, 11 red.
     - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` and `AiGoalTaskSession`, 1 claim each.
     - `AiTwoVsTwoSession` passed. It can still go red by chance, on a lost preload.
@@ -1808,6 +1808,23 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - Checks: the new session `AiAllySessionValidation`: `RunBatch` (12 claims, the guess set by the test) and `RunBatchMatch` (the stand-in; `-aiAllyOff`, `-aiNudge`).
         - Broken on purpose: 12 ways, all caught. One got past at first (a score called off at the goal); its claim now checks which goal.
         - The four 2v2 sessions, `AiChooserSession` and the AI edit checks pass. `AiChooserSession` turns on the start, so it may go red again.
+   3. ✅ 6c: the ally moves aside when you drive at it (12-29). Connor has not driven it yet.
+      - When: going on as you are, you would touch it within 1.2 s. Also when you push on it from standing.
+        - Not for a parked robot, one driving past, or one with a goal between the two.
+        - Not in the middle of scoring, a pickup, a Toggle or loading, nor while holding an opponent, nor parking at the end.
+      - How (`AiMakeWay`, run by `AiDriver`, allowed by `AiChooser.MayMoveAside`):
+        - Straight forwards or backwards, whichever is shorter. Nose to nose, it turns on the spot first, then drives out.
+        - Never into a goal, a wall or another robot.
+        - It waits until you are past, then goes on with its job. Not again for 0.7 s.
+      - `moveAside` on `AiChooser` turns it off.
+      - Measured on v3: 0 to 12 units/s in 0.33 s, 90 degrees on the spot in 0.5 s, about 0.65 s to be wholly out of the way.
+        - At half stick from 8 units off it is not touched: from the side, tail first or nose to nose.
+        - Flat out from 8 units off there is not time: it is brushed (0.3), and you still get through.
+      - A curve was tried first: it only begins to turn after 0.4 s, and needs more room than the field has.
+      - Three 60 s matches each way with the stand-in: it moves aside 1 or 2 times a match. Touching: 0 s with it; 0, 0 and 4.2 s without.
+        - Weak evidence: the stand-in brakes for robots itself. A person does not.
+      - Checks: `AiMakeWayValidation` (26 edit checks) and `AiAllySession.RunBatchAside` (16 claims, the test driving your robot at it).
+        - Broken on purpose: 23 ways, all caught.
 7. Other knobs + presets + settings UI.
 8. 🔨 Headless self-play runner → SPSA tuning.
 9. Autonomous (the 15 s period is built, 12-26, as driver control):
