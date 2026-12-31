@@ -23,6 +23,8 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 //   - Skills, with 2v2 chosen: the player alone.
 //   - 2v2 with Match Timer on: four, playing in the autonomous period.
 //   - A field that already has a test AI robot's spawner: that robot and the player's, no line-up.
+//   - AI Difficulty (slice 7c), on each of these: blue's robots play at the level chosen, the teammate and a test robot
+//     at their best. A level chosen during a match lands on the next field, not on the robots already out.
 // Each field is loaded the way the game loads it: Home's Match and Skills handlers, the field's Reset button.
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod MatchLineupSessionValidation.RunBatch [-aiPlayOut <file>]
@@ -96,6 +98,11 @@ public static class MatchLineupSessionValidation
         PlacedWhereTheToolSays("2v2");
         foreach (object _ in Hold(SettleSeconds)) yield return null;
         FieldHolds("2v2, Match Timer off", Names);
+        Claim(AiLevelSettings.Level == AiLevel.Hard, $"A session's AI robots play on Hard, whatever this machine is set to ({AiLevelSettings.Level})");
+        PlaysAt("2v2 on Hard", AiDifficulty.Hard);
+        AiLevelSettings.Level = AiLevel.Easy;
+        foreach (object _ in Hold(0.5f)) yield return null;
+        PlaysAt("Easy chosen in the middle of it", AiDifficulty.Hard);
         Claim(MatchClock.Current != null && MatchClock.Current.State == MatchClock.Phase.Off, $"...with no clock running ({MatchClock.Current?.State})");
 
         if (Runs("reset"))
@@ -109,15 +116,18 @@ public static class MatchLineupSessionValidation
             PlacedWhereTheToolSays("Reset");
             foreach (object _ in Hold(SettleSeconds)) yield return null;
             FieldHolds("After Reset", Names);
+            PlaysAt("After Reset, on Easy", AiDifficulty.Easy);
         }
 
         if (Runs("1v1"))
         {
             Doing = "1v1";
             MatchRobotsSettings.Robots = MatchRobots.OneVsOne;
+            AiLevelSettings.Level = AiLevel.Medium;
             foreach (object _ in PressHome(nameof(HomeScreenController.OnMatchPressed), at)) yield return null;
             foreach (object _ in Hold(SettleSeconds)) yield return null;
             FieldHolds("1v1", MatchLineup.BlueOneName);
+            PlaysAt("1v1 on Medium", AiDifficulty.Medium);
         }
 
         if (Runs("alone"))
@@ -142,11 +152,13 @@ public static class MatchLineupSessionValidation
         {
             Doing = "2v2 on the clock";
             MatchTimerSettings.On = true;
+            AiLevelSettings.Level = AiLevel.Medium;
             foreach (object _ in PressHome(nameof(HomeScreenController.OnMatchPressed), at)) yield return null;
             foreach (object _ in Hold(SettleSeconds)) yield return null;
             FieldHolds("2v2, Match Timer on", Names);
             Claim(MatchClock.Current != null && MatchClock.Current.State == MatchClock.Phase.Autonomous,
                 $"...in the autonomous period ({MatchClock.Current?.State})");
+            PlaysAt("2v2 on the clock, on Medium", AiDifficulty.Medium);
             MatchTimerSettings.On = false;
         }
 
@@ -155,6 +167,7 @@ public static class MatchLineupSessionValidation
             Doing = "a field with a test AI robot";
             // sceneLoaded fires with the scene's Awakes run and no Start yet: as for a spawner saved in the scene.
             const string test = AddTestAiRobot.SpawnerName;
+            AiLevelSettings.Level = AiLevel.Easy;
             GameObject v3 = AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath);
             void AddOne(Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode) => AiRobotSpawner.Make(v3, AddTestAiRobot.LightBody(),
                 new MatchLineup.Spot { Name = test, Alliance = Alliance.Blue, At = new Vector3(spots[1].x, 1f, spots[1].y), Euler = new Vector3(0f, 180f, 0f) }, scene);
@@ -163,6 +176,7 @@ public static class MatchLineupSessionValidation
             SceneManager.sceneLoaded -= AddOne;
             foreach (object _ in Hold(SettleSeconds)) yield return null;
             FieldHolds("2v2 on a field with a test AI robot's spawner", test);
+            PlaysAt("The test AI robot, with Easy chosen", AiDifficulty.Hard);
         }
     }
 
@@ -192,6 +206,16 @@ public static class MatchLineupSessionValidation
         Claim(robots.Length == 4 && nearest > 0.5f, $"...no two of the {robots.Length} robots nearer than 0.5 ({nearest:F2})");
 
         static Vector3 v3Up() => AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath).transform.up;
+    }
+
+    // The line-up's blue robots play at `blue`, and every other AI robot at its best.
+    private static void PlaysAt(string when, AiDifficulty blue)
+    {
+        AiRobotSpawner[] all = Spawners().Where(s => s.SpawnedRobot != null).OrderBy(s => s.name, StringComparer.Ordinal).ToArray();
+        bool Right(AiRobotSpawner s) => AiDifficulty.On(s.SpawnedRobot)
+            .Equals(s.name == MatchLineup.BlueOneName || s.name == MatchLineup.BlueTwoName ? blue : new AiDifficulty(1f, 1f, 1f));
+        Claim(all.Length > 0 && all.All(Right), $"{when}: blue plays at {blue}, every other AI robot at 1/1/1 (" +
+            string.Join(", ", all.Select(s => $"{s.name} {AiDifficulty.On(s.SpawnedRobot)}")) + ")");
     }
 
     // The field holds the player's robot, and an AI robot for each of `ai` and no other, each playing a whole match.

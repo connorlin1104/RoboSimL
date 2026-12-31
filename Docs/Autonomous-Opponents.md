@@ -114,7 +114,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
-  - Everything: `Tools/validate-all.sh`, 104 entries, a few hours.
+  - Everything: `Tools/validate-all.sh`, 105 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
   - Expected reds (12-30): 10, and 2 that come and go.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
@@ -1879,7 +1879,24 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
         - At 0.25 it was a tile away 2.25 s after pinning (GG17 allows 3), and in the Midfield at the buzzer.
         - All 8 broken versions caught: 3 by the edit checks, 5 by the sessions.
       - Not checked: the load task picking a goal for a load it already holds. It uses the same sum, but no check watches it.
-   3. 7c: the presets, given to blue by the game, and matches at each to compare them.
+   3. 🔨 7c: the presets, given to blue by the game (built 12-30). The levels do NOT play differently yet.
+      - `AiDifficulty`: the three knobs together, the three presets, and `Apply`, which takes any values (for slice 8).
+      - `AiLevelSettings`: the player's choice, kept by name, starting on Medium. No button yet (7d).
+      - `MatchLineup` gives blue the chosen preset as the field starts. A change lands on the next Match or Reset.
+        - The red teammate and the Editor's test robots stay at full.
+      - Every Play session runs on Hard unless it asks for another level, and puts the choice back after.
+      - Checks: new `AiDifficultyValidation` (11), and 7 new claims in `MatchLineupSessionValidation` (43).
+        - All 8 broken versions caught: 4 by the edit checks, 4 by the session.
+      - Measured with `AiDifficultyProbe` (not in validate-all): whole timed 2v2 matches, the same 6 starts at each level.
+        - Your robot was parked. The red teammate played its best.
+        - Blue's average (lowest to highest), red's average, matches blue won:
+          - Easy: 54 (8 to 116), red 25, 5 of 6.
+          - Medium: 57 (18 to 76), red 21, 5 of 6.
+          - Hard: 55 (8 to 88), red 27, 4 of 6.
+          - All knobs at their lowest (0, 0, 0.25): 34 (0 to 76), red 45, 2 of 6. Likely weaker, but 6 matches do not prove it.
+        - Nearly all the points are yellow halves, which go to whoever holds the Toggles at the buzzer. That swings a match by 50 or more.
+        - Blue blocked for about 8 s in all 18 matches at the levels, so Aggression is as good as unmeasured. A parked player gives it little to block.
+      - Open, Connor's call: what makes Easy easier.
    4. 7d: the button on Home, under Match Robots.
    5. 7e: the full suite.
 8. 🔨 Headless self-play runner → SPSA tuning.

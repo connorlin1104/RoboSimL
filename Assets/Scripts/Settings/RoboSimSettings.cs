@@ -693,3 +693,31 @@ public static class HomeStageSettings
         _ => "Off",
     };
 }
+
+// How well the blue AI robots play a Match (AiDifficulty; Connor 12-30: "Easy, Medium, Hard", starting on Medium). The
+// red AI teammate always plays its best. Read as the field starts (MatchLineup), so a change lands on the next Match.
+public enum AiLevel { Easy, Medium, Hard }
+
+public static class AiLevelSettings
+{
+    public const string PrefKey = "AiDifficulty";
+    public const AiLevel Default = AiLevel.Medium;
+
+    // Kept by name, as MatchRobotsSettings is.
+    public static AiLevel Level
+    {
+        get => Parse(PlayerPrefs.GetString(PrefKey, string.Empty));
+        set
+        {
+            PlayerPrefs.SetString(PrefKey, value.ToString());
+            PlayerPrefs.Save();
+        }
+    }
+
+    public static AiLevel Parse(string stored)
+    {
+        foreach (AiLevel level in Enum.GetValues(typeof(AiLevel)))
+            if (level.ToString() == stored) return level;
+        return Default;
+    }
+}

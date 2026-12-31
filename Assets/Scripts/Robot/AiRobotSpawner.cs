@@ -137,10 +137,12 @@ public class AiRobotSpawner : MonoBehaviour
     private float spawnedAt;
     private bool sent;
     private Vector3 sentTo;
+    private AiDifficulty? plays;    // null: its best, as its components come
 
-    // A spawner for one robot of a match's line-up, playing a whole match, in `scene`. Its robot appears at its Start.
+    // A spawner for one robot of a match's line-up, playing a whole match, in `scene`, as well as `plays` says (null: its
+    // best). Its robot appears at its Start.
     public static AiRobotSpawner Make(GameObject prefab, RobotLightBody lightBody, MatchLineup.Spot spot,
-        UnityEngine.SceneManagement.Scene scene)
+        UnityEngine.SceneManagement.Scene scene, AiDifficulty? plays = null)
     {
         var host = new GameObject(spot.Name);
         if (host.scene != scene) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(host, scene);
@@ -151,6 +153,7 @@ public class AiRobotSpawner : MonoBehaviour
         spawner.spawnEuler = spot.Euler;
         spawner.alliance = spot.Alliance;
         spawner.playWholeMatch = true;
+        spawner.plays = plays;
         return spawner;
     }
 
@@ -170,6 +173,7 @@ public class AiRobotSpawner : MonoBehaviour
 
         SpawnedRobot = AiRobot.Spawn(prefab, spawnPosition, RobotSpawner.SpawnRotation(spawnEuler, prefab), lightBody);
         RobotAlliance.Set(SpawnedRobot, alliance);
+        plays?.Apply(SpawnedRobot);
         RobotSpawner.Watching(SpawnedRobot, spawnPosition, fieldRules, transform);
         driver = SpawnedRobot.GetComponent<AiDriver>();
         picker = SpawnedRobot.GetComponent<AiPickup>();

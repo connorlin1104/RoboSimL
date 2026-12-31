@@ -36,7 +36,8 @@ using FixedStep = UnityEngine.PlayerLoop.FixedUpdate;
 // the middle of a two-minute AI session would stop every robot in it. A session that wants a clock
 // starts one itself (MatchClock.StartMatch). The match-load settings (what the loaders drop, and
 // Automatic Matchloading) are likewise put back to their defaults for the session and restored after,
-// so a choice made on this machine never changes what a session's loaders do.
+// so a choice made on this machine never changes what a session's loaders do. And the game's own AI robots play on
+// Hard, their best, unless the session asks for another level.
 //
 // A validator's RunBatch: RequireBatchMode, open and prepare its scene, stash what its session will
 // need in SessionState, then Begin. Its session is an IEnumerator stepped once per editor update —
@@ -54,6 +55,8 @@ internal static class HeadlessPlaySession
     private const string TimerKey = Prefix + "MatchTimer";
     private const string HadRobotsKey = Prefix + "HadMatchRobots";
     private const string RobotsKey = Prefix + "MatchRobots";
+    private const string HadLevelKey = Prefix + "HadAiLevel";
+    private const string LevelKey = Prefix + "AiLevel";
     private const string HadPreloadKey = Prefix + "HadMatchPreload";
     private const string PreloadKey = Prefix + "MatchPreload";
     private const string HadLoadKey = Prefix + "HadMatchLoadKind";
@@ -151,7 +154,7 @@ internal static class HeadlessPlaySession
     // Enters Play and runs the session registered as `name`. The last call of a RunBatch. Each robot starts
     // holding its pin (MatchPreload) only with `preload`: the sessions written before it start empty. The game puts AI
     // robots of its own on the field only with `robots`: a session's robots are the ones it adds.
-    public static void Begin(string name, bool preload = false, MatchRobots robots = MatchRobots.Alone)
+    public static void Begin(string name, bool preload = false, MatchRobots robots = MatchRobots.Alone, AiLevel level = AiLevel.Hard)
     {
         RequireBatchMode(name);
         string[] args = Environment.GetCommandLineArgs();
@@ -166,6 +169,9 @@ internal static class HeadlessPlaySession
         SessionState.SetBool(HadRobotsKey, PlayerPrefs.HasKey(MatchRobotsSettings.PrefKey));
         SessionState.SetString(RobotsKey, MatchRobotsSettings.Robots.ToString());
         MatchRobotsSettings.Robots = robots;
+        SessionState.SetBool(HadLevelKey, PlayerPrefs.HasKey(AiLevelSettings.PrefKey));
+        SessionState.SetString(LevelKey, AiLevelSettings.Level.ToString());
+        AiLevelSettings.Level = level;
         SessionState.SetBool(HadPreloadKey, PlayerPrefs.HasKey(MatchPreloadSettings.PrefKey));
         SessionState.SetBool(PreloadKey, MatchPreloadSettings.On);
         MatchPreloadSettings.On = preload;
@@ -248,6 +254,8 @@ internal static class HeadlessPlaySession
         else PlayerPrefs.DeleteKey(MatchTimerSettings.PrefKey);
         if (SessionState.GetBool(HadRobotsKey, false)) MatchRobotsSettings.Robots = MatchRobotsSettings.Parse(SessionState.GetString(RobotsKey, string.Empty));
         else PlayerPrefs.DeleteKey(MatchRobotsSettings.PrefKey);
+        if (SessionState.GetBool(HadLevelKey, false)) AiLevelSettings.Level = AiLevelSettings.Parse(SessionState.GetString(LevelKey, string.Empty));
+        else PlayerPrefs.DeleteKey(AiLevelSettings.PrefKey);
         if (SessionState.GetBool(HadPreloadKey, false)) MatchPreloadSettings.On = SessionState.GetBool(PreloadKey, MatchPreloadSettings.DefaultOn);
         else PlayerPrefs.DeleteKey(MatchPreloadSettings.PrefKey);
         if (SessionState.GetBool(HadLoadKey, false)) PlayerPrefs.SetInt(MatchLoadSettings.KindPrefKey, SessionState.GetInt(LoadKey, 0));

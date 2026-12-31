@@ -14,6 +14,9 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 // ship that robot. A field that already has a spawner (Tools > RoboSim > AI > Add Test AI Robot) gets no line-up, so
 // the test menus put on the field exactly the robots they say.
 //
+// Blue plays at the level the player chose (AiLevelSettings: Easy, Medium, Hard); the red teammate always plays its
+// best (Connor 12-30).
+//
 // WHERE THEY START (Plan), the same for the game and for the Editor's Add Test AI Robots (2v2), which calls it too:
 //   - the teammate TeammateAlong along the player's wall, to the driver's RIGHT standing behind it looking in;
 //   - the two blue robots in the player's and the teammate's spots turned half a turn about the middle of the field;
@@ -96,7 +99,8 @@ public sealed class MatchLineup : MonoBehaviour
         {
             if (!Plays(robots, spot.Name)) continue;
             if (spot.Problem != null) Debug.LogWarning($"MatchLineup: {spot.Name} has no clear spot: {spot.Problem}.", this);
-            spawners.Add(AiRobotSpawner.Make(prefab, AiEntry(catalog).aiBody, spot, gameObject.scene));
+            AiDifficulty? plays = spot.Alliance == Alliance.Blue ? AiDifficulty.Of(AiLevelSettings.Level) : (AiDifficulty?)null;
+            spawners.Add(AiRobotSpawner.Make(prefab, AiEntry(catalog).aiBody, spot, gameObject.scene, plays));
         }
         return null;
     }
