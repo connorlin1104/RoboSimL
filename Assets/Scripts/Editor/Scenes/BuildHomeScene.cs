@@ -52,7 +52,7 @@ public partial class BuildHomeScene
     // A version stamp turns "did I remember to add a check for this?" — a judgement call that has
     // to be made correctly every time — into a one-line bump. It is also the ONLY thing that can
     // catch a change with no object footprint at all, which an added component is.
-    internal const string HomeSceneStamp = "HomeSceneStamp_v14";
+    internal const string HomeSceneStamp = "HomeSceneStamp_v15";
 
     // The main card's buttons, top to bottom, all one size (MainButtonHeight, the card's full width less its
     // padding). Validate Home Stage measures them.
@@ -67,6 +67,7 @@ public partial class BuildHomeScene
     // The match clock's switch, which says what a match is.
     internal const string MatchTimerLabel = "Match Timer (0:15 + 1:45)";
     internal const string MatchRobotsButtonName = "MatchRobotsButton";
+    internal const string AiLevelButtonName = "AiLevelButton";
 
     // The theme, derived from the app icon (Assets/Icons/AppIcon.png) rather than invented.
     //
@@ -344,7 +345,7 @@ public partial class BuildHomeScene
     {
         "catalog", "controllerConfig", "controlsLayout", "loadingOverlay", "homeStage", "titleDock",
         "publicModelListParent", "privateModelListParent", "privateEmptyLabel", "modelButtonTemplate",
-        "publicListViewport", "privateListViewport", "automaticMatchloadToggle", "matchTimerToggle", "matchRobotsButton",
+        "publicListViewport", "privateListViewport", "automaticMatchloadToggle", "matchTimerToggle", "matchRobotsButton", "aiLevelButton",
         "reverseDriveToggle", "performanceStatsToggle", "homeStageButton", "stageView", "robotCodeInput",
         "robotCodeStatusLabel", "yourCodesLabel", "submitRobot", "uploadConfig", "inboxNotice", "inboxLabel",
         "inboxMessageLabel", "inboxMessageViewport", "inboxActionLabel", "settingsScroll",

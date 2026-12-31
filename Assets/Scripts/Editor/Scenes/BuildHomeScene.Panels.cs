@@ -408,6 +408,12 @@ public partial class BuildHomeScene
             MatchRobotsSettings.ButtonText(MatchRobotsSettings.Default), 36f, NeutralColor);
         SetLayoutHeight(matchRobotsButton.gameObject, 72f);
 
+        // How well the blue AI robots play: Easy, Medium or Hard (persisted via AiLevelSettings; Connor 12-30, "right
+        // under Match Robots").
+        Button aiLevelButton = CreateButton(AiLevelButtonName, robotPage.transform,
+            AiLevelSettings.ButtonText(AiLevelSettings.Default), 36f, NeutralColor);
+        SetLayoutHeight(aiLevelButton.gameObject, 72f);
+
         // The performance readout: checkbox (persisted via PerformanceStatsSettings), acting at once through
         // PerfOverlay. A visible switch rather than a hidden gesture — App Review treats a feature hidden from the
         // reviewer as a guideline 2.3.1 problem, and the TestFlight build is the build that gets submitted.
@@ -604,6 +610,7 @@ public partial class BuildHomeScene
         so.FindProperty("reverseDriveToggle").objectReferenceValue = reverseDriveToggle;
         so.FindProperty("matchTimerToggle").objectReferenceValue = matchTimerToggle;
         so.FindProperty("matchRobotsButton").objectReferenceValue = matchRobotsButton;
+        so.FindProperty("aiLevelButton").objectReferenceValue = aiLevelButton;
         so.FindProperty("performanceStatsToggle").objectReferenceValue = performanceStatsToggle;
         so.FindProperty("homeStageButton").objectReferenceValue = homeStageButton;
         so.FindProperty("stageView").objectReferenceValue = stageView;

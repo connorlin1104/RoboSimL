@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using TMPro;
 using UnityEditor;
@@ -23,7 +24,7 @@ using Object = UnityEngine.Object;
 // render order: get that wrong and the whole UI vanishes on every frame the stage draws.
 // The main card (Connor 12-26): Match, then Skills the same size below it, then Settings, each wired to its
 // own press, the card inside the menu column on both screens; the Lite Field switch gone, the Match Timer
-// switch saying what a match is, and the build carrying Home and the full field but no LiteScene.
+// switch saying what a match is, the Match Robots and AI Difficulty buttons under it, and the build carrying Home and the full field but no LiteScene.
 //
 // Usage: Tools > RoboSim > Validate > Validate Home Stage, or headless
 //   Unity -batchmode -quit -projectPath . -executeMethod HomeSceneValidation.RunBatchValidate
@@ -637,6 +638,7 @@ public static class HomeSceneValidation
                               MatchRobotsSettings.Next(MatchRobots.OneVsOne) == MatchRobots.TwoVsTwo,
             "Match Robots should start on 2v2 and step Alone, 1v1, 2v2.");
         checks += 3;
+        checks += AiLevelButton(scene, robots);
 
         // The build: Home first, then the full field, and no LiteScene.
         EditorBuildSettingsScene[] built = EditorBuildSettings.scenes;
@@ -646,6 +648,50 @@ public static class HomeSceneValidation
             "LiteScene is in the build: it is the checks' field only, out of the game.");
         checks += 2;
         return checks;
+    }
+
+    // AI Difficulty: right under Match Robots, starting on Medium, and a tap steps it, says so and keeps it (Connor
+    // 12-30). Taps the scene's own button, wired by the screen's own code; the player's stored choice is put back.
+    private static int AiLevelButton(Scene scene, RectTransform robots)
+    {
+        RectTransform rect = BuildHomeScene.FindDescendantRect(scene, BuildHomeScene.AiLevelButtonName);
+        TMP_Text label = rect != null ? rect.GetComponentInChildren<TMP_Text>(true) : null;
+        ValidationUtil.Assert(label != null && label.text == "AI Difficulty:  Medium",
+            $"the AI Difficulty button should read 'AI Difficulty:  Medium', reads '{label?.text}'.");
+        ValidationUtil.Assert(rect.parent == robots.parent && rect.GetSiblingIndex() == robots.GetSiblingIndex() + 1,
+            "the AI Difficulty button should sit right under the Match Robots button.");
+
+        HomeScreenController home = null;
+        foreach (GameObject root in scene.GetRootGameObjects())
+            if (home == null) home = root.GetComponentInChildren<HomeScreenController>(true);
+        ValidationUtil.Assert(home != null, "HomeScene has no HomeScreenController.");
+        MethodInfo init = typeof(HomeScreenController).GetMethod("InitAiLevelControl", BindingFlags.Instance | BindingFlags.NonPublic);
+        bool had = PlayerPrefs.HasKey(AiLevelSettings.PrefKey);
+        string stored = PlayerPrefs.GetString(AiLevelSettings.PrefKey, string.Empty);
+        Button button = rect.GetComponent<Button>();
+        string built = label.text;
+        try
+        {
+            // A choice made earlier is what the screen opens on.
+            AiLevelSettings.Level = AiLevel.Hard;
+            init.Invoke(home, null);
+            ValidationUtil.Assert(label.text == "AI Difficulty:  Hard", $"with Hard chosen, the button reads '{label.text}'.");
+            foreach (AiLevel want in new[] { AiLevel.Easy, AiLevel.Medium, AiLevel.Hard })
+            {
+                button.onClick.Invoke();
+                ValidationUtil.Assert(AiLevelSettings.Level == want && label.text == "AI Difficulty:  " + want,
+                    $"a tap should step AI Difficulty to {want}; it is {AiLevelSettings.Level} and reads '{label.text}'.");
+            }
+        }
+        finally
+        {
+            button.onClick.RemoveAllListeners();
+            label.text = built;
+            if (had) PlayerPrefs.SetString(AiLevelSettings.PrefKey, stored);
+            else PlayerPrefs.DeleteKey(AiLevelSettings.PrefKey);
+            PlayerPrefs.Save();
+        }
+        return 6;
     }
 
     // --- The baked showcases ---

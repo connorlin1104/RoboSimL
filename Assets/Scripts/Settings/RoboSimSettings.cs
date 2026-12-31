@@ -720,4 +720,15 @@ public static class AiLevelSettings
             if (level.ToString() == stored) return level;
         return Default;
     }
+
+    // Easy, Medium, Hard and round again: the button in Settings steps through them.
+    public static AiLevel Next(AiLevel level) => level switch
+    {
+        AiLevel.Easy => AiLevel.Medium,
+        AiLevel.Medium => AiLevel.Hard,
+        _ => AiLevel.Easy,
+    };
+
+    // What the button says.
+    public static string ButtonText(AiLevel level) => "AI Difficulty:  " + level;
 }

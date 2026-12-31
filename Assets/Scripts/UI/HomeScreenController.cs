@@ -98,6 +98,8 @@ public class HomeScreenController : MonoBehaviour
     [SerializeField] private Toggle matchTimerToggle;
     [Tooltip("Steps who plays a Match through Alone, 1v1 and 2v2 (persisted via MatchRobotsSettings). Takes effect on the next Match.")]
     [SerializeField] private Button matchRobotsButton;
+    [Tooltip("Steps how well the blue AI robots play through Easy, Medium and Hard (persisted via AiLevelSettings). Takes effect on the next Match.")]
+    [SerializeField] private Button aiLevelButton;
 
     [Header("Performance")]
     [Tooltip("Checkbox for the performance readout (persisted via PerformanceStatsSettings). Puts PerfOverlay up — frame times, heat, memory — and logs them to the app's Files folder.")]
@@ -172,6 +174,7 @@ public class HomeScreenController : MonoBehaviour
         InitReverseDriveControl();
         InitMatchTimerControl();
         InitMatchRobotsControl();
+        InitAiLevelControl();
         InitPerformanceStatsControl();
         InitHomeStageControl();
         InitDriveFeelControls();
@@ -865,6 +868,21 @@ public class HomeScreenController : MonoBehaviour
         {
             MatchRobotsSettings.Robots = MatchRobotsSettings.Next(MatchRobotsSettings.Robots);
             if (label != null) label.text = MatchRobotsSettings.ButtonText(MatchRobotsSettings.Robots);
+        });
+    }
+
+    // --- AI difficulty ---
+
+    // The same, for how well blue plays. Also read by MatchLineup as the field starts.
+    private void InitAiLevelControl()
+    {
+        if (aiLevelButton == null) return;
+        TextMeshProUGUI label = aiLevelButton.GetComponentInChildren<TextMeshProUGUI>(true);
+        if (label != null) label.text = AiLevelSettings.ButtonText(AiLevelSettings.Level);
+        aiLevelButton.onClick.AddListener(() =>
+        {
+            AiLevelSettings.Level = AiLevelSettings.Next(AiLevelSettings.Level);
+            if (label != null) label.text = AiLevelSettings.ButtonText(AiLevelSettings.Level);
         });
     }
 

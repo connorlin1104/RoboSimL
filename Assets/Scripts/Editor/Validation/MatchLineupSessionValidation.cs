@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -25,6 +26,8 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 //   - A field that already has a test AI robot's spawner: that robot and the player's, no line-up.
 //   - AI Difficulty (slice 7c), on each of these: blue's robots play at the level chosen, the teammate and a test robot
 //     at their best. A level chosen during a match lands on the next field, not on the robots already out.
+//   - The AI Difficulty button (slice 7d), on the real Home screen: it says the level chosen, a tap steps it, and blue
+//     plays the next Match at the new one.
 // Each field is loaded the way the game loads it: Home's Match and Skills handlers, the field's Reset button.
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod MatchLineupSessionValidation.RunBatch [-aiPlayOut <file>]
@@ -75,7 +78,7 @@ public static class MatchLineupSessionValidation
 
     private static Vector2[] spots, stands;
 
-    // Every stage, or those named after -lineupStages (reset,1v1,alone,skills,timer,test): a quicker look at one.
+    // Every stage, or those named after -lineupStages (reset,1v1,alone,skills,timer,test,home): a quicker look at one.
     private static bool Runs(string stage)
     {
         string only = SessionState.GetString(StagesKey, "");
@@ -177,6 +180,34 @@ public static class MatchLineupSessionValidation
             foreach (object _ in Hold(SettleSeconds)) yield return null;
             FieldHolds("2v2 on a field with a test AI robot's spawner", test);
             PlaysAt("The test AI robot, with Easy chosen", AiDifficulty.Hard);
+        }
+
+        if (Runs("home"))
+        {
+            Doing = "the AI Difficulty button on Home";
+            AiLevelSettings.Level = AiLevel.Hard;
+            // Its Start is still to run, so it never asks the network for robots or messages.
+            void Offline(Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode) => typeof(HomeScreenController)
+                .GetField("uploadConfig", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(Object.FindAnyObjectByType<HomeScreenController>(), null);
+            SceneManager.sceneLoaded += Offline;
+            SceneManager.LoadScene(System.IO.Path.GetFileNameWithoutExtension(RoboSimPaths.HomeScene));
+            for (int i = 0; i < 5; i++) yield return null;
+            SceneManager.sceneLoaded -= Offline;
+            HomeScreenController home = Object.FindAnyObjectByType<HomeScreenController>();
+            Button level = Object.FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                .FirstOrDefault(b => b.name == BuildHomeScene.AiLevelButtonName);
+            Claim(home != null && level != null, "Fixture: Home, with its AI Difficulty button");
+            if (home == null || level == null) yield break;
+            TMPro.TMP_Text says = level.GetComponentInChildren<TMPro.TMP_Text>(true);
+            Claim(says.text == "AI Difficulty:  Hard", $"Home opens on the level chosen before ('{says.text}')");
+            level.onClick.Invoke();
+            Claim(says.text == "AI Difficulty:  Easy" && AiLevelSettings.Level == AiLevel.Easy,
+                $"...a tap steps it to Easy ('{says.text}', {AiLevelSettings.Level})");
+            home.OnMatchPressed();
+            foreach (object _ in NewField(at)) yield return null;
+            foreach (object _ in Hold(SettleSeconds)) yield return null;
+            FieldHolds("2v2 from Home", Names);
+            PlaysAt("Easy tapped on Home, then Match", AiDifficulty.Easy);
         }
     }
 

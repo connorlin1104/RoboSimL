@@ -49,7 +49,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - The two never do the same job. The best pair of jobs wins, and one moves over if its job is better done by the other.
   - Your red teammate keeps off a goal you are standing at.
   - A piece an opponent is about to take, or a Toggle one is at, counts half (5c).
-  - `communication` on `AiChooser`, 0 to 1, sets how well the two talk (5d). It is 1 for every robot until the difficulty menu (slice 7).
+  - `communication` on `AiChooser`, 0 to 1, sets how well the two talk (5d). AI Difficulty sets it for blue (slice 7); it is 1 for every other robot.
 - **The phone has never run more than one robot.** Slice 1f was never measured.
   - The lite field is out of the game, so every phone run is now on the full field.
 - **Known AI problems, parked** (Connor 12-26: "i think later on in the plan it will get fixed"). Each with where it gets fixed:
@@ -91,7 +91,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Slice 6 is built and through its full suite** (12-30; the AI ally working around you, see Build order). Next: Connor drives it. Slice 7 (AI Difficulty) has started, see Build order.
+- **Slice 6 is built and through its full suite** (12-30; the AI ally working around you, see Build order). Next: Connor drives it. Slice 7 (AI Difficulty) is built up to its Home button; its full suite (7e) is left.
   - Connor has not driven 6b, 6c or 6d yet. The drive is logged in `Logs/AiPlayerGuess.txt`; the guess may need tuning after it.
   - Slice 6's full suite (6e, 12-30, on `93e7a04`): 90 of 101 pass, 11 red, in one run.
     - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` (turned 113 degrees) and `AiGoalTaskSession` (pushed 1.01), 1 claim each, same numbers as in slice 5.
@@ -1879,9 +1879,9 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
         - At 0.25 it was a tile away 2.25 s after pinning (GG17 allows 3), and in the Midfield at the buzzer.
         - All 8 broken versions caught: 3 by the edit checks, 5 by the sessions.
       - Not checked: the load task picking a goal for a load it already holds. It uses the same sum, but no check watches it.
-   3. 🔨 7c: the presets, given to blue by the game (built 12-30). The levels do NOT play differently yet.
+   3. ✅ 7c: the presets, given to blue by the game (12-30). The levels do NOT play clearly differently.
       - `AiDifficulty`: the three knobs together, the three presets, and `Apply`, which takes any values (for slice 8).
-      - `AiLevelSettings`: the player's choice, kept by name, starting on Medium. No button yet (7d).
+      - `AiLevelSettings`: the player's choice, kept by name, starting on Medium.
       - `MatchLineup` gives blue the chosen preset as the field starts. A change lands on the next Match or Reset.
         - The red teammate and the Editor's test robots stay at full.
       - Every Play session runs on Hard unless it asks for another level, and puts the choice back after.
@@ -1896,8 +1896,27 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
           - All knobs at their lowest (0, 0, 0.25): 34 (0 to 76), red 45, 2 of 6. Likely weaker, but 6 matches do not prove it.
         - Nearly all the points are yellow halves, which go to whoever holds the Toggles at the buzzer. That swings a match by 50 or more.
         - Blue blocked for about 8 s in all 18 matches at the levels, so Aggression is as good as unmeasured. A parked player gives it little to block.
-      - Open, Connor's call: what makes Easy easier.
-   4. 7d: the button on Home, under Match Robots.
+      - Tried next (12-30), over 12 starts a level (6 new ones, kept in the probe). None of it is in the game:
+        - Easy's Driving down to 0.25: blue 53 on Easy, 57 on Hard. No real difference.
+        - A pause between jobs (`AiChooser.jobPause`: 4 s Easy, 1.5 s Medium, 0 Hard), with Easy's Driving at 0.25:
+          - Easy: 44 (8 to 68), red 31, 8 of 12.
+          - Medium: 41 (8 to 66), red 28, 6 of 12.
+          - Hard: 56 (8 to 88), red 23, 9 of 12.
+          - Easy and Medium play the same. Hard may be stronger, but 12 matches do not prove it.
+        - A Toggle knob (`AiToggleTask.interest`, 0 to 1: how much a Toggle is worth to it), with 0/0/0.25 for the rest:
+          - At 0: blue 13 (0 to 26), red 46, 0 of 12. Not usable: blue did no job at all in any match.
+            - Yellow only pays whoever holds its Toggle, so with none it sees nothing worth doing.
+          - At 0.1: blue 42 (0 to 81), red 38, 8 of 12. It plays normally. Not proven weaker than Hard.
+            - With nothing better on offer it still takes Toggles.
+      - Connor (12-30): leave it and move on. If it is a problem when driving, make Easy weaker then.
+        - Untried idea: Easy leaves Toggles alone for about the last 45 s.
+   4. ✅ 7d: the button on Home, under Match Robots (12-30).
+      - Settings ▸ Robot ▸ Match, "AI Difficulty:  Medium". A tap steps Easy, Medium, Hard and round again.
+      - The choice is kept. It lands on the next Match or Reset, on blue only.
+      - Built by `BuildHomeScene` (stamp v15).
+      - Checks: new ones in `HomeSceneValidation` (place, text, tap, kept), and a "home" stage in `MatchLineupSessionValidation` (51 claims).
+        - That stage opens the real Home, taps the button, presses Match, and reads blue's level on the field.
+        - All 8 broken versions caught: 7 by the edit checks, 1 by the session.
    5. 7e: the full suite.
 8. 🔨 Headless self-play runner → SPSA tuning.
 9. Autonomous (the 15 s period is built, 12-26, as driver control):

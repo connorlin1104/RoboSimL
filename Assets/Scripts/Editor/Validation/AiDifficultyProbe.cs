@@ -20,7 +20,7 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 // (all but the player's robot): two runs of the same start play much the same match and would count once.
 //
 //   Unity -batchmode -nographics -projectPath . -executeMethod AiDifficultyProbe.RunBatch [-aiPlayOut <file>]
-//         [-starts 0,1,2]          some of the starts (all: 0 to 5)
+//         [-starts 0,1,2]          some of the starts (there are 0 to 11; without it, 0 to 5)
 //         [-try 0/0/0.3,1/1/1]     these knob values (Communication/Aggression/Driving) in place of the three levels
 [InitializeOnLoad]
 public static class AiDifficultyProbe
@@ -33,6 +33,8 @@ public static class AiDifficultyProbe
     {
         new Vector3(0f, 0f, 0f), new Vector3(-1f, 1.5f, 10f), new Vector3(-1.5f, -1f, -10f),
         new Vector3(0f, 2f, -15f), new Vector3(-2f, 0f, 15f), new Vector3(-1f, -2f, 5f),
+        new Vector3(-0.5f, 1f, -5f), new Vector3(-1.5f, 2f, 0f), new Vector3(0f, -1.5f, 12f),
+        new Vector3(-2f, -1.5f, -12f), new Vector3(-1f, 0.5f, -8f), new Vector3(-0.5f, -0.5f, 8f),
     };
 
     static AiDifficultyProbe() => Register(Name, Session, () => RestoreSelectedModel(Name), 5400);
