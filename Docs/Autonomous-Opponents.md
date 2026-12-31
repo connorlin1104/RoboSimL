@@ -91,8 +91,8 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Slice 6 is built and through its full suite** (12-30; the AI ally working around you, see Build order). Next: Connor drives it. Slice 7 (AI Difficulty) is built up to its Home button; its full suite (7e) is left.
-  - Connor has not driven 6b, 6c or 6d yet. The drive is logged in `Logs/AiPlayerGuess.txt`; the guess may need tuning after it.
+- **Slice 6 is built and through its full suite** (12-30; the AI ally working around you, see Build order). Slice 7 (AI Difficulty) is done (12-31): suite 95 of 105, only the 10 expected reds. Next: Build order 12.
+  - Connor has now played with it (6 matches logged). The log is in `Logs/AiPlayerGuess.txt`; see Connor's list (12-31).
   - Slice 6's full suite (6e, 12-30, on `93e7a04`): 90 of 101 pass, 11 red, in one run.
     - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` (turned 113 degrees) and `AiGoalTaskSession` (pushed 1.01), 1 claim each, same numbers as in slice 5.
     - `AiTwoVsTwoSession`, 1 of 24: Blue 1 and the red ally lost their preloads. Run again 3 times: passed, 3 of 3.
@@ -116,7 +116,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
   - Everything: `Tools/validate-all.sh`, 105 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
-  - Expected reds (12-30): 10, and 2 that come and go.
+  - Expected reds (12-31): 10, and 2 that come and go.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
     - 2 AI sessions, listed above: AiBlockTask, AiGoalTask.
     - Come and go: AiChooser (turns on the start), AiTwoVsTwo (a lost preload, by chance; run it again).
@@ -1394,7 +1394,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
-  - The autonomous period is built (12-26), as driver control. 🔨 The Autonomous Bonus (12) and real autonomous routines (the autonomous planner, below).
+  - The autonomous period is built (12-26), as driver control. 🔨 The Autonomous Bonus (12 points, Build order 12) and real autonomous routines (the autonomous planner, below).
   - 🔨 The match loaders still guess their side from the transform (`MatchLoaderController.AllianceSign`). `RobotAlliance` does not reach them.
   - 🔨 Conduct rules: protected alliance goals (SG9), the possession limit (SG6). Nothing enforces them on a player.
     - The AI keeps SG9 itself: `AiGoalValue.MayScoreOn` (3b). SG6: Connor, 12-09, "2 is fine", which is all v3 holds.
@@ -1429,8 +1429,59 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - match load (`AiLoadTask`);
     - wait.
   - The player's controls are off while it runs, as in the 3 s pause (`MatchClock.Hold`). It drives through `SetManualInput` and the actuators, as the AI does.
-  - The AI's own autonomous routines are then written with it. The Autonomous Bonus (12) waits for it.
+  - The AI's own autonomous routines are then written with it. The Autonomous Bonus no longer waits for it (Build order 12).
   - Open for Connor: where the blocks are edited, and whether a plan is saved per robot.
+
+## 🔨 Connor's list (12-31) — nothing here is built
+From Connor's test matches (12-30). The numbers are Build order steps.
+- **Order** (Connor 12-31): 12, 13, 14, then 8. After that 9, 15, 10, 11 (suggested).
+  - Slice 8 tunes the AI to how fast the robots are, where they start and what scores. Changing those after it means tuning again.
+- **Checks** (Connor 12-31): each step runs only its own checks. The full suite runs once, at the end of 14, for 12 to 14 together.
+- **12. Match rules and starts**
+  - Autonomous Bonus: when the autonomous period ends, the alliance with the higher score gets 12. A tie gives 6 each.
+    - It no longer waits for the planner (slice 9). It needs its own line on the final score.
+    - Skills has no autonomous period, so no bonus.
+  - Starting direction: in matches and Skills, start turned 180 degrees from now.
+    - Today: `RobotSpawner.spawnEuler`, 0 in SampleScene. `MatchLineup.Plan` gives the teammate the same and blue the opposite.
+    - Check the preload still lands yellow up, and that the AI's first move still works.
+    - All robots turn, the AI ones too (Connor 12-31).
+  - Starting spots: every robot touches a wall, and each is in its own quadrant (the white lines are the edges).
+    - The quadrants are triangles: the lines run corner to corner through the middle (0, 5.9), one wall each (`FieldLayout.Quadrants`).
+    - Today you (16.0, 7.9) and the teammate (13.0, 15.4) are both in the West triangle, and it stands 3 in from the wall.
+    - Connor (12-31): the teammate stays on your right, but against a wall and in the other quadrant.
+    - So it goes in the South triangle, against the wall on your right (+Z). It has to clear the Load Zone and the Toggle there.
+    - Check that your own robot touches its wall too.
+    - Blue is the mirror of red, so fixing red's two fixes all four.
+  - Tab restarts the match, the same as the Reset button.
+    - R is already Match Load. Make it an action in `RobotControls.inputactions`, so keybinds (10) can change it.
+- **13. Robot speeds closer to real life**: "the motions for everything is just slow"
+  - Measure first: seconds up and down, loaded and empty, and the drive's top speed and time to reach it.
+  - Cascade: down should be faster than up, because gravity helps.
+    - Today one number, `CascadeLift.raiseSeconds` (1 on v2 and v3), sets both ways.
+    - No new saved field on robot scripts (the bundle pin), so the down speed is a rule in code, such as a share of `raiseSeconds`.
+    - Keep the stall behaviour: a lift coming down on a stack must still stop there, not push through.
+    - The AI lowers onto goals too, so rerun its scoring checks.
+  - v2's chain bar arm: much faster. `Max Rpm` on the `ClawArm` part's Motor Actuator, 30 today.
+  - Drivetrain: too slow. v2 only, and only its top speed (Connor 12-31).
+    - A real 44 W drive would be slow, but it is "just really boring to drive". Fun wins over real here.
+    - `maxWheelRpm` on v2's prefab, 240 today (v1 300, v3 450). Connor picks the value by driving it. Read the drivetrain notes in memory first: several ideas were already measured out.
+  - Then go through the other mechanisms the same way.
+- **14. Better AI decisions**: "the robots could definitely be better"
+  - Seen: a robot with a pin went to score, stopped, backed up, turned, and went back to score the same pin. About 20 s in all.
+    - The log of those matches has the teammate on one `GoalRedSouth` pin for 18 s and 16 s. It does not say why, or whether either is the one Connor saw.
+    - Find the cause first: a missed line-up, a new choice of goal, or getting out of someone's way.
+  - Found in the same log: the teammate spent about 79% of its time on Toggles and 9% on goals. It took 63 Toggle jobs and 9 goal jobs.
+    - It went round the same four Toggles all match. Blue turning them back is the likely reason, not checked.
+    - Worth fixing before strategy. It may also be why Easy and Hard feel the same.
+  - Strategy, so they can plan ahead: Connor will describe it later.
+- **15. UI fixes**, after the AI work
+  - Settings buttons: Connor does not like the dark blue on blue, or that type of button. Needs a new look, not just a new colour.
+    - Show Connor 2 or 3 designs as pictures before building one. They are made by `BuildHomeScene` (`NeutralColor` on `PanelColor`).
+  - Final score popup: a better design. Today it is one block of text in a dark box (`MatchHud.Final`).
+    - Leave room for the Autonomous Bonus line. It also cannot be closed today, only Reset.
+- `Logs/AiPlayerGuess.txt` holds 6 matches from 12-30. The guess named a likely target in 458 of 1,372 looks (one every half second).
+  - Connor (12-31): mainly scoring on goals by match loading. In the last match Connor only watched, so leave it out.
+  - Compare the guess with that before tuning it (in 14).
 
 ## What already exists (use it, don't rebuild it)
 - Drive: `RobotMotorController.SetManualInput(throttle, turn)` (`Assets/Scripts/Drivetrain/RobotMotorController.cs:1441` as of 11-30).
@@ -1849,7 +1900,7 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - Checks: 12 new edit checks (`AiChooserValidation`), the new session `AiAllySession.RunBatchWord` (9 claims), and the plate held against its real job at every step of `RunBatchMatch`.
         - Broken on purpose: 11 ways, all caught.
    5. ✅ 6e: the full suite (12-30), 90 of 101, nothing new red. See "Where we are".
-7. **Slice 7 — AI Difficulty: Easy, Medium, Hard.** Started 12-30.
+7. ✅ **Slice 7 — AI Difficulty: Easy, Medium, Hard.** Done 12-31.
    - Connor's choices (12-30): see "Other knobs" above. Starting values, to be measured in 7c:
      - Easy: Communication 0, Aggression 0, Driving 0.5.
      - Medium: 0.5, 0.5, 0.75.
@@ -1917,13 +1968,21 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - Checks: new ones in `HomeSceneValidation` (place, text, tap, kept), and a "home" stage in `MatchLineupSessionValidation` (51 claims).
         - That stage opens the real Home, taps the button, presses Match, and reads blue's level on the field.
         - All 8 broken versions caught: 7 by the edit checks, 1 by the session.
-   5. 7e: the full suite.
-8. 🔨 Headless self-play runner → SPSA tuning.
+      - Connor's test matches (12-30, Connor on v3, 2v2, all won by red):
+        - Easy: 163 to 26, and 98 to 46. Hard: 91 to 56, and 113 to 86.
+        - "Everything worked well", but "i couldn't really tell" Easy from Hard. Blue did score more on Hard; 2 matches each prove nothing.
+   5. ✅ 7e: the full suite (12-31, on `be504a5`): 95 of 105 pass. The 10 reds are the 10 expected ones, nothing new.
+      - The two that come and go, `AiChooserSession` and `AiTwoVsTwoSession`, both passed.
+8. 🔨 Headless self-play runner → SPSA tuning. Best after 12, 13 and 14 (see Connor's list, "Order").
 9. Autonomous (the 15 s period is built, 12-26, as driver control):
    1. The autonomous planner: block-coded routines from the AI's skills.
-   2. The AI's own routines, written with the planner, and the Autonomous Bonus (12).
+   2. The AI's own routines, written with the planner.
 10. Keybinds, on Home's Controls tab (see STILL TO BUILD). It can move earlier: it needs nothing from the AI.
 11. Macros, each played by a keybind.
+12. 🔨 Match rules and starts (Connor's list, 12-31).
+13. 🔨 Robot speeds closer to real life (Connor's list, 12-31).
+14. 🔨 Better AI decisions, then strategy (Connor's list, 12-31).
+15. 🔨 UI fixes, after the AI work (Connor's list, 12-31).
 
 ## Rules
 - Drive through `SetManualInput` and the actuators — the same path a player uses.
