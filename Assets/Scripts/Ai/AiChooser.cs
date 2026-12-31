@@ -197,7 +197,7 @@ public class AiChooser : MonoBehaviour
     private const int LogLength = 200;
     public const int BlockTask = 3;         // its index in TaskNames: asked every lookEvery, and never too long to start near the end
     private const float RetryEvery = 1f;    // seconds between drives into the Midfield when one ended outside it
-    private const float FarFromTheEnd = 30f;    // seconds: longer than any drive to the Midfield (a full field's ~80 units at 6 u/s is 13)
+    private const float FarFromTheEnd = 30f;    // seconds: longer than any drive to the Midfield (a full field's ~80 units at 6 u/s is 13, and 19 at the least drivingSkill)
 
     private AiDriver driver;
     private FieldLayout layout;
@@ -819,7 +819,7 @@ public class AiChooser : MonoBehaviour
         if (Time.time - parkRouteAt >= lookEvery)
         {
             parkRouteAt = Time.time;
-            parkRouteSeconds = RouteUnits(ParkSpotFor(layout.Centre, driver.Position, parkDepth)) / Mathf.Max(routeSpeed, 0.1f);
+            parkRouteSeconds = RouteUnits(ParkSpotFor(layout.Centre, driver.Position, parkDepth)) / Mathf.Max(driver.RouteSpeed(routeSpeed), 0.1f);
         }
         parkSeconds = parkRouteSeconds;
         CountMidfield(out int oursIn, out int theirsIn, out _);

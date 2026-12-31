@@ -623,7 +623,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
             if (!allowed[j] || IsLeftAlone(goals[j]) || !Goes(heldLands, stacks[j])) continue;
             int net = AiGoalValue.OfAdding(stacks[j], heldLands, owners[j], us).Net;
             if (Taken(goals[j])) { taken |= net > 0; continue; }
-            float seconds = Cost(fromRobot, Flat(FieldLayout.PositionOf(goals[j]))) / Mathf.Max(routeSpeed, 0.1f) + scoreSeconds;
+            float seconds = Cost(fromRobot, Flat(FieldLayout.PositionOf(goals[j]))) / Mathf.Max(driver.RouteSpeed(routeSpeed), 0.1f) + scoreSeconds;
             float rate = net * (1f - MissesOf(heldLands, stacks[j])) * (1f - PlayersChance(goals[j])) / Mathf.Max(seconds, 0.1f);
             if (goals[j] == Goal && net > 0) { best = j; bestNet = net; break; }
             if (best < 0 || rate > bestRate) { best = j; bestRate = rate; bestNet = net; }
@@ -712,7 +712,7 @@ public class AiLoadTask : MonoBehaviour, AiChooser.ITask
                 if (!allowed[j]) continue;
                 float toGoal = grid != null && j < fromGoal.Count && fromGoal[j].Length > 0
                     ? grid.CostTo(fromGoal[j], spot) : (spot - Flat(FieldLayout.PositionOf(goals[j]))).magnitude;
-                float seconds = (toLoader + toGoal) / Mathf.Max(routeSpeed, 0.1f) + loadSeconds + scoreSeconds;
+                float seconds = (toLoader + toGoal) / Mathf.Max(driver.RouteSpeed(routeSpeed), 0.1f) + loadSeconds + scoreSeconds;
                 for (int k = 0; k < Candidates.Length; k++)
                 {
                     if (!MatchLoadSupply.Allows(loader.Alliance, Candidates[k])) { ranOut = true; continue; }

@@ -364,6 +364,22 @@ public static class AiNavigationValidation
                 $"{left} units from the end the robot is allowed {limit:F2} units/s, which at {settings.approachDecel} units/s^2 stops in {limit * limit / (2f * settings.approachDecel):F2}");
             previous = limit;
         }
+        // Driving skill caps a route, and only a route: a Reach (lining up, pushing, backing off) is as fast as ever.
+        Hold(Mathf.Abs(AiPurePursuit.SpeedLimit(route, 2f, settings, drive, 0.5f) - cruise * 0.5f) < 1e-3f,
+            "capped at half, the robot should be allowed half its full speed on an open stretch");
+        var on = new AiPurePursuit.Pose { position = start + along * 5f, forward = along, speed = 5f };
+        var gone = new AiPurePursuit.Progress { along = 5f };
+        float full = AiPurePursuit.Step(route, on, ref gone, settings, drive).throttle;
+        float half = AiPurePursuit.Step(route, on, ref gone, settings, drive, 0.5f).throttle;
+        Hold(full > 0.99f && Mathf.Abs(half - 0.5f) < 1e-3f, $"on an open stretch the throttle should be full, and half capped at half ({full:F2}, {half:F2})");
+        Hold(AiDriver.RouteShare(1f) == 1f && AiDriver.RouteShare(2f) == 1f, "at full driving skill a trip should be reckoned exactly as before");
+        Hold(AiDriver.RouteShare(0f) == AiDriver.RouteShare(AiDriver.LeastSkill) && AiDriver.RouteShare(0f) > 0.5f,
+            $"below the least driving skill it should be reckoned at the least ({AiDriver.RouteShare(0f):F2})");
+        // The trips measured 12-30: seconds at each skill against 18.5 at full.
+        foreach ((float skill, float took) in new[] { (0.75f, 20.1f), (0.5f, 20.3f), (0.35f, 23f), (0.25f, 26.9f) })
+            Hold(Mathf.Abs(AiDriver.RouteShare(skill) - 18.5f / took) < 0.05f,
+                $"at driving skill {skill} a trip should be reckoned at {18.5f / took:F2} of the speed, as measured; it is {AiDriver.RouteShare(skill):F2}");
+
         // And a corner is slowed for like the end is, by how sharp it is.
         Vector2 corner = start + along * 15f;
         float At(float degrees) => AiPurePursuit.SpeedLimit(

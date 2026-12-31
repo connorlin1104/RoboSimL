@@ -108,6 +108,14 @@ public static class AiAggressionSessionValidation
             $"at 0.5 the same block is worth half, in the same seconds ({half} against {full})");
         Claim(!none.Any && waysAtNone == 0, $"at 0 there is no block to offer, and no way to share out ({none}, {waysAtNone} ways)");
 
+        // Driving skill (slice 7b): a slower drive there is allowed for.
+        blocker.Driver.drivingSkill = AiDriver.LeastSkill;
+        AiChooser.Offer slow = At(task, 1f);
+        blocker.Driver.drivingSkill = 1f;
+        float drive = full.Seconds - task.blockSeconds;
+        Claim(drive > 0.5f && Mathf.Abs(slow.Seconds - task.blockSeconds - drive / AiDriver.RouteShare(AiDriver.LeastSkill)) < 0.01f,
+            $"at the least driving skill the drive to the block is reckoned longer ({drive:F2} s, then {slow.Seconds - task.blockSeconds:F2})");
+
         // --- 2. Never ---------------------------------------------------------------------------
         Doing = "never";
         task.aggression = 0f;

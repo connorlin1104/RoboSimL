@@ -114,7 +114,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
-  - Everything: `Tools/validate-all.sh`, 102 entries, a few hours.
+  - Everything: `Tools/validate-all.sh`, 104 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
   - Expected reds (12-30): 10, and 2 that come and go.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
@@ -1515,12 +1515,12 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 
 ## Other knobs — slice 7
 - Connor's choices (12-30):
-  - Three knobs: Communication (built, 5d), Aggression (built, 7a) and Driving skill (7b).
+  - Three knobs: Communication (built, 5d), Aggression (built, 7a) and Driving skill (built, 7b).
   - Players see presets only: Easy, Medium, Hard, starting on Medium. No Custom. The knobs stay in the Inspector and in code.
   - Only blue changes. The red teammate always plays its best.
   - The button goes on Settings ▸ Robot ▸ Match, right under Match Robots.
 - Aggression: how much a block is worth to it.
-- Driving skill: a speed cap on routes.
+- Driving skill: a speed cap on routes. Milder than it sounds: at 0.5 trips take about 10% longer (see 7b).
 - Cut:
   - Reaction time (how stale its view is).
   - Ally awareness: the teammate always reads you fully.
@@ -1864,7 +1864,21 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - Checks: 3 new in `AiBlockTaskValidation` (91), and the new session `AiAggressionSessionValidation` (14 claims).
         - All 8 broken versions caught: 3 by the edit checks, 5 by the session.
       - Not known: how often a robot at 0.5 picks a block in a real match. 7c measures the presets.
-   2. 7b: the Driving knob, a speed cap on routes only.
+   2. ✅ 7b: the Driving knob (12-30).
+      - `AiDriver.drivingSkill`, 0.25 to 1, default 1: the part of full speed it drives its routes at.
+        - Lining up, pushing and backing off (`Reach`) are not slowed.
+        - Set below 0.25 in code, it drives as at 0.25.
+      - Measured first, the same 7 trips over the full field:
+        - At 1: 18.5 s. At 0.75: 20.1. At 0.5: 20.3. At 0.35: 23.0. At 0.25: 26.9.
+        - So the starting value for Easy, 0.5, is only about 10% slower: most of a trip is turning, setting off and braking.
+        - 7c shows whether that is enough. The number to change is Easy's Driving, down to 0.25 (45% slower).
+      - The tasks allow for it: every price of a drive, and when to set off for the Midfield, use `AiDriver.RouteSpeed`.
+        - It is set from those trips. At 1 the sums are exactly what they were.
+      - Every AI robot is still at 1, so nothing plays differently yet.
+      - Checks: new ones in `AiNavigationValidation`, the new session `AiDrivingSessionValidation` (17 claims), one claim in `AiAggressionSessionValidation` (15), and `AiPinSessionValidation.RunBatchSlow` (8 claims).
+        - At 0.25 it was a tile away 2.25 s after pinning (GG17 allows 3), and in the Midfield at the buzzer.
+        - All 8 broken versions caught: 3 by the edit checks, 5 by the sessions.
+      - Not checked: the load task picking a goal for a load it already holds. It uses the same sum, but no check watches it.
    3. 7c: the presets, given to blue by the game, and matches at each to compare them.
    4. 7d: the button on Home, under Match Robots.
    5. 7e: the full suite.

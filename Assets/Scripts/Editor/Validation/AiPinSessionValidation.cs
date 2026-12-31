@@ -37,16 +37,27 @@ public static class AiPinSessionValidation
     private const float ThreeCount = 3f;
     private const float AgainWithin = 30f;      // seconds after backing off for the second pin
 
-    static AiPinSessionValidation() => Register(Name, Session, () => RestoreSelectedModel(Name), 1500);
+    private const string SlowName = "AiPinSessionValidation slow driver";
 
-    public static void RunBatch()
+    static AiPinSessionValidation()
     {
-        AiRobotSpawner blue = StartAiSession(Name);
-        BlockPlay.AddAttacker(blue, TargetHost, TargetSpawn);
-        Begin(Name);
+        Register(Name, () => Session(1f), () => RestoreSelectedModel(Name), 1500);
+        Register(SlowName, () => Session(AiDriver.LeastSkill), () => RestoreSelectedModel(SlowName), 1500);
     }
 
-    private static IEnumerator Session()
+    public static void RunBatch() => Start(Name);
+
+    // The same with the least driving skill (slice 7b): slow on its routes, it must still be away inside the 3-count.
+    public static void RunBatchSlow() => Start(SlowName);
+
+    private static void Start(string name)
+    {
+        AiRobotSpawner blue = StartAiSession(name);
+        BlockPlay.AddAttacker(blue, TargetHost, TargetSpawn);
+        Begin(name);
+    }
+
+    private static IEnumerator Session(float drivingSkill)
     {
         KeepTheGameRunning();
         Doing = "settling";
@@ -68,6 +79,7 @@ public static class AiPinSessionValidation
         Claim(blue != null && red != null && player != null && task != null, "found the blue pinner and its block task, the red robot and the player's robot");
         if (blue == null || red == null || player == null || task == null) yield break;
         var pinner = new BlockPlay.Bot("pinner", blue);
+        pinner.Driver.drivingSkill = drivingSkill;
         var target = new BlockPlay.Bot("target", red);
         foreach (object _ in BlockPlay.Place(target, TargetAt, Vector2.right)) yield return null;
         RobotSpawner.TryGetFieldInterior(out _, out _, out float minZ, out _);

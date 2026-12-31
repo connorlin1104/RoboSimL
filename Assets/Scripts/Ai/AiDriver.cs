@@ -74,6 +74,11 @@ public class AiDriver : MonoBehaviour
     [Tooltip("How the robot follows its route: speed cap, braking, lookahead, cornering.")]
     public AiPurePursuit.Settings follow = new AiPurePursuit.Settings();
 
+    [Tooltip("Driving skill: the part of full speed it drives its routes at, for AI Difficulty. 1 = flat out. Lining up, " +
+             "pushing and backing off are not slowed.")]
+    [Range(LeastSkill, 1f)] public float drivingSkill = 1f;
+    public const float LeastSkill = 0.25f;
+
     [Header("Finding the route")]
     [Tooltip("Plan a route round the goals, the walls and the loose pieces. OFF drives a straight " +
              "line at the destination through whatever is in the way — for tests that need to show " +
@@ -437,6 +442,23 @@ public class AiDriver : MonoBehaviour
         }
     }
 
+    // drivingSkill as it is used: never so little that it would hardly move.
+    private float Skill => Mathf.Clamp(drivingSkill, LeastSkill, 1f);
+
+    // The average speed to reckon a route at, given what a robot at full skill averages: what every task prices a drive with.
+    public float RouteSpeed(float atFull) => atFull * RouteShare(drivingSkill);
+
+    // How much of its average speed a robot keeps with its routes capped at `skill`. Far more than the cap: most of a
+    // trip is turning, setting off and braking, which the cap does not touch. Measured on seven trips over the full
+    // field, 12-30: 18.5 s at 1, 20.1 at 0.75, 20.3 at 0.5, 23.0 at 0.35 and 26.9 at 0.25. Straight lines between.
+    public static float RouteShare(float skill)
+    {
+        skill = Mathf.Clamp(skill, LeastSkill, 1f);
+        return skill >= 0.5f ? Mathf.Lerp(ShareAtHalf, 1f, (skill - 0.5f) / 0.5f)
+                             : Mathf.Lerp(ShareAtLeast, ShareAtHalf, (skill - LeastSkill) / (0.5f - LeastSkill));
+    }
+    private const float ShareAtHalf = 0.91f, ShareAtLeast = 0.69f;
+
     // --- Planning -------------------------------------------------------------------------------
 
     private bool Plan()
@@ -620,13 +642,13 @@ public class AiDriver : MonoBehaviour
                 BackingOff = false;
                 GotSomewhere(pose.position);
                 if (!Plan()) return;
-                command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
+                command = AiPurePursuit.Step(route, pose, ref progress, follow, drive, Skill);
             }
         }
         else
         {
             bool wasPivoting = progress.pivoting;
-            command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
+            command = AiPurePursuit.Step(route, pose, ref progress, follow, drive, Skill);
 
             // Off the route, with a route that no longer starts where the robot is. Two ways there:
             // shoved or slid a long way wide of it, when the way back may not be a straight line any
@@ -639,7 +661,7 @@ public class AiDriver : MonoBehaviour
             if (!command.arrived && (farOff || turnedOff || robotOnIt))
             {
                 if (!Plan()) return;
-                command = AiPurePursuit.Step(route, pose, ref progress, follow, drive);
+                command = AiPurePursuit.Step(route, pose, ref progress, follow, drive, Skill);
             }
 
             if (!command.arrived && (IsStuck(pose.position) || BlocksTheWayOut()))

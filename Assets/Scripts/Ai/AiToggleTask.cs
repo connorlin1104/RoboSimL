@@ -513,7 +513,7 @@ public class AiToggleTask : MonoBehaviour, AiChooser.ITask
             {
                 Net = value.Net,
                 Strikes = strikes,
-                Seconds = units / Mathf.Max(routeSpeed, 0.1f) + lineUpSeconds + strikes * strikeSeconds,
+                Seconds = units / Mathf.Max(driver.RouteSpeed(routeSpeed), 0.1f) + lineUpSeconds + strikes * strikeSeconds,
                 LeftAlone = IsLeftAlone(q.Toggle),
                 Less = chooser != null ? AiChooser.Both(chooser.LessForToggle(middle), chooser.PlayersChance(q.Toggle)) : 0f,
             });

@@ -1094,7 +1094,7 @@ public class AiGoalTask : MonoBehaviour, AiChooser.ITask
 
     private float Cost(Vector2 to) => grid != null ? grid.CostTo(fromRobot, to) : (to - driver.Position).magnitude;
 
-    private float Seconds(float routeCost) => routeCost / Mathf.Max(routeSpeed, 0.1f);
+    private float Seconds(float routeCost) => routeCost / Mathf.Max(driver.RouteSpeed(routeSpeed), 0.1f);
 
     private bool SolidBounds(Rigidbody rb, out Bounds bounds)
     {

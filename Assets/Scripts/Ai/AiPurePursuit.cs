@@ -336,10 +336,11 @@ public static class AiPurePursuit
     }
 
     // The fastest the robot may be going `along` the route: slow enough to stop by the end, and to
-    // be down to each corner's speed by the time it gets there.
-    public static float SpeedLimit(IReadOnlyList<Vector2> path, float along, Settings s, in Drive drive)
+    // be down to each corner's speed by the time it gets there. `cap` is the part of full speed this
+    // robot drives its routes at (AiDriver.drivingSkill); a Reach has no such cap.
+    public static float SpeedLimit(IReadOnlyList<Vector2> path, float along, Settings s, in Drive drive, float cap = 1f)
     {
-        float limit = s.maxThrottle * drive.topSpeed;
+        float limit = s.maxThrottle * cap * drive.topSpeed;
         float at = 0f;
         for (int i = 1; i < path.Count; i++)
         {
@@ -358,7 +359,7 @@ public static class AiPurePursuit
 
     // --- One step -------------------------------------------------------------------------------
 
-    public static Command Step(IReadOnlyList<Vector2> path, in Pose pose, ref Progress progress, Settings s, in Drive drive)
+    public static Command Step(IReadOnlyList<Vector2> path, in Pose pose, ref Progress progress, Settings s, in Drive drive, float cap = 1f)
     {
         var command = new Command();
         if (path == null || path.Count == 0 || drive.topSpeed <= 0f)
@@ -421,15 +422,15 @@ public static class AiPurePursuit
         float curvature = 2f * side / (distance * distance);
 
         float limit = past
-            ? Mathf.Min(s.maxThrottle * drive.topSpeed, Mathf.Sqrt(2f * s.approachDecel * endDistance))
-            : SpeedLimit(path, progress.along, s, drive);
+            ? Mathf.Min(s.maxThrottle * cap * drive.topSpeed, Mathf.Sqrt(2f * s.approachDecel * endDistance))
+            : SpeedLimit(path, progress.along, s, drive, cap);
         // No faster than the tyres can hold this arc.
         if (Mathf.Abs(curvature) > 1e-4f && drive.lateralGrip > 0f)
             limit = Mathf.Min(limit, Mathf.Sqrt(drive.lateralGrip / Mathf.Abs(curvature)));
         command.speedLimit = limit;
 
         float throttle = Mathf.Min(limit / drive.topSpeed, ThrottleFor(curvature, drive));
-        throttle = Mathf.Clamp(Mathf.Max(throttle, s.crawlThrottle), 0f, s.maxThrottle);
+        throttle = Mathf.Clamp(Mathf.Max(throttle, s.crawlThrottle), 0f, s.maxThrottle * cap);
 
         // The turn for that arc, plus a top-up for however far the robot's yaw is short of it. The
         // rate asked for goes with whichever is faster, the speed commanded or the speed it is doing.

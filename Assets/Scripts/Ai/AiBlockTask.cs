@@ -817,7 +817,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         }
         if (TooLate(o.Middle, goalAt[goal], spot)) { not = $"is too near {goals[goal].name} to get between"; return -1; }
 
-        float seconds = Cost(spot) / Mathf.Max(routeSpeed, 0.1f) + blockSeconds;
+        float seconds = Cost(spot) / Mathf.Max(driver.RouteSpeed(routeSpeed), 0.1f) + blockSeconds;
         option = new Option { Worth = worth[goal], Seconds = seconds, Odds = OddsAt(blockOdds, aggression) };
         return goal;
     }
