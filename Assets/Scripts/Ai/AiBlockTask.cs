@@ -148,6 +148,9 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     public float blockSeconds = 10f;
     [Tooltip("How often a block stops the score, 0 to 1, for what it is worth.")]
     [Range(0f, 1f)] public float blockOdds = 0.5f;
+    [Tooltip("Difficulty: how keen it is to block, 0 to 1. 1: a block counts for all it is worth; 0: it never blocks. " +
+             "Separate from blockOdds, which is for tuning. Pinning and following on purpose take no notice of it.")]
+    [Range(0f, 1f)] public float aggression = 1f;
 
     [Header("The rules")]
     [Tooltip("GG17 allows a 3-count, and the count runs until the robots are a tile apart: it backs off after this many seconds " +
@@ -226,11 +229,14 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     {
         public int Worth;           // what it would add for them, theirs and ours together
         public float Seconds;       // to get to the guard spot, plus blockSeconds
-        public float Odds;          // how often a block stops it
+        public float Odds;          // how often a block stops it, times how keen it is to block (OddsAt)
         public float Rate => Seconds > 0f ? Worth * Odds / Seconds : 0f;
     }
 
     // --- Pure arithmetic (AiBlockTaskValidation checks these) -------------------------------------
+
+    // What `blockOdds` counts for at `aggression`: all of it at 1, nothing at 0.
+    public static float OddsAt(float blockOdds, float aggression) => blockOdds * Mathf.Clamp01(aggression);
 
     // How much farther a goal off an opponent's way counts: square to its way 1 + OffHeading times as far,
     // straight behind it 1 + 2 OffHeading.
@@ -767,6 +773,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
     {
         option = default;
         not = "";
+        if (aggression <= 0f) { not = "is left alone: this robot does not block (Aggression 0)"; return -1; }
         if (leftAlone.TryGetValue(o.Robot, out float until) && Time.time < until) { not = "was too far on its way lately"; return -1; }
         Carried(o, carried);
         if (carried.Count == 0) { not = "is carrying nothing"; return -1; }
@@ -811,7 +818,7 @@ public class AiBlockTask : MonoBehaviour, AiChooser.ITask
         if (TooLate(o.Middle, goalAt[goal], spot)) { not = $"is too near {goals[goal].name} to get between"; return -1; }
 
         float seconds = Cost(spot) / Mathf.Max(routeSpeed, 0.1f) + blockSeconds;
-        option = new Option { Worth = worth[goal], Seconds = seconds, Odds = blockOdds };
+        option = new Option { Worth = worth[goal], Seconds = seconds, Odds = OddsAt(blockOdds, aggression) };
         return goal;
     }
 

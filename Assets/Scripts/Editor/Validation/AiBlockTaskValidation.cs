@@ -38,7 +38,7 @@ using HoldCount = AiBlockTask.HoldCount;
 //                it; with a wall along its side, in the open, or a third of a unit off the wall, it is not.
 //   - Pushed:    AiBlockTask.PushMeetsFixed (following on purpose) against the same walls: side first into a wall,
 //                square or 45 degrees off, counts; pushed along it, or a third of a unit off it, does not.
-//   - Choice:    Option.Rate, worth times odds over seconds.
+//   - Choice:    Option.Rate, worth times odds over seconds; and OddsAt, the odds scaled by Aggression.
 //   - Wiring:    every AI robot gets a block task, off; the test spawner can be told to block; the task
 //                moves the robot only through AiDriver.
 //
@@ -283,6 +283,14 @@ public static class AiBlockTaskValidation
             $"Choice: worth times odds over seconds: 10 in 12 s at even odds {a.Rate:F3}, 5 in 4 s {b.Rate:F3}, the second better");
         checks.That(none.Rate == 0f, $"Choice: no seconds is worth nothing a second, not infinity ({none.Rate})");
         table.Append($"\n  10 in 12 s: {a.Rate:F3}/s; 5 in 4 s: {b.Rate:F3}/s");
+
+        // At 1 the very same number, not a near one: Hard is the AI as it was before the knob.
+        float full = AiBlockTask.OddsAt(0.3f, 1f), half = AiBlockTask.OddsAt(0.3f, 0.5f), none0 = AiBlockTask.OddsAt(0.3f, 0f);
+        checks.That(full == 0.3f && Near(half, 0.15f) && none0 == 0f,
+            $"Choice: odds of 0.3 should count 0.3 at Aggression 1, 0.15 at 0.5 and 0 at 0 ({full}, {half}, {none0})");
+        checks.That(AiBlockTask.OddsAt(0.3f, 2f) == 0.3f && AiBlockTask.OddsAt(0.3f, -1f) == 0f,
+            "Choice: an Aggression past either end should count as that end");
+        table.Append($"\n  odds 0.3 at Aggression 1, 0.5, 0: {full}, {half}, {none0}");
     }
 
     // ---- Scenes: the goals it may guard, and the Load Zones -------------------------------------
@@ -406,6 +414,8 @@ public static class AiBlockTaskValidation
             AiBlockTask task = robot.GetComponent<AiBlockTask>();
             checks.That(task != null && task.State == AiBlockTask.TaskState.Off,
                 $"an AI robot should get a block task, off until told to play ({(task == null ? "none" : task.State.ToString())})");
+            checks.That(task != null && task.aggression == 1f,
+                $"an AI robot should start with Aggression at 1, all of it ({(task == null ? "no task" : task.aggression.ToString())})");
         }
         finally { Object.DestroyImmediate(robot); }
 

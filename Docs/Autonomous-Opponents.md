@@ -91,7 +91,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Slice 6 is built and through its full suite** (12-30; the AI ally working around you, see Build order). Next: Connor drives it, then slice 7.
+- **Slice 6 is built and through its full suite** (12-30; the AI ally working around you, see Build order). Next: Connor drives it. Slice 7 (AI Difficulty) has started, see Build order.
   - Connor has not driven 6b, 6c or 6d yet. The drive is logged in `Logs/AiPlayerGuess.txt`; the guess may need tuning after it.
   - Slice 6's full suite (6e, 12-30, on `93e7a04`): 90 of 101 pass, 11 red, in one run.
     - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` (turned 113 degrees) and `AiGoalTaskSession` (pushed 1.01), 1 claim each, same numbers as in slice 5.
@@ -114,7 +114,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - Match Robots is a choice, Alone / 1v1 / 2v2, next to Match Timer, starting on 2v2.
     - The AI robots are there with Match Timer off too.
 - How to check the AI code (headless; quit the editor first, or the run silently does nothing):
-  - Everything: `Tools/validate-all.sh`, 101 entries, a few hours.
+  - Everything: `Tools/validate-all.sh`, 102 entries, a few hours.
     - Names filter it: `Tools/validate-all.sh Ai`, `Tools/validate-all.sh Session` (every Play session), `Tools/validate-all.sh Match`.
   - Expected reds (12-30): 10, and 2 that come and go.
     - The 8 old ones: GoalEntrapment, MeshRobot, ModelStore, MovingTurn, PaintedTape, RobotPhysics, TipOver, WheelTyre.
@@ -1513,13 +1513,18 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - Built in 5d. The default is 1.
 - Medium's guess from watching has the same trap as the ally's: a robot driving round something looks as if it heads somewhere else.
 
-## Other knobs (proposed — to cut or keep)
-- Aggression: blocking weight.
-- Reaction time: how stale its view is.
-- Driving skill: speed cap, path sloppiness.
-- Ally awareness: how well the ally reads the human.
-- Presets Easy/Medium/Hard fill in all the knobs; Custom shows them.
-  - Open question: are raw knobs shown to players, or only presets?
+## Other knobs — slice 7
+- Connor's choices (12-30):
+  - Three knobs: Communication (built, 5d), Aggression (built, 7a) and Driving skill (7b).
+  - Players see presets only: Easy, Medium, Hard, starting on Medium. No Custom. The knobs stay in the Inspector and in code.
+  - Only blue changes. The red teammate always plays its best.
+  - The button goes on Settings ▸ Robot ▸ Match, right under Match Robots.
+- Aggression: how much a block is worth to it.
+- Driving skill: a speed cap on routes.
+- Cut:
+  - Reaction time (how stale its view is).
+  - Ally awareness: the teammate always reads you fully.
+  - Sloppier paths.
 - Numbers that already exist, on each AI robot's components in the Inspector. They are weights for Layer 4, not difficulty knobs:
   - `AiToggleTask`: `earlyShare` 0.2 of a Toggle's points until `lateFrom` 50 s left, all of it from `fullFrom` 30 s.
   - `AiChooser`: `keepBonus` 0.3, `arriveWith` 3 s, `readyDepth` 9.5, `priceEvery` 2 s, `lookEvery` 0.5 s.
@@ -1844,7 +1849,25 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
       - Checks: 12 new edit checks (`AiChooserValidation`), the new session `AiAllySession.RunBatchWord` (9 claims), and the plate held against its real job at every step of `RunBatchMatch`.
         - Broken on purpose: 11 ways, all caught.
    5. ✅ 6e: the full suite (12-30), 90 of 101, nothing new red. See "Where we are".
-7. Other knobs + presets + settings UI.
+7. **Slice 7 — AI Difficulty: Easy, Medium, Hard.** Started 12-30.
+   - Connor's choices (12-30): see "Other knobs" above. Starting values, to be measured in 7c:
+     - Easy: Communication 0, Aggression 0, Driving 0.5.
+     - Medium: 0.5, 0.5, 0.75.
+     - Hard: 1, 1, 1. It is the AI as it was before slice 7.
+   1. ✅ 7a: the Aggression knob (12-30).
+      - `AiBlockTask.aggression`, 0 to 1, default 1. It multiplies what a block is worth.
+        - At 1 the sums are exactly what they were. At 0.5 a block is worth half. At 0 it never blocks.
+        - Turned to 0 while it blocks, it lets go at its next look (0.4 s).
+      - `blockOdds` (0.5) is untouched: it is a weight for slice 8.
+      - The two test modes, following and pinning on purpose, take no notice of it.
+      - Every AI robot is still at 1, so nothing plays differently yet.
+      - Checks: 3 new in `AiBlockTaskValidation` (91), and the new session `AiAggressionSessionValidation` (14 claims).
+        - All 8 broken versions caught: 3 by the edit checks, 5 by the session.
+      - Not known: how often a robot at 0.5 picks a block in a real match. 7c measures the presets.
+   2. 7b: the Driving knob, a speed cap on routes only.
+   3. 7c: the presets, given to blue by the game, and matches at each to compare them.
+   4. 7d: the button on Home, under Match Robots.
+   5. 7e: the full suite.
 8. 🔨 Headless self-play runner → SPSA tuning.
 9. Autonomous (the 15 s period is built, 12-26, as driver control):
    1. The autonomous planner: block-coded routines from the AI's skills.
