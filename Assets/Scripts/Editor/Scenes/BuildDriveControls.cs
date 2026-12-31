@@ -1,5 +1,6 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.OnScreen;
 using UnityEngine.UI;
 using UnityEditor;
@@ -199,6 +200,35 @@ public static class BuildDriveControls
         nav.sceneName = "SampleScene";
         if (created)
             UnityEventTools.AddPersistentListener(resetButton.onClick, nav.Load);
+        WireResetKey(resetButton.gameObject);
+    }
+
+    // Tab presses Reset (ResetKey, the Restart action).
+    private static void WireResetKey(GameObject resetButton)
+    {
+        ResetKey key = EnsureComponent<ResetKey>(resetButton);
+        var so = new SerializedObject(key);
+        SerializedProperty restart = so.FindProperty("restart");
+        InputActionReference action = UrdfPostProcessor.LoadActionReference("Restart");
+        if (action == null) throw new System.InvalidOperationException("Build Drive Controls: RobotControls has no Restart action.");
+        restart.objectReferenceValue = action;
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // Batch: only the Reset key and the driver's camera (behind the player's start), on both field scenes as they are,
+    // with nothing else rebuilt.
+    public static void RunBatchResetKeyAndCamera()
+    {
+        foreach (string path in new[] { RoboSimPaths.LiteScene, RoboSimPaths.MainScene })
+        {
+            Scene scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            Transform reset = FindRootCanvas(scene)?.transform.Find("ResetButton");
+            if (reset == null) throw new System.InvalidOperationException($"Build Drive Controls: no ResetButton in {path}.");
+            WireResetKey(reset.gameObject);
+            EnsureDriverCamera(scene, null);
+            EditorSceneManager.MarkSceneDirty(scene);
+            if (!EditorSceneManager.SaveScene(scene)) throw new System.InvalidOperationException($"Failed to save {path}.");
+        }
     }
 
     // Slot one button into the top row, `slot` pitches either side of the centre line.

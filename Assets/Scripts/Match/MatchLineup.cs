@@ -18,7 +18,12 @@ using SceneManager = UnityEngine.SceneManagement.SceneManager;
 // best (Connor 12-30).
 //
 // WHERE THEY START (Plan), the same for the game and for the Editor's Add Test AI Robots (2v2), which calls it too:
-//   - the teammate TeammateAlong along the player's wall, to the driver's RIGHT standing behind it looking in;
+//   - every robot touches a wall and stands whole in a quadrant of its own (Connor 12-31). A quadrant is a triangle
+//     between the field's two diagonals, the white lines, with one wall each: red's two have the player's wall and the
+//     one on the driver's right, blue's two the walls opposite;
+//   - all face the way the player's robot is told to (RobotSpawner.SpawnEuler), blue the opposite way;
+//   - the teammate against the wall to the driver's RIGHT, standing behind the player's own wall looking in, and
+//     TeammateOut toward the player's wall from the field's middle: between the cups by the Toggle and the Load Zone;
 //   - the two blue robots in the player's and the teammate's spots turned half a turn about the middle of the field;
 //   - a spot something solid stands on, in a Load Zone, or too near a robot already placed moves to the nearest
 //     clear one (ClearSpot).
@@ -37,8 +42,9 @@ public sealed class MatchLineup : MonoBehaviour
 
     // How far apart, in units, two robots' placed footprints must be at the start (their boxes, edge to edge).
     public const float RobotGap = 1f;
-    // How far along red's wall from the player the teammate starts, in units (the field is 36.6 across).
-    private const float TeammateAlong = 10f;
+    // How far from the middle of its wall, toward the player's, the teammate starts, in units (the field is 35.7
+    // across). On the main field 10.2 to 11.5 is clear of the cups on one side and the white line on the other.
+    private const float TeammateOut = 11f;
     // An alliance's two robots start at least this far apart, middle to middle, in units: a clear spot nearer
     // its partner is passed over (the main field's first clear spot was 5 from the player, 12-13).
     public const float PartnerApart = 8f;
@@ -143,26 +149,45 @@ public sealed class MatchLineup : MonoBehaviour
 
         var taken = new List<Bounds> { Placed(SizeOf(prefab, facing), p, player) };
         var spots = new List<Spot>();
-        void Add(string name, Alliance alliance, Vector3 ask, Vector3 euler, Vector3? partner)
+        if (!RobotSpawner.TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ)) return spots;
+        float reach = 0.5f * Mathf.Max(maxX - minX, maxZ - minZ);
+        // `wall`: out from the middle of the field to the wall the robot is to stand against, in that wall's quadrant.
+        void Add(string name, Alliance alliance, Vector3 ask, Vector3 euler, Vector3? partner, Vector3 wall)
         {
             Vector3 at = ClearSpot(SizeOf(prefab, euler), ask, player, taken, out Bounds stands, out string problem,
-                partner, PartnerApart, zones);
+                partner, PartnerApart, zones, b => AtWall(b, wall, centre, minX, maxX, minZ, maxZ, player.WallClearance));
             taken.Add(stands);
             spots.Add(new Spot { Name = name, Alliance = alliance, At = at, Euler = euler, Stands = stands, Problem = problem });
         }
-        Add(TeammateName, Alliance.Red, p + right * TeammateAlong, facing, p);
-        Add(BlueOneName, Alliance.Blue, Turned(p), away, null);
+        Vector3 mate = centre - inward * TeammateOut + right * reach;   // on the wall: the field's rules pull it in to touch
+        mate.y = p.y;
+        Add(TeammateName, Alliance.Red, mate, facing, p, right);
+        Add(BlueOneName, Alliance.Blue, Turned(p), away, null, inward);
         // Asked for where the teammate ended up, turned: two searches from mirrored spots can break ties differently.
-        Add(BlueTwoName, Alliance.Blue, Turned(spots[0].At), away, spots[1].At);
+        Add(BlueTwoName, Alliance.Blue, Turned(spots[0].At), away, spots[1].At, -right);
         return spots;
+    }
+
+    // Whether a robot standing in `b` touches the wall out along `wall` from the middle of the field, and is whole inside
+    // that wall's quadrant: every corner of it further along `wall` than across it.
+    private static bool AtWall(Bounds b, Vector3 wall, Vector3 centre, float minX, float maxX, float minZ, float maxZ, float clearance)
+    {
+        float gap = wall.x > 0.5f ? maxX - b.max.x : wall.x < -0.5f ? b.min.x - minX : wall.z > 0f ? maxZ - b.max.z : b.min.z - minZ;
+        if (gap > clearance + 0.01f) return false;
+        Vector3 off = b.center - centre;
+        bool alongX = Mathf.Abs(wall.x) > 0.5f;
+        float nearest = Vector3.Dot(off, wall) - (alongX ? b.extents.x : b.extents.z);
+        float across = Mathf.Abs(alongX ? off.z : off.x) + (alongX ? b.extents.z : b.extents.x);
+        return nearest > across;
     }
 
     // The clear spot nearest `at` for a robot `size` big: nothing solid inside where it would stand (BlockersIn), at
     // least RobotGap from every footprint in `taken`, at least `atLeast` from `keepFrom` (middle to middle) when there
-    // is one, and no part in any of `keepOut` (world x, z) when given. A SearchStep grid out to SearchReach, nearest
+    // is one, no part in any of `keepOut` (world x, z), and `allowed` when given. A SearchStep grid out to SearchReach, nearest
     // first. `stands` is where it would stand there. `at` itself when nothing is clear, `problem` saying why.
     public static Vector3 ClearSpot(Vector3 size, Vector3 at, RobotSpawner fieldRules, List<Bounds> taken, out Bounds stands,
-        out string problem, Vector3? keepFrom = null, float atLeast = 0f, IReadOnlyList<Rect> keepOut = null)
+        out string problem, Vector3? keepFrom = null, float atLeast = 0f, IReadOnlyList<Rect> keepOut = null,
+        Func<Bounds, bool> allowed = null)
     {
         problem = null;
         foreach (Vector3 shift in Tries())
@@ -170,6 +195,7 @@ public sealed class MatchLineup : MonoBehaviour
             Vector3 spot = at + shift;
             if (keepFrom.HasValue && new Vector2(spot.x - keepFrom.Value.x, spot.z - keepFrom.Value.z).magnitude < atLeast) continue;
             Bounds moved = Placed(size, spot, fieldRules);
+            if (allowed != null && !allowed(moved)) continue;
             if (!Apart(moved, taken) || InAZone(moved, keepOut) || BlockersIn(moved).Count > 0) continue;
             stands = moved;
             return spot;
@@ -177,7 +203,7 @@ public sealed class MatchLineup : MonoBehaviour
         stands = Placed(size, at, fieldRules);
         List<string> blockers = BlockersIn(stands);
         problem = blockers.Count > 0 ? "it would spawn inside " + string.Join(", ", blockers)
-            : "it would spawn too near another robot or its partner, or in a Load Zone";
+            : "it would spawn too near another robot or its partner, in a Load Zone, or off its wall or out of its quadrant";
         return at;
     }
 

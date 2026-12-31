@@ -109,6 +109,9 @@ public class RobotSpawner : MonoBehaviour
     // The driver's view stands behind the wall level with it (DriverViewCamera).
     public Vector3 SpawnPosition => spawnPosition;
 
+    // How far inside the walls a robot told to start by one stands (0.01 on the fields: touching).
+    public float WallClearance => wallClearance;
+
     // The heading it spawns every robot with, before the prefab's own rotation (MatchLineup turns the others by it).
     public Vector3 SpawnEuler => spawnEuler;
 

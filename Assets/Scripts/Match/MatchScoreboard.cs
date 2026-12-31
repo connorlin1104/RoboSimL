@@ -18,6 +18,8 @@ using UnityEngine.SceneManagement;
 // In SKILLS (the clock's MatchClock.Skills) a quadrant's yellow is owned by MatchRules.SkillsOwnerOf instead: the
 // alliance whose alliance goal is in it, while its Toggle shows that colour. Total is the one Skills score, red's
 // and blue's points added.
+// As a match's autonomous period ends, MatchClock has it work out the Autonomous Bonus (AwardAutonomous), which is
+// part of each alliance's score from then on.
 // When a timed match ends, MatchClock freezes it (Freeze): one last look, and that is the final score.
 // MatchRules does the arithmetic. Four times a second is quicker than a person reads a changing
 // number, and keeps the overlap queries (one per Toggle panel, one for the Midfield) off most frames.
@@ -39,9 +41,10 @@ public sealed class MatchScoreboard : MonoBehaviour
         public int PinHalves;     // Scored halves in the alliance's own colour
         public int YellowHalves;  // Scored yellow halves it owns
         public int Robots;        // its robots in the Midfield
+        public int Bonus;         // its Autonomous Bonus, in points
 
         public int Points => PinHalves * MatchRules.AlliancePinHalfPoints + YellowHalves * MatchRules.YellowPinHalfPoints +
-                             Robots * MatchRules.MidfieldRobotPoints;
+                             Robots * MatchRules.MidfieldRobotPoints + Bonus;
     }
 
     public int Red { get; private set; }
@@ -50,6 +53,9 @@ public sealed class MatchScoreboard : MonoBehaviour
     public int Total => MatchRules.SkillsTotal(Red, Blue);
     // Scored by Skills' rule for yellow, as of the last look: the field's clock is running Skills.
     public bool Skills { get; private set; }
+    // Each alliance's Autonomous Bonus, in Red and Blue already: 0 until the autonomous period has ended.
+    public int RedBonus { get; private set; }
+    public int BlueBonus { get; private set; }
     public int RedRobotsInMidfield { get; private set; }
     public int BlueRobotsInMidfield { get; private set; }
     public IReadOnlyList<GoalEntry> Goals => goals;
@@ -106,9 +112,28 @@ public sealed class MatchScoreboard : MonoBehaviour
         Frozen = true;
     }
 
+    // The autonomous period has just ended: the bonus, by the score the field is worth now.
+    public void AwardAutonomous()
+    {
+        ClearBonus();
+        if (!enabled || Layout == null) return;
+        Look();
+        MatchRules.AutonomousBonus(Red, Blue, out int red, out int blue);
+        RedBonus = red;
+        BlueBonus = blue;
+        Look();
+    }
+
+    // A match starting: no bonus yet.
+    public void ClearBonus() => RedBonus = BlueBonus = 0;
+
     public Tally TallyFor(Alliance alliance)
     {
-        var tally = new Tally { Robots = alliance == Alliance.Red ? RedRobotsInMidfield : alliance == Alliance.Blue ? BlueRobotsInMidfield : 0 };
+        var tally = new Tally
+        {
+            Robots = alliance == Alliance.Red ? RedRobotsInMidfield : alliance == Alliance.Blue ? BlueRobotsInMidfield : 0,
+            Bonus = alliance == Alliance.Red ? RedBonus : alliance == Alliance.Blue ? BlueBonus : 0,
+        };
         foreach (GoalEntry entry in goals)
         {
             tally.PinHalves += alliance == Alliance.Red ? entry.Score.RedHalves : alliance == Alliance.Blue ? entry.Score.BlueHalves : 0;
@@ -130,7 +155,7 @@ public sealed class MatchScoreboard : MonoBehaviour
         Layout.RobotsInMidfield(out int redRobots, out int blueRobots);
         Alliance midfieldOwner = MatchRules.MidfieldOwner(redRobots, blueRobots);
 
-        int red = MatchRules.MidfieldPoints(redRobots), blue = MatchRules.MidfieldPoints(blueRobots);
+        int red = MatchRules.MidfieldPoints(redRobots) + RedBonus, blue = MatchRules.MidfieldPoints(blueRobots) + BlueBonus;
         for (int i = 0; i < goals.Length; i++)
         {
             PieceHalves.ReadGoal(goals[i].Goal, stack);

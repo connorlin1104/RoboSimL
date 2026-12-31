@@ -236,6 +236,14 @@ public static class MatchLineupSessionValidation
             for (int j = i + 1; j < boxes.Length; j++) nearest = Mathf.Min(nearest, MatchLineup.Apart(boxes[i], boxes[j]));
         Claim(robots.Length == 4 && nearest > 0.5f, $"...no two of the {robots.Length} robots nearer than 0.5 ({nearest:F2})");
 
+        // The start rule, on the robots themselves: the player's, then Names in order.
+        GameObject mine = robots.Select(r => r.transform.root.gameObject).FirstOrDefault(r => r.GetComponent<AiRobot>() == null);
+        string[] starts = new[] { mine }.Concat(Names.Select(n => all.FirstOrDefault(s => s.name == n)?.SpawnedRobot))
+            .Select(r => r != null ? AiTwoVsTwoSessionValidation.StartsIn(PlayRobot.SolidBounds(r)) : "nowhere").ToArray();
+        Claim(starts.SequenceEqual(new[] { "West", "South", "East", "North" }),
+            $"...each touching its own wall, whole in its own quadrant (player, teammate, blue 1, blue 2: {string.Join("; ", starts)})");
+        Note("facing: " + string.Join("; ", robots.Select(r => $"{r.transform.root.name} at {PlayRobot.At(r):F1} drives toward {r.DriveForwardWorld:F2}")));
+
         static Vector3 v3Up() => AssetDatabase.LoadAssetAtPath<GameObject>(AddTestAiRobot.AiPrefabPath).transform.up;
     }
 

@@ -15,7 +15,7 @@ internal static class TestRobot
 
     // A robot with every one-time hook a play-mode robot gets (Initialise, Configure, BakeDrive(s),
     // StabilizeAnchors, the self- and floor-collision ignores), on the bare floor or on the REAL field
-    // (SampleScene as it ships, the robot where RobotSpawner would put it). Returns the same pair
+    // (SampleScene as it ships, the robot at a fixed spot by red's wall). Returns the same pair
     // ValidationUtil.SpawnOnBareFloor does, plus the top of whatever the robot stands on.
     internal static ArticulationBody SpawnPrepared(GameObject prefab, bool onField,
         out RobotMotorController motor, out float floorY)
@@ -33,13 +33,9 @@ internal static class TestRobot
     {
         EditorSceneManager.OpenScene(RoboSimPaths.MainScene, OpenSceneMode.Single);
 
-        RobotSpawner spawner = UnityEngine.Object.FindFirstObjectByType<RobotSpawner>(FindObjectsInactive.Include);
-        Vector3 spawnAt = new Vector3(15.99f, 0.974f, 7.91f);   // RobotSpawner's serialized default
-        if (spawner != null)
-        {
-            SerializedProperty sp = new SerializedObject(spawner).FindProperty("spawnPosition");
-            if (sp != null) spawnAt = sp.vector3Value;
-        }
+        // A fixed spot, where the player started until 12-31: the match's start has moved since, and these rigs' numbers
+        // were all measured here.
+        Vector3 spawnAt = new Vector3(15.99f, 0.974f, 7.91f);
 
         // The floor under the spawn point, measured rather than assumed.
         Physics.SyncTransforms();

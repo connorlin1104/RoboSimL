@@ -91,7 +91,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
   - A parked v3 drifts 0.0011 units/s. Not looked into.
   - The final-score panel cannot be closed. It stays until Reset.
   - On LiteScene (tests only now) the red South goal's quadrant has no Toggle.
-- **Slice 6 is built and through its full suite** (12-30; the AI ally working around you, see Build order). Slice 7 (AI Difficulty) is done (12-31): suite 95 of 105, only the 10 expected reds. Next: Build order 12.
+- **Slice 6 is built and through its full suite** (12-30; the AI ally working around you, see Build order). Slice 7 (AI Difficulty) is done (12-31): suite 95 of 105, only the 10 expected reds. Build order 12 is built (12-31). Next: 13.
   - Connor has now played with it (6 matches logged). The log is in `Logs/AiPlayerGuess.txt`; see Connor's list (12-31).
   - Slice 6's full suite (6e, 12-30, on `93e7a04`): 90 of 101 pass, 11 red, in one run.
     - 10 known: the 8 edit-mode ones below, `AiBlockTaskSession` (turned 113 degrees) and `AiGoalTaskSession` (pushed 1.01), 1 claim each, same numbers as in slice 5.
@@ -454,7 +454,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - A pin goes in first. A cup counts only on a counted pin, and a pin on a pin does not count (SC2).
     - Only VISIBLE pin halves score: the goal hides the bottom pin's lower half, and a cup's opaque half hides the pin half inside it (SC3).
     - Yellow's owner: in a quadrant, the colour its Toggle is set to; on the central goal, the alliance with more robots in the Midfield (SC5).
-    - Not built: the Autonomous Bonus, protected goals (SG9), the possession limit (SG6).
+    - Not built: protected goals (SG9), the possession limit (SG6).
   - Everything is in `Assets/Scripts/Match/`. Nothing is authored into a field scene or a robot prefab: it is all made at runtime.
 - ✅ **2a — the rules as plain code** (`0927666`).
   - `MatchRules.ScoreGoal(stack, yellowOwner)`: a goal's stack, bottom first, into red and blue points. No scene in it.
@@ -1394,7 +1394,7 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
 
 ## 🔨 STILL TO BUILD — nothing below exists in the code today
 - Score counter, match clock and alliances are built (slice 2, see BUILT). What they leave out:
-  - The autonomous period is built (12-26), as driver control. 🔨 The Autonomous Bonus (12 points, Build order 12) and real autonomous routines (the autonomous planner, below).
+  - The autonomous period is built (12-26), as driver control. The Autonomous Bonus (12 points) is built too (Build order 12). 🔨 Still to build: real autonomous routines (the autonomous planner, below).
   - 🔨 The match loaders still guess their side from the transform (`MatchLoaderController.AllianceSign`). `RobotAlliance` does not reach them.
   - 🔨 Conduct rules: protected alliance goals (SG9), the possession limit (SG6). Nothing enforces them on a player.
     - The AI keeps SG9 itself: `AiGoalValue.MayScoreOn` (3b). SG6: Connor, 12-09, "2 is fine", which is all v3 holds.
@@ -1429,31 +1429,31 @@ Planned 2026-10-26. Updated 2026-12-27 with what slices 1 to 3, the 12-13 and 12
     - match load (`AiLoadTask`);
     - wait.
   - The player's controls are off while it runs, as in the 3 s pause (`MatchClock.Hold`). It drives through `SetManualInput` and the actuators, as the AI does.
-  - The AI's own autonomous routines are then written with it. The Autonomous Bonus no longer waits for it (Build order 12).
+  - The AI's own autonomous routines are then written with it. The Autonomous Bonus did not wait for it (Build order 12, done).
   - Open for Connor: where the blocks are edited, and whether a plan is saved per robot.
 
-## 🔨 Connor's list (12-31) — nothing here is built
+## 🔨 Connor's list (12-31) — 12 is built, 13 to 15 are not
 From Connor's test matches (12-30). The numbers are Build order steps.
 - **Order** (Connor 12-31): 12, 13, 14, then 8. After that 9, 15, 10, 11 (suggested).
   - Slice 8 tunes the AI to how fast the robots are, where they start and what scores. Changing those after it means tuning again.
 - **Checks** (Connor 12-31): each step runs only its own checks. The full suite runs once, at the end of 14, for 12 to 14 together.
-- **12. Match rules and starts**
+- ✅ **12. Match rules and starts** (built 12-31)
   - Autonomous Bonus: when the autonomous period ends, the alliance with the higher score gets 12. A tie gives 6 each.
-    - It no longer waits for the planner (slice 9). It needs its own line on the final score.
-    - Skills has no autonomous period, so no bonus.
-  - Starting direction: in matches and Skills, start turned 180 degrees from now.
-    - Today: `RobotSpawner.spawnEuler`, 0 in SampleScene. `MatchLineup.Plan` gives the teammate the same and blue the opposite.
-    - Check the preload still lands yellow up, and that the AI's first move still works.
-    - All robots turn, the AI ones too (Connor 12-31).
-  - Starting spots: every robot touches a wall, and each is in its own quadrant (the white lines are the edges).
-    - The quadrants are triangles: the lines run corner to corner through the middle (0, 5.9), one wall each (`FieldLayout.Quadrants`).
-    - Today you (16.0, 7.9) and the teammate (13.0, 15.4) are both in the West triangle, and it stands 3 in from the wall.
-    - Connor (12-31): the teammate stays on your right, but against a wall and in the other quadrant.
-    - So it goes in the South triangle, against the wall on your right (+Z). It has to clear the Load Zone and the Toggle there.
-    - Check that your own robot touches its wall too.
-    - Blue is the mirror of red, so fixing red's two fixes all four.
-  - Tab restarts the match, the same as the Reset button.
-    - R is already Match Load. Make it an action in `RobotControls.inputactions`, so keybinds (10) can change it.
+    - `MatchClock` asks for it as the period ends. `MatchScoreboard.AwardAutonomous` works it out and adds it to the score.
+    - It shows in the live score from then on, and on its own line of the final score.
+    - "Higher score" is the score on screen, so a robot in the Midfield (8) counts toward it.
+    - None in Skills, in free drive, or in a match with no autonomous period.
+  - Starting direction: every robot turned 180, in matches and Skills. Blue still faces the opposite way to red.
+    - v3's front now points at its own alliance's end of the field, so its first move is a turn or a reverse.
+  - Starting spots: every robot touches a wall and is whole inside its own quadrant.
+    - You: West, where you were, now touching the wall (it was 0.5 off). Any robot stops against the wall, whatever its size.
+    - Teammate: South, on the wall to your right, 11 toward your end from its middle (`MatchLineup.TeammateOut`). 10.2 to 11.5 is the clear strip.
+    - Blue 1: East. Blue 2: North. Red's spots turned about the middle.
+    - The numbers are in `InstallRobotSpawner` (`RunBatchSetStart` puts them on both field scenes).
+  - Tab restarts, the same as the Reset button (`ResetKey`). It works in the pause and after the buzzer. Held down, it restarts once.
+    - The key is the `Restart` action in `RobotControls.inputactions`, in a map of its own (`Match`), so keybinds (10) can change it.
+  - Checks: `MatchValidation`, `MatchClockSession`, `AiTwoVsTwoSession`, `MatchLineupSession`, each broken on purpose to see it fail.
+  - The full suite has not run on this: it runs after 14.
 - **13. Robot speeds closer to real life**: "the motions for everything is just slow"
   - Measure first: seconds up and down, loaded and empty, and the drive's top speed and time to reach it.
   - Cascade: down should be faster than up, because gravity helps.
@@ -1979,7 +1979,7 @@ Each step is a slice: slice 3 is step 3. Keybinds and macros need nothing from t
    2. The AI's own routines, written with the planner.
 10. Keybinds, on Home's Controls tab (see STILL TO BUILD). It can move earlier: it needs nothing from the AI.
 11. Macros, each played by a keybind.
-12. 🔨 Match rules and starts (Connor's list, 12-31).
+12. ✅ Match rules and starts (Connor's list, 12-31). Not driven by Connor yet.
 13. 🔨 Robot speeds closer to real life (Connor's list, 12-31).
 14. 🔨 Better AI decisions, then strategy (Connor's list, 12-31).
 15. 🔨 UI fixes, after the AI work (Connor's list, 12-31).

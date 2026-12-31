@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 // The match clock (game manual SC1): the 15 s autonomous period, a 3 s pause with every robot stopped,
 // the 1:45 driver-controlled period, the buzzer at 0:00, then the final score. Autonomous is driver
 // control for now (Connor, 12-26): the player drives, and the AI plays as in the driver period but
-// never blocks (SG7: no defence in autonomous).
+// never blocks (SG7: no defence in autonomous). As it ends, the Autonomous Bonus is given (MatchScoreboard.AwardAutonomous).
 //
 // Made at runtime beside the scoreboard (MatchScoreboard.Begin). With Match Timer on (Settings), the
 // clock starts as the field wakes; with it off, it never starts and the field is free drive, as it was
@@ -32,8 +32,9 @@ using UnityEngine.InputSystem;
 //
 // THE BUZZER stops every robot, the player's and the game's alike, and leaves them stopped:
 //   1. Every ButtonRouter off. Switching one off lets go of every motor it runs, latched ones too.
-//   2. The robot controls (RobotControls.inputactions) off as a whole: the sticks, the score button
-//      and the piston toggles all read nothing from here on, whatever is held.
+//   2. The robot controls (RobotControls.inputactions' Gameplay map) off as a whole: the sticks, the score
+//      button and the piston toggles all read nothing from here on, whatever is held. Restart is in a map of
+//      its own (ResetKey), so it works in the pause and after the buzzer.
 //   3. The game's drivers off: AiRobotSpawner first, so nothing hands out a new task, then the chooser
 //      (AiChooser) and the four tasks, then AiPickup, AiScore and AiDriver, each of which stops what it
 //      was doing as it goes off (AiDriver, the only one that drives, commands its drivetrain to 0, 0).
@@ -144,6 +145,8 @@ public sealed class MatchClock : MonoBehaviour
     private void Begin(float autonomousSeconds, float driverSeconds, MatchLoadSupply supply, bool skills)
     {
         Hold(false);
+        if (board == null) board = GetComponent<MatchScoreboard>();
+        if (board != null) board.ClearBonus();
         Supply = supply;
         Skills = skills;
         DriverSeconds = Mathf.Max(0f, driverSeconds);
@@ -172,6 +175,7 @@ public sealed class MatchClock : MonoBehaviour
         switch (State)
         {
             case Phase.Autonomous:
+                if (board != null) board.AwardAutonomous();
                 State = Phase.Pause;
                 PhaseRemaining += MatchTimerSettings.PauseSeconds;
                 Hold(true);
@@ -213,22 +217,21 @@ public sealed class MatchClock : MonoBehaviour
 
         // The player's buttons, then the robot controls still on.
         foreach (ButtonRouter router in FindObjectsByType<ButtonRouter>()) SwitchOff(router);
-        var controls = new HashSet<InputActionAsset>();
+        var controls = new HashSet<InputActionMap>();
         foreach (RobotMotorController drive in FindObjectsByType<RobotMotorController>())
         {
-            AddAsset(controls, drive.leftJoystickAction);
-            AddAsset(controls, drive.rightJoystickAction);
+            AddMap(controls, drive.leftJoystickAction);
+            AddMap(controls, drive.rightJoystickAction);
         }
-        foreach (IntakePull intake in FindObjectsByType<IntakePull>()) AddAsset(controls, intake.scoreAction);
-        foreach (PneumaticActuator piston in FindObjectsByType<PneumaticActuator>()) AddAsset(controls, piston.toggleAction);
-        foreach (InputActionAsset asset in controls)
-            foreach (InputActionMap map in asset.actionMaps)
-                foreach (InputAction action in map.actions)
-                    if (action.enabled)
-                    {
-                        heldActions.Add(action);
-                        action.Disable();
-                    }
+        foreach (IntakePull intake in FindObjectsByType<IntakePull>()) AddMap(controls, intake.scoreAction);
+        foreach (PneumaticActuator piston in FindObjectsByType<PneumaticActuator>()) AddMap(controls, piston.toggleAction);
+        foreach (InputActionMap map in controls)
+            foreach (InputAction action in map.actions)
+                if (action.enabled)
+                {
+                    heldActions.Add(action);
+                    action.Disable();
+                }
 
         // The game's robots, each stopped where it is: nothing hands out a task, nothing plays, nothing picks up,
         // scores or drives.
@@ -264,22 +267,22 @@ public sealed class MatchClock : MonoBehaviour
         RobotMotorController[] drives = FindObjectsByType<RobotMotorController>();
 
         // 1. The player's buttons.
-        var controls = new HashSet<InputActionAsset>();
+        var controls = new HashSet<InputActionMap>();
         foreach (ButtonRouter router in routers)
         {
-            if (router.buttonActions != null) foreach (InputActionReference r in router.buttonActions) AddAsset(controls, r);
+            if (router.buttonActions != null) foreach (InputActionReference r in router.buttonActions) AddMap(controls, r);
             router.enabled = false;
         }
 
-        // 2. Every robot control, at the asset.
+        // 2. Every robot control, at the map.
         foreach (RobotMotorController drive in drives)
         {
-            AddAsset(controls, drive.leftJoystickAction);
-            AddAsset(controls, drive.rightJoystickAction);
+            AddMap(controls, drive.leftJoystickAction);
+            AddMap(controls, drive.rightJoystickAction);
         }
-        foreach (IntakePull intake in FindObjectsByType<IntakePull>()) AddAsset(controls, intake.scoreAction);
-        foreach (PneumaticActuator piston in FindObjectsByType<PneumaticActuator>()) AddAsset(controls, piston.toggleAction);
-        foreach (InputActionAsset asset in controls) asset.Disable();
+        foreach (IntakePull intake in FindObjectsByType<IntakePull>()) AddMap(controls, intake.scoreAction);
+        foreach (PneumaticActuator piston in FindObjectsByType<PneumaticActuator>()) AddMap(controls, piston.toggleAction);
+        foreach (InputActionMap map in controls) map.Disable();
 
         // 3. The game's drivers. The chooser and the tasks before what they drive: each stops what it was doing
         // as it goes off.
@@ -315,10 +318,10 @@ public sealed class MatchClock : MonoBehaviour
         lastRestLook = Time.time;
     }
 
-    private static void AddAsset(HashSet<InputActionAsset> assets, InputActionReference reference)
+    private static void AddMap(HashSet<InputActionMap> maps, InputActionReference reference)
     {
-        InputActionAsset asset = reference != null && reference.action != null ? reference.action.actionMap?.asset : null;
-        if (asset != null) assets.Add(asset);
+        InputActionMap map = reference != null && reference.action != null ? reference.action.actionMap : null;
+        if (map != null) maps.Add(map);
     }
 
     // Whether everything went less than RestSpeed and turned less than RestSpin since the last look,

@@ -55,7 +55,7 @@ public sealed class MatchHud : MonoBehaviour
     public static readonly Color BlueTextColour = new Color32(121, 134, 203, 255);
     public static readonly Color DarkColour = new Color32(24, 26, 32, 235);
 
-    public static readonly Vector2 FinalSize = new Vector2(720f, 380f);
+    public static readonly Vector2 FinalSize = new Vector2(720f, 392f);   // any taller and it covers the button pads on a phone
     public const float FinalFontSize = 32f;
 
     // The clock's word in the autonomous period, smaller than the time beside it.
@@ -340,6 +340,7 @@ public sealed class MatchHud : MonoBehaviour
                    blue.YellowHalves * MatchRules.YellowPinHalfPoints) +
                Row($"Robots in the Midfield ({MatchRules.MidfieldRobotPoints} each)", red.Robots * MatchRules.MidfieldRobotPoints,
                    blue.Robots * MatchRules.MidfieldRobotPoints) +
+               Row("Autonomous Bonus", red.Bonus, blue.Bonus) +
                "</size>\n<align=center><size=70%>Press Reset to play again</size></align>";
     }
 

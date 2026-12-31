@@ -210,6 +210,24 @@ public static class AiTwoVsTwoSessionValidation
         checks.That(closest >= MatchLineup.RobotGap - 0.01f,
             $"{field}: two robots start {closest:F2} apart ({pair}), less than {MatchLineup.RobotGap}");
 
+        // The start rule (Connor 12-31): every robot against a wall, whole in a quadrant of its own.
+        checks.That(Mathf.Abs(Mathf.DeltaAngle(playerEuler.y, 180f)) <= FacingWithin,
+            $"{field}: the player's robot starts turned 180 from its prefab, not {playerEuler.y:F0}");
+        Physics.SyncTransforms();
+        string[] who = { "the player", "the teammate", "blue 1", "blue 2" };
+        string[] starts = stands.Select(StartsIn).ToArray();
+        checks.That(starts.SequenceEqual(new[] { "West", "South", "East", "North" }),
+            $"{field}: each robot starts touching the wall of its own quadrant, whole inside it: " +
+            string.Join("; ", starts.Select((s, i) => $"{who[i]} {s}")));
+        table.Append($"\n{field}: " + string.Join("; ", starts.Select((s, i) => $"{who[i]} starts in {s}, {stands[i].center.x:F2}, {stands[i].center.z:F2}")));
+        foreach (RobotModelCatalog.Entry entry in RoboSimPaths.LoadRobotCatalog().models.Where(e => e?.prefab != null))
+        {
+            Bounds its = AddTestAiRobot.PlacedFootprint(entry.prefab, playerAt, playerEuler, player);
+            string inside = string.Join(", ", AddTestAiRobot.Blockers(entry.prefab, playerAt, playerEuler, player));
+            checks.That(StartsIn(its) == "West" && inside == "",
+                $"{field}: the player's {entry.prefab.name} starts in {StartsIn(its)}, not touching the West wall, or inside [{inside}]");
+        }
+
         // Sides, by red's loaders.
         Physics.SyncTransforms();
         Vector3 centre = PlayRobot.FieldCentre();
@@ -300,6 +318,21 @@ public static class AiTwoVsTwoSessionValidation
 
         int removed = AddTestAiRobot.Remove(scene);
         checks.That(removed == 3 && AllSpawners(scene).Length == 0, $"{field}: Remove Test AI Robot took out {removed}, not all three");
+    }
+
+    // The quadrant whose wall `b` touches, with all four of its corners in that quadrant; or what is wrong. Worked out
+    // from the walls and FieldLayout's triangles, not from the line-up's own rule.
+    internal const float Touching = 0.05f;   // half a centimetre
+    internal static string StartsIn(Bounds b)
+    {
+        if (!RobotSpawner.TryGetFieldInterior(out float minX, out float maxX, out float minZ, out float maxZ) || !FieldLayout.TryBuild(out FieldLayout layout))
+            return "no field";
+        string wall = maxX - b.max.x <= Touching ? "West" : b.min.x - minX <= Touching ? "East"
+            : maxZ - b.max.z <= Touching ? "South" : b.min.z - minZ <= Touching ? "North" : null;
+        if (wall == null) return $"no wall ({Mathf.Min(maxX - b.max.x, b.min.x - minX, maxZ - b.max.z, b.min.z - minZ):F2} off the nearest)";
+        string[] corners = new[] { (b.min.x, b.min.z), (b.min.x, b.max.z), (b.max.x, b.min.z), (b.max.x, b.max.z) }
+            .Select(c => layout.QuadrantAt(new Vector3(c.Item1, 0f, c.Item2)).Name).Distinct().ToArray();
+        return corners.Length == 1 && corners[0] == wall ? wall : $"{wall}'s wall but across {string.Join(" and ", corners)}";
     }
 
     private static AiRobotSpawner[] AllSpawners(Scene scene) =>

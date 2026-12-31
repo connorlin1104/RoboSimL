@@ -22,7 +22,8 @@ using System.Collections.Generic;
 //     when nobody does: in a quadrant goal the owner is the colour that quadrant's Toggle is set to;
 //     on the Midfield goal it is the alliance with more robots in the Midfield (a tie owns nothing).
 //   - Every robot ending in the Midfield is 8 to its alliance.
-// The Autonomous Bonus (12) is not here: the autonomous period is deferred.
+//   - AUTONOMOUS BONUS (Connor 12-31): as the autonomous period ends, the alliance with the higher score gets 12;
+//     a tie gives each 6 (AutonomousBonus). Skills has no autonomous period, so no bonus.
 //
 // SKILLS (Connor 12-26) is one total, the two alliances' points added: every red and blue half scores 5 as
 // above, and the Midfield goal and its robot work as in a match. Only who owns a quadrant's yellow changes
@@ -39,6 +40,7 @@ public static class MatchRules
     public const int AlliancePinHalfPoints = 5;
     public const int YellowPinHalfPoints = 10;
     public const int MidfieldRobotPoints = 8;
+    public const int AutonomousBonusPoints = 12;
 
     // One piece of a goal's stack. A pin's halves are named by where they are NOW, lower and upper,
     // because a pin turned over swaps them. A cup only needs to say which of its halves is opaque.
@@ -135,6 +137,13 @@ public static class MatchRules
         if (goalName.StartsWith("GoalRed", System.StringComparison.Ordinal)) return Alliance.Red;
         if (goalName.StartsWith("GoalBlue", System.StringComparison.Ordinal)) return Alliance.Blue;
         return Alliance.None;
+    }
+
+    // What each alliance gets for the autonomous period, by the scores as it ends.
+    public static void AutonomousBonus(int redScore, int blueScore, out int red, out int blue)
+    {
+        red = redScore > blueScore ? AutonomousBonusPoints : redScore == blueScore ? AutonomousBonusPoints / 2 : 0;
+        blue = AutonomousBonusPoints - red;
     }
 
     public static int MidfieldPoints(int robots) => robots * MidfieldRobotPoints;

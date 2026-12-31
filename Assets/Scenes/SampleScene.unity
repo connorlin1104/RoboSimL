@@ -2513,6 +2513,7 @@ GameObject:
   - component: {fileID: 94744200}
   - component: {fileID: 94744204}
   - component: {fileID: 94744205}
+  - component: {fileID: 94744206}
   m_Layer: 5
   m_Name: ResetButton
   m_TagString: Untagged
@@ -2678,6 +2679,19 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::UiGradient
   topColor: {r: 0.11372549, g: 0.30588236, b: 0.84705883, a: 1}
   bottomColor: {r: 0.05490196, g: 0.64705884, b: 0.9137255, a: 1}
+--- !u!114 &94744206
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 94744198}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 74bb1e13484c346478affbd5c047e188, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ResetKey
+  restart: {fileID: 2564659098801886712, guid: 5d9b02529a3094fb9a16246c7d651a9f, type: 3}
 --- !u!1 &98592229
 GameObject:
   m_ObjectHideFlags: 0
@@ -8993,9 +9007,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::RobotSpawner
   catalog: {fileID: 11400000, guid: afcc313cf0f574bcea3eff75ab51a0b1, type: 2}
   uploadConfig: {fileID: 11400000, guid: 6c85f27acb84749d4b4e311c69d33c3e, type: 2}
-  spawnPosition: {x: 15.990001, y: 0.9740399, z: 7.91}
-  spawnEuler: {x: 0, y: 0, z: 0}
-  wallClearance: 0.5
+  spawnPosition: {x: 17, y: 0.974, z: 7.91}
+  spawnEuler: {x: 0, y: 180, z: 0}
+  wallClearance: 0.01
   floorY: 0.72
   dropClearance: 0.05
   autoResetOnFall: 1
@@ -47251,7 +47265,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1369640386}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.37207106, y: -0.60130125, z: 0.37207106, w: 0.6013012}
+  m_LocalRotation: {x: 0.3877762, y: -0.5912949, z: 0.3877762, w: 0.5912949}
   m_LocalPosition: {x: 23.84185, y: 16.72, z: 7.91}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0

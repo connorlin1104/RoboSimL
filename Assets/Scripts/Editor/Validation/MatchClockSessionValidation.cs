@@ -79,6 +79,7 @@ public static class MatchClockSessionValidation
     private const float AfterReset = 2.5f;
     private const float DriveFor = 3f;                // the longest the stick is held to see the robot move after Reset
     private const float SecondMatchSeconds = 3f;
+    private const float ShortAutoSeconds = 0.5f;
     private const float SpinRadPerSec = 2f;           // the piece kept turning through the second match's 5 s
     private const float SlowSpinRadPerSec = 0.5f * MatchClock.RestSpin;   // ...and turning slowly enough to be at rest in the third
 
@@ -241,6 +242,8 @@ public static class MatchClockSessionValidation
         bool autoDriving = false, chooserPlayed = true, lit = false, couldLoad = false;
         float heldInAuto = 0f;
         string blockOffer = "not asked";
+        int redInAuto = 0, blueInAuto = 0;
+        bool bonusInAuto = false;
         while (clock.State == MatchClock.Phase.Autonomous && Time.time - started < AutoSeconds + 1f)
         {
             if (!autoDriving && clock.PhaseRemaining <= AutoDriveFor)
@@ -261,6 +264,10 @@ public static class MatchClockSessionValidation
             heldInAuto = held.CurrentInput;
             lit = matchLoad.interactable;
             couldLoad = loader.CanManualSpawn;
+            board.Look();
+            redInAuto = board.Red;
+            blueInAuto = board.Blue;
+            bonusInAuto |= board.RedBonus != 0 || board.BlueBonus != 0;
             yield return null;
         }
         float pausedAfter = Time.time - started;
@@ -281,10 +288,16 @@ public static class MatchClockSessionValidation
         Doing = "the pause";
         float pauseFrom = Time.time;
         yield return null;
+        yield return null;
+        Claim(!bonusInAuto && redInAuto > blueInAuto && board.RedBonus == 12 && board.BlueBonus == 0 &&
+              board.Red == redInAuto + 12 && board.Blue == blueInAuto &&
+              hud.RedText.text == MatchHud.Label("RED", redInAuto + 12) && hud.BlueText.text == MatchHud.Label("BLUE", blueInAuto),
+            $"Red ahead {redInAuto} - {blueInAuto} as the autonomous period ends: red gets the Autonomous Bonus of 12, none before it, and the " +
+            $"HUD shows it ({board.Red} - {board.Blue}, bonus {board.RedBonus} and {board.BlueBonus}; '{hud.RedText.text}', '{hud.BlueText.text}')");
         MotorActuator[] allMotors = Object.FindObjectsByType<MotorActuator>();
-        InputActionAsset robotControls = player.leftJoystickAction != null ? player.leftJoystickAction.action.actionMap.asset : null;
+        InputActionMap robotControls = player.leftJoystickAction != null ? player.leftJoystickAction.action.actionMap : null;
         InputAction[] liveInPause = robotControls != null
-            ? robotControls.actionMaps.SelectMany(m => m.actions).Where(a => a.enabled).ToArray() : new InputAction[0];
+            ? robotControls.actions.Where(a => a.enabled).ToArray() : new InputAction[0];
         string[] onInPause = Object.FindObjectsByType<MonoBehaviour>()
             .Where(b => b.enabled && (b is ButtonRouter || b is RobotSpawner || b is AiRobotSpawner)).Select(b => b.GetType().Name).ToArray();
         Claim(robotControls != null && liveInPause.Length == 0 && onInPause.Length == 0,
@@ -468,8 +481,8 @@ public static class MatchClockSessionValidation
         MotorActuator[] running = motors.Where(m => Mathf.Abs(m.CurrentInput) > 1e-4f).ToArray();
         Claim(running.Length == 0, $"At the buzzer every motor on the field is set to 0 ({running.Length} of {motors.Length} still " +
             $"running{(running.Length > 0 ? ": " + string.Join(", ", running.Select(m => m.name)) : string.Empty)})");
-        InputActionAsset controls = player.leftJoystickAction != null ? player.leftJoystickAction.action.actionMap.asset : null;
-        InputAction[] live = controls != null ? controls.actionMaps.SelectMany(m => m.actions).Where(a => a.enabled).ToArray() : new InputAction[0];
+        InputActionMap controls = player.leftJoystickAction != null ? player.leftJoystickAction.action.actionMap : null;
+        InputAction[] live = controls != null ? controls.actions.Where(a => a.enabled).ToArray() : new InputAction[0];
         Claim(controls != null && live.Length == 0,
             $"...the robot controls are off, every action in {(controls != null ? controls.name : "none")} " +
             $"({live.Length} still on{(live.Length > 0 ? ": " + string.Join(", ", live.Select(a => a.name)) : string.Empty)})");
@@ -555,8 +568,10 @@ public static class MatchClockSessionValidation
             $"{blueTally.YellowHalves}, {blueTally.Robots} = {blueTally.Points})");
         Claim(hud.FinalPanel.gameObject.activeInHierarchy && hud.FinalText.text == MatchHud.Final(redTally, blueTally) &&
               hud.FinalText.text.Contains($"RED {red}<") && hud.FinalText.text.Contains($"BLUE {blue}<") &&
+              hud.FinalText.text.Contains("Autonomous Bonus<pos=62%>12<pos=84%>0\n") && FitsItsPanel(hud) &&
               hud.ClockText.text == MatchClock.Show(0f),
-            $"...the final panel shows it and the clock reads {MatchClock.Show(0f)} (panel up {hud.FinalPanel.gameObject.activeInHierarchy}, " +
+            $"...the final panel shows it, the Autonomous Bonus of 12 and 0 on a line of its own, all inside the panel ({hud.FinalText.preferredHeight:F0} " +
+            $"tall in {hud.FinalText.rectTransform.rect.height:F0}), and the clock reads {MatchClock.Show(0f)} (panel up {hud.FinalPanel.gameObject.activeInHierarchy}, " +
             $"clock '{hud.ClockText.text}')");
         Claim(hud.Picker != null && !hud.Picker.IsOpen,
             "...and the match-load picker's panel, open at the buzzer, has closed for it: it opens where the final panel goes");
@@ -632,6 +647,32 @@ public static class MatchClockSessionValidation
             $"...and the player's stick drives the robot again, in the autonomous period ({drove:0.00} units in {took:0.00} s of " +
             $"holding it; stick action {(stickOn ? "on" : "off")}; clock {next.State})");
 
+        // ---- A tie, and Tab in the pause ----
+        Doing = "an autonomous period that ends level";
+        MatchScoreboard nextBoard = next.GetComponent<MatchScoreboard>();
+        nextBoard.Look();
+        int levelRed = nextBoard.Red, levelBlue = nextBoard.Blue;
+        for (int go = 0; go < 2; go++)
+        {
+            next.StartMatch(ShortAutoSeconds, ClockSeconds);
+            nextBoard.Look();
+            Claim(nextBoard.RedBonus == 0 && nextBoard.BlueBonus == 0 && nextBoard.Red == levelRed && nextBoard.Blue == levelBlue,
+                $"A match {(go == 0 ? "starts" : "started over one that gave a bonus starts again")} with none " +
+                $"({nextBoard.Red} - {nextBoard.Blue}, bonus {nextBoard.RedBonus} and {nextBoard.BlueBonus})");
+            float from2 = Time.time;
+            while (next.State == MatchClock.Phase.Autonomous && Time.time - from2 < 5f) yield return null;
+            Claim(levelRed == levelBlue && nextBoard.RedBonus == 6 && nextBoard.BlueBonus == 6 && nextBoard.Red == levelRed + 6 && nextBoard.Blue == levelBlue + 6,
+                $"...level at {levelRed} - {levelBlue} as its autonomous period ends: 6 each ({nextBoard.Red} - {nextBoard.Blue})");
+        }
+        Doing = "Tab in the pause";
+        Claim(next.State == MatchClock.Phase.Pause, $"Fixture: the match is in its pause ({next.State})");
+        var tabbed = new Reloaded();
+        foreach (object _ in PressReset(next, tabbed, tab: true)) yield return null;
+        Claim(tabbed.Clock != null && tabbed.Clock.State == MatchClock.Phase.Autonomous && tabbed.Clock == Object.FindAnyObjectByType<MatchClock>(),
+            $"Tab in the pause restarts the match, as Reset does ({(tabbed.Clock != null ? tabbed.Clock.State.ToString() : "nothing happened")})");
+        if (tabbed.Clock == null) yield break;
+        next = tabbed.Clock;
+
         // ---- Two more short matches, a piece turning in place in each ----
         // Turned fast, the field never settles and the final waits for the 5 s cap...
         Doing = "a match with a piece turning fast";
@@ -650,9 +691,11 @@ public static class MatchClockSessionValidation
         // same turn would read as going somewhere at about a unit a second.
         Doing = "Reset again";
         var reloadedAgain = new Reloaded();
-        foreach (object _ in PressReset(next, reloadedAgain)) yield return null;
+        foreach (object _ in PressReset(next, reloadedAgain, tab: true)) yield return null;
         MatchClock third = reloadedAgain.Clock;
-        Claim(third != null, "Fixture: the clock on the field Reset loaded again");
+        Claim(third != null && third == Object.FindAnyObjectByType<MatchClock>() && third.State == MatchClock.Phase.Autonomous,
+            $"Tab after the final score restarts the match, once, though it is held down for {AfterReset} s of the new one " +
+            $"({(third != null ? third.State.ToString() : "nothing happened")})");
         if (third == null) yield break;
         Doing = "a match with a piece turning slowly";
         var slow = new TurnedMatch();
@@ -665,15 +708,20 @@ public static class MatchClockSessionValidation
             $"({slow.Ended(third)}; the piece turning {slow.PieceSpin:0.000} rad/s)");
     }
 
-    // Presses Reset, and waits for the reloaded field's clock and then AfterReset more. The clock stays
+    // Presses Reset (or, with `tab`, holds Tab until the end), and waits for the reloaded field's clock and then AfterReset more. The clock stays
     // null if none came.
     private sealed class Reloaded { public MatchClock Clock; public float PressedAt; }
 
-    private static IEnumerable<object> PressReset(MatchClock old, Reloaded got)
+    private static IEnumerable<object> PressReset(MatchClock old, Reloaded got, bool tab = false)
     {
         Button reset = GameObject.Find(MatchHud.ResetButtonName)?.GetComponent<Button>();
         if (reset == null) yield break;
-        reset.onClick.Invoke();
+        if (tab)
+        {
+            keys.MakeCurrent();
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.Tab));
+        }
+        else reset.onClick.Invoke();
         got.PressedAt = Time.time;
         while (got.Clock == null && Time.time - got.PressedAt < 10f)
         {
@@ -682,6 +730,15 @@ public static class MatchClockSessionValidation
             if (found != null && found != old) got.Clock = found;
         }
         foreach (object _ in Hold(AfterReset)) yield return null;
+        if (tab) InputSystem.QueueStateEvent(keys, new KeyboardState());
+        yield return null;
+    }
+
+    // Whether the final panel's words fit inside it.
+    private static bool FitsItsPanel(MatchHud hud)
+    {
+        hud.FinalText.ForceMeshUpdate();
+        return hud.FinalText.preferredHeight + hud.FinalText.margin.y + hud.FinalText.margin.w <= hud.FinalText.rectTransform.rect.height;
     }
 
     // A SecondMatchSeconds match on `clock`, with the first loose piece turned in place, about its centre

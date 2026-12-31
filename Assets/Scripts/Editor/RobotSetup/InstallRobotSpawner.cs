@@ -17,8 +17,13 @@ using Scene = UnityEngine.SceneManagement.Scene;
 // Usage: Tools > RoboSim > Robot > Advanced > Wire Robot Spawner.
 public static class InstallRobotSpawner
 {
-    // The spawn pose for a scene that has no spawner yet.
-    private static readonly Vector3 DefaultSpawnPosition = new Vector3(15.99f, 0.974f, 7.91f);
+    // Where the player's robot starts, and which way round (Connor 12-31): against red's wall, in the West quadrant,
+    // turned 180 from the prefab. The spot is asked for so near the wall that a robot of any size is stopped by it
+    // (RobotSpawner.PlacementMove), WallClearance from touching: a hundredth of a unit, 1 mm, so that the wall never
+    // reads as something the robot spawned inside.
+    private static readonly Vector3 StartPosition = new Vector3(17f, 0.974f, 7.91f);
+    private static readonly Vector3 StartEuler = new Vector3(0f, 180f, 0f);
+    private const float WallClearance = 0.01f;
 
     [MenuItem("Tools/RoboSim/Robot/Advanced/Wire Robot Spawner", false, 7)]
     private static void BuildInteractive()
@@ -42,6 +47,30 @@ public static class InstallRobotSpawner
     // Batch entry point for -executeMethod (throws on failure -> nonzero exit).
     public static void RunBatch() => Build();
 
+    // Batch: puts the start above on both field scenes' spawners. Separate from the wiring, which leaves a scene's
+    // pose alone.
+    public static void RunBatchSetStart()
+    {
+        foreach (string path in new[] { RoboSimPaths.LiteScene, RoboSimPaths.MainScene })
+        {
+            Scene scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            RobotSpawner spawner = FindSpawner(scene);
+            if (spawner == null) throw new System.InvalidOperationException($"{path} has no RobotSpawner.");
+            SetStart(spawner);
+            EditorSceneManager.MarkSceneDirty(scene);
+            if (!EditorSceneManager.SaveScene(scene)) throw new System.InvalidOperationException($"Failed to save {path}.");
+        }
+    }
+
+    private static void SetStart(RobotSpawner spawner)
+    {
+        var so = new SerializedObject(spawner);
+        so.FindProperty("spawnPosition").vector3Value = StartPosition;
+        so.FindProperty("spawnEuler").vector3Value = StartEuler;
+        so.FindProperty("wallClearance").floatValue = WallClearance;
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
     private static void Build()
     {
         RobotModelCatalog catalog = RoboSimPaths.LoadRobotCatalog();
@@ -58,7 +87,7 @@ public static class InstallRobotSpawner
         bool changed;
         if (spawner == null)
         {
-            EnsureSpawner(scene, null, catalog, DefaultSpawnPosition, Vector3.zero);
+            SetStart(NewSpawner(catalog));
             changed = true;
         }
         else
@@ -104,26 +133,13 @@ public static class InstallRobotSpawner
             .FirstOrDefault(s => s != null);
     }
 
-    // Create the spawner if missing (reuse the passed one if present), and wire the references +
-    // pose. The pose is written HERE and not in WireReferences, because it is only ever known at
-    // install time — a re-wire of an existing spawner must not overwrite the pose that scene was
-    // authored with.
-    private static void EnsureSpawner(Scene scene, RobotSpawner existing, RobotModelCatalog catalog,
-        Vector3 spawnPosition, Vector3 spawnEuler)
+    // A new spawner, wired. Its start is set by the caller: a re-wire of an existing one must not overwrite the pose
+    // that scene was authored with.
+    private static RobotSpawner NewSpawner(RobotModelCatalog catalog)
     {
-        RobotSpawner spawner = existing;
-        if (spawner == null)
-        {
-            GameObject go = new GameObject("RobotSpawner");
-            spawner = go.AddComponent<RobotSpawner>();
-        }
-
+        RobotSpawner spawner = new GameObject("RobotSpawner").AddComponent<RobotSpawner>();
         WireReferences(spawner, catalog);
-
-        SerializedObject so = new SerializedObject(spawner);
-        so.FindProperty("spawnPosition").vector3Value = spawnPosition;
-        so.FindProperty("spawnEuler").vector3Value = spawnEuler;
-        so.ApplyModifiedPropertiesWithoutUndo();
+        return spawner;
     }
 
     // The assets a spawner needs to find a robot at all, wired on both a fresh spawner and one that

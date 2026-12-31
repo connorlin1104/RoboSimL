@@ -139,6 +139,14 @@ public static partial class MatchValidation
         // SC6: 8 for each robot ending in the Midfield.
         checks.That(MidfieldPoints(2) == 16, $"Two robots in the Midfield should be 16 points, got {MidfieldPoints(2)}.");
         checks.That(MidfieldPoints(0) == 0, $"No robots in the Midfield should be 0 points, got {MidfieldPoints(0)}.");
+
+        // The Autonomous Bonus (Connor 12-31): 12 to the higher score, 6 each on a tie, 0 - 0 too.
+        foreach ((int red, int blue, int redGets, int blueGets) in new[] { (30, 20, 12, 0), (15, 20, 0, 12), (15, 15, 6, 6), (0, 0, 6, 6) })
+        {
+            AutonomousBonus(red, blue, out int r, out int b);
+            checks.That(r == redGets && b == blueGets,
+                $"An autonomous period ending {red} - {blue} should give a bonus of {redGets} and {blueGets}, got {r} and {b}.");
+        }
         table.Append($"\n  Midfield robots: 2 -> {MidfieldPoints(2)} points");
     }
 
